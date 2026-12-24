@@ -7,6 +7,10 @@ rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# A very small game, for the tests of the window.
+testing = []
+
 [dependencies]
 ab_glyph = "0.2.33"
 fs4 = "1.1.1"

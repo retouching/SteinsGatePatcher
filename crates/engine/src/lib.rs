@@ -32,5 +32,5 @@ pub use translation::{Info, Location, find as find_translations};
 
 #[cfg(test)]
 mod game_tests;
-#[cfg(test)]
-mod testing;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;

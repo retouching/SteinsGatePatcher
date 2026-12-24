@@ -139,7 +139,7 @@ fn paste(pixels: &mut [u8], width: usize, (left, top): (usize, usize), cell: &Ce
 #[test]
 #[ignore = "needs the game"]
 fn a_full_translation_installs_and_restores() {
-    let folder = Folder::new();
+    let folder = Folder::temporary();
     let root = folder.path.join("STEINS;GATE");
     std::fs::create_dir_all(root.join("USRDIR")).unwrap();
     for name in ["script", "system", "manual"] {

@@ -529,7 +529,7 @@ mod tests {
     }
 
     fn build(files: &[(&str, &str)]) -> Outcome {
-        let folder = Folder::new();
+        let folder = Folder::temporary();
         folder.write("patch.toml", "format = 1\nname = \"Test\"\nlanguage = \"fr\"\nversion = \"1\"");
         files.iter().for_each(|(path, text)| folder.write(path, text));
         let location = translation::find(&folder.path).unwrap().remove(0).0;
@@ -651,7 +651,7 @@ mod tests {
     #[test]
     fn recognises_another_version_of_the_game() {
         let scene: String = (0..200).map(|number| entry(&number.to_string(), "Other text", "Autre texte")).collect();
-        let folder = Folder::new();
+        let folder = Folder::temporary();
         folder.write("patch.toml", "format = 1\nname = \"Test\"\nlanguage = \"fr\"\nversion = \"1\"");
         folder.write("text/SG00_01.po", scene);
         let location = translation::find(&folder.path).unwrap().remove(0).0;

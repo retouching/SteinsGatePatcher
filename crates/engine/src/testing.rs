@@ -1,4 +1,4 @@
-//! Helpers shared by the tests: temporary folders and a very small game.
+//! Helpers shared by the tests, of the window too: temporary folders and a very small game.
 
 use std::fs;
 use std::path::PathBuf;
@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::charset::{self, Style};
 use crate::image::encode_png;
-use crate::mpk::tests::archive;
+use crate::mpk::{ENTRY, HEADER, align};
 
 /// A temporary folder, deleted at the end of the test.
 pub struct Folder {
@@ -14,7 +14,7 @@ pub struct Folder {
 }
 
 impl Folder {
-    pub fn new() -> Self {
+    pub fn temporary() -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let name = format!("sgp-test-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
         let path = std::env::temp_dir().join(name);
@@ -39,26 +39,46 @@ impl Drop for Folder {
     }
 }
 
+/// An archive made the way the game's are.
+pub(crate) fn archive(files: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut data = b"MPK\0\0\0\x02\0".to_vec();
+    data.extend((files.len() as u64).to_le_bytes());
+    data.resize(align((HEADER + files.len() * ENTRY) as u64) as usize, 0);
+    for (index, (name, content)) in files.iter().enumerate() {
+        let offset = align(data.len() as u64);
+        data.resize(offset as usize, 0);
+        data.extend_from_slice(content);
+        let size = (content.len() as u64).to_le_bytes();
+        let raw = &mut data[HEADER + index * ENTRY..][..ENTRY];
+        raw[4..8].copy_from_slice(&(index as u32).to_le_bytes());
+        raw[0x08..0x10].copy_from_slice(&offset.to_le_bytes());
+        raw[0x10..0x18].copy_from_slice(&size);
+        raw[0x18..0x20].copy_from_slice(&size);
+        raw[0x20..0x20 + name.len()].copy_from_slice(name.as_bytes());
+    }
+    data
+}
+
 /// Characters as the game stores them.
-pub fn letters(text: &str, style: Style) -> Vec<u8> {
+pub(crate) fn letters(text: &str, style: Style) -> Vec<u8> {
     let glyph = |c| charset::glyph(c, style).unwrap_or_else(|| panic!("no glyph for {c}"));
     text.chars().flat_map(|c| (glyph(c) | 0x8000).to_be_bytes()).collect()
 }
 
 /// A line of dialogue.
-pub fn dialogue(speaker: &str, text: &str) -> Vec<u8> {
+pub(crate) fn dialogue(speaker: &str, text: &str) -> Vec<u8> {
     let p = Style::Proportional;
     let name = if speaker.is_empty() { vec![] } else { [&[1], &letters(speaker, p)[..], &[2]].concat() };
     [&name[..], &letters(text, p), &[3, 0xFF]].concat()
 }
 
 /// A string without any code.
-pub fn plain(text: &str, style: Style) -> Vec<u8> {
+pub(crate) fn plain(text: &str, style: Style) -> Vec<u8> {
     [&letters(text, style)[..], &[0xFF]].concat()
 }
 
 /// A script made of its labels and strings.
-pub fn script(labels: &[(usize, Vec<u16>)], strings: &[Vec<u8>]) -> Vec<u8> {
+pub(crate) fn script(labels: &[(usize, Vec<u16>)], strings: &[Vec<u8>]) -> Vec<u8> {
     let count = labels.iter().map(|&(label, _)| label + 1).max().unwrap_or(1);
     let mut starts = Vec::new();
     let mut code = Vec::new();
@@ -84,13 +104,14 @@ pub fn script(labels: &[(usize, Vec<u16>)], strings: &[Vec<u8>]) -> Vec<u8> {
 }
 
 /// The strings of a script, each with everything that follows it.
-pub fn strings(script: &[u8]) -> Vec<&[u8]> {
+#[cfg(test)]
+pub(crate) fn strings(script: &[u8]) -> Vec<&[u8]> {
     let word = |at| crate::mpk::u32_at(script, at) as usize;
     (word(4)..word(8)).step_by(4).map(|at| &script[word(at)..]).collect()
 }
 
 /// The line rules of a font that only knows English.
-pub fn system_script() -> Vec<u8> {
+pub(crate) fn system_script() -> Vec<u8> {
     let p = Style::Proportional;
     script(
         &[],

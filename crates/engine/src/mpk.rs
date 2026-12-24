@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use crate::error::{At, Error, Result};
 use crate::progress::Progress;
 
-const HEADER: usize = 0x40;
-const ENTRY: usize = 0x100;
+pub(crate) const HEADER: usize = 0x40;
+pub(crate) const ENTRY: usize = 0x100;
 const ALIGN: u64 = 0x800;
 /// Bytes copied between two progress updates.
 const CHUNK: u64 = 8 << 20;
@@ -150,7 +150,7 @@ impl Archive {
     }
 }
 
-fn align(offset: u64) -> u64 {
+pub(crate) fn align(offset: u64) -> u64 {
     offset.next_multiple_of(ALIGN)
 }
 
@@ -171,33 +171,13 @@ fn u64_at(data: &[u8], at: usize) -> u64 {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
-    use crate::testing::Folder;
-
-    /// An archive made the way the game's are.
-    pub fn archive(files: &[(&str, &[u8])]) -> Vec<u8> {
-        let mut data = b"MPK\0\0\0\x02\0".to_vec();
-        data.extend((files.len() as u64).to_le_bytes());
-        data.resize(align((HEADER + files.len() * ENTRY) as u64) as usize, 0);
-        for (index, (name, content)) in files.iter().enumerate() {
-            let offset = align(data.len() as u64);
-            data.resize(offset as usize, 0);
-            data.extend_from_slice(content);
-            let size = (content.len() as u64).to_le_bytes();
-            let raw = &mut data[HEADER + index * ENTRY..][..ENTRY];
-            raw[4..8].copy_from_slice(&(index as u32).to_le_bytes());
-            raw[0x08..0x10].copy_from_slice(&offset.to_le_bytes());
-            raw[0x10..0x18].copy_from_slice(&size);
-            raw[0x18..0x20].copy_from_slice(&size);
-            raw[0x20..0x20 + name.len()].copy_from_slice(name.as_bytes());
-        }
-        data
-    }
+    use crate::testing::{Folder, archive};
 
     #[test]
     fn replaces_entries_and_keeps_the_others() {
-        let folder = Folder::new();
+        let folder = Folder::temporary();
         let long = vec![7; 5000];
         let official = archive(&[("A.SCX", b"first"), ("b.png", &long), ("C.DDS", b"last")]);
         folder.write("a.mpk", &official);
@@ -225,7 +205,7 @@ pub(crate) mod tests {
 
     #[test]
     fn refuses_damaged_archives() {
-        let folder = Folder::new();
+        let folder = Folder::temporary();
         let good = archive(&[("a", b"text")]);
         let opens = |data: &[u8]| {
             folder.write("x.mpk", data);

@@ -362,7 +362,7 @@ mod tests {
 
     impl Bench {
         fn new() -> Self {
-            let folder = Folder::new();
+            let folder = Folder::temporary();
             let game = testing::game(&folder);
             let translation = testing::translation(&folder, "fr", SCENE);
             let official = [folder.read(SCRIPTS), folder.read(PICTURES)];
