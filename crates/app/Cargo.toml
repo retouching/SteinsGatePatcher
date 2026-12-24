@@ -12,7 +12,22 @@ name = "SteinsGatePatcher"
 path = "src/main.rs"
 
 [dependencies]
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard", "glow", "links", "wayland", "x11"] }
+egui_system_font_provider = "0.38.1"
+pollster = "1.0.3"
+rfd = "0.18.0"
+serde = { version = "1.0.230", features = ["derive"] }
 sgp-engine = { path = "../engine" }
+sys-locale = "0.3.2"
+toml = "1.2.3"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Only for its features: a title bar on the desktops that draw none, and no hard link to libwayland.
+winit = { version = "0.30.13", default-features = false, features = ["wayland-csd-adwaita", "wayland-dlopen"] }
+
+[dev-dependencies]
+egui_kittest = { version = "0.38.1", features = ["wgpu"] }
+sgp-engine = { path = "../engine", features = ["testing"] }
 
 [lints]
 workspace = true

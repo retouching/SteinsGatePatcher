@@ -1,1 +1,77 @@
-fn main() {}
+//! SteinsGatePatcher installs the translation of your choice into STEINS;GATE.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod app;
+mod config;
+mod language;
+mod meter;
+mod nixie;
+mod system;
+mod task;
+#[cfg(test)]
+mod tests;
+mod theme;
+mod view;
+
+use eframe::egui::{Context, Event, Ui, ViewportBuilder};
+
+use crate::app::App;
+use crate::config::{Config, Lock};
+use crate::language::Language;
+
+fn main() -> eframe::Result {
+    let viewport = ViewportBuilder::default()
+        .with_title("SteinsGatePatcher")
+        .with_app_id("steins-gate-patcher")
+        .with_inner_size([980.0, 720.0])
+        .with_min_inner_size([760.0, 560.0]);
+    let options = eframe::NativeOptions { viewport, system_font_fallback: false, ..Default::default() };
+    eframe::run_native(
+        "SteinsGatePatcher",
+        options,
+        Box::new(|creation| {
+            theme::install(&creation.egui_ctx);
+            Ok(Box::new(Window::open()))
+        }),
+    )
+}
+
+enum Window {
+    App(Box<App>, #[expect(dead_code, reason = "held until the end")] Lock),
+    /// Another window of the program is open.
+    Second(Language),
+}
+
+impl Window {
+    fn open() -> Self {
+        let config = Config::load();
+        match Lock::take() {
+            Some(lock) => Self::App(Box::new(App::new(config)), lock),
+            None => Self::Second(config.language.unwrap_or_else(Language::of_the_system)),
+        }
+    }
+}
+
+impl eframe::App for Window {
+    fn logic(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        match self {
+            Self::App(app, _) => app.update(ctx),
+            Self::Second(_) if ctx.input(|input| input.events.contains(&Event::WindowFocused(true))) => {
+                *self = Self::open();
+            }
+            Self::Second(_) => {}
+        }
+    }
+
+    fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
+        match self {
+            Self::App(app, _) => {
+                app.show(ui);
+                app.open_chooser(ui.ctx(), Some(frame));
+                app.start_next(ui.ctx());
+            }
+            Self::Second(language) => view::already_open(ui, *language),
+        }
+    }
+}

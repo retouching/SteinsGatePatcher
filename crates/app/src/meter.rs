@@ -1,0 +1,298 @@
+//! The divergence meter: eight tubes that show how much of the game is translated.
+//!
+//! It only asks for new frames while something changes.
+
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+
+use eframe::egui::{Color32, ColorImage, Context, Painter, Rect, TextureHandle, TextureOptions, Vec2, pos2, vec2};
+
+use crate::nixie::{self, Tube};
+use crate::theme;
+
+const TUBES: usize = 8;
+/// Distance between two tubes, in widths of the glass.
+const PITCH: f32 = 1.3;
+const LARGEST: f32 = 124.0;
+/// Part of a socket that stands above the front of the case, in widths of the glass.
+const STAND: f32 = 0.34;
+
+/// Time a digit stays lit while the meter looks for its value.
+const FLICKER: f64 = 0.075;
+/// The tubes find their digit one after the other.
+const FIRST: f64 = 0.35;
+const NEXT: f64 = 0.11;
+
+/// The world line where the story ends well, for the complete translations.
+const STEINS_GATE: &str = "1.048596";
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Reading {
+    /// Only the decimal point is on, to show that the meter waits.
+    Standby,
+    /// Translated part of the game, from 0 to 1.
+    Value(f64),
+    /// Work in progress: the digits run.
+    Running,
+}
+
+impl Reading {
+    /// Symbol of each tube.
+    fn symbols(self) -> [Option<usize>; TUBES] {
+        let text = match self {
+            Self::Standby => return std::array::from_fn(|tube| (tube == 1).then_some(nixie::POINT)),
+            Self::Running => return [Some(0); TUBES],
+            Self::Value(share) if share >= 1.0 => STEINS_GATE.to_owned(),
+            Self::Value(share) => format!("{:.6}", share.clamp(0.0, 0.999_999)),
+        };
+        let mut symbols =
+            text.bytes().map(|byte| Some(if byte == b'.' { nixie::POINT } else { usize::from(byte - b'0') }));
+        std::array::from_fn(|_| symbols.next().flatten())
+    }
+}
+
+pub struct Meter {
+    pictures: Option<Pictures>,
+    /// Pictures being drawn, and their width.
+    drawing: Option<(f32, Receiver<Tube>)>,
+    reading: Reading,
+    /// What the tubes showed before the last change.
+    previous: Reading,
+    changed: f64,
+}
+
+struct Pictures {
+    width: f32,
+    back: TextureHandle,
+    symbols: Vec<TextureHandle>,
+    front: TextureHandle,
+    spill: TextureHandle,
+    light: TextureHandle,
+}
+
+/// Symbols lit in a tube and their brightness: the new one, and the one that fades.
+type Lit = [Option<(usize, f32)>; 2];
+
+impl Meter {
+    pub fn new() -> Self {
+        Self { pictures: None, drawing: None, reading: Reading::Standby, previous: Reading::Standby, changed: f64::MIN }
+    }
+
+    /// Height of the meter for a window of this width: the tubes and the top of the case.
+    pub fn height(width: f32, room: f32) -> f32 {
+        let glass = glass_width(width, room);
+        glass * (nixie::HEIGHT + STAND) + 30.0
+    }
+
+    /// Draws the tubes standing on the case, whose front starts at the bottom of `rect`.
+    pub fn show(&mut self, painter: &Painter, rect: Rect, reading: Reading) {
+        let ctx = painter.ctx().clone();
+        let now = ctx.input(|input| input.time);
+        if reading != self.reading {
+            self.previous = std::mem::replace(&mut self.reading, reading);
+            self.changed = now;
+        }
+        let glass = glass_width(rect.width(), rect.height());
+        self.update_pictures(&ctx, glass * ctx.pixels_per_point());
+        let Some(pictures) = &self.pictures else { return };
+        if self.is_moving(now) {
+            ctx.request_repaint();
+        }
+
+        let lit: [Lit; TUBES] = std::array::from_fn(|tube| self.lit(tube, now));
+        let brightness = |lit: &Lit| lit.iter().flatten().map(|(_, light)| light).sum::<f32>().min(1.0);
+        let total = lit.iter().map(brightness).sum::<f32>() / TUBES as f32;
+        let left = rect.center().x - (PITCH * (TUBES - 1) as f32 + 1.0) * glass / 2.0;
+        let bottom = rect.bottom() - 0.03 * glass;
+        let top = bottom - (nixie::HEIGHT + 0.03) * glass;
+        let image = |texture: &TextureHandle, rect: Rect, tint: Color32| {
+            painter.image(texture.id(), rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), tint);
+        };
+        let light = |centre, size: Vec2, strength: f32| {
+            image(
+                &pictures.light,
+                Rect::from_center_size(centre, size),
+                theme::GLOW.gamma_multiply(strength).additive(),
+            );
+        };
+
+        // The wall catches the light, then the top of the case.
+        light(pos2(rect.center().x, top + glass), vec2(glass * 15.0, glass * 5.0), 0.17 * total);
+        let plate = Rect::from_min_max(pos2(rect.left(), rect.bottom() - STAND * glass), rect.max);
+        theme::vertical_gradient(painter, plate, theme::PLATE_BACK, theme::PLATE);
+        painter.hline(plate.x_range(), plate.top(), (1.0, theme::PLATE_EDGE));
+        let on_plate = painter.with_clip_rect(plate);
+        for (tube, lit) in lit.iter().enumerate() {
+            let centre = pos2(left + (PITCH * tube as f32 + 0.5) * glass, plate.center().y);
+            let size = vec2(2.6, 0.62) * glass;
+            let tint = theme::GLOW.gamma_multiply(0.42 * brightness(lit) * strength_of(lit)).additive();
+            let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+            on_plate.image(pictures.light.id(), Rect::from_center_size(centre, size), uv, tint);
+        }
+
+        for (tube, lit) in lit.iter().enumerate() {
+            let origin = pos2(left + PITCH * tube as f32 * glass, top);
+            let margin = vec2(nixie::MARGIN, nixie::MARGIN) * glass;
+            let rect = Rect::from_min_size(origin - margin, vec2(1.0, nixie::HEIGHT) * glass + 2.0 * margin);
+            image(&pictures.back, rect, Color32::WHITE);
+            for &(symbol, light) in lit.iter().flatten() {
+                image(&pictures.symbols[symbol], rect, Color32::WHITE.gamma_multiply(light));
+            }
+            image(&pictures.front, rect, Color32::WHITE);
+            image(&pictures.spill, rect, Color32::WHITE.gamma_multiply(brightness(lit) * strength_of(lit)));
+        }
+    }
+
+    /// Whether the pictures of the tubes are there.
+    #[cfg(test)]
+    pub fn is_drawn(&self) -> bool {
+        self.pictures.is_some() && self.drawing.is_none()
+    }
+
+    /// Light that falls on the front of the case, from its top edge.
+    pub fn light_the_case(&self, painter: &Painter, edge: Rect) {
+        let Some(pictures) = &self.pictures else { return };
+        let now = painter.ctx().input(|input| input.time);
+        let total = (0..TUBES).map(|tube| self.lit(tube, now).iter().flatten().map(|(_, light)| light).sum::<f32>());
+        let total = total.sum::<f32>() / TUBES as f32;
+        let uv = Rect::from_min_max(pos2(0.0, 0.5), pos2(1.0, 1.0));
+        let glow = |height: f32, strength: f32| {
+            let rect =
+                Rect::from_min_size(edge.min, vec2(edge.width(), height)).expand2(vec2(edge.width() * 0.05, 0.0));
+            painter.image(pictures.light.id(), rect, uv, theme::GLOW.gamma_multiply(strength * total).additive());
+        };
+        glow(120.0, 0.10);
+        glow(3.0, 0.55);
+    }
+
+    fn is_moving(&self, now: f64) -> bool {
+        self.reading == Reading::Running || now < self.changed + FIRST + NEXT * TUBES as f64
+    }
+
+    fn lit(&self, tube: usize, now: f64) -> Lit {
+        let (from, to) = (self.previous.symbols()[tube], self.reading.symbols()[tube]);
+        let since = now - self.changed;
+        let settled = since - FIRST - NEXT * tube as f64;
+        match (from, to) {
+            (_, None) => {
+                [from.map(|symbol| (symbol, 1.0 - (since / 0.25) as f32)).filter(|(_, light)| *light > 0.0), None]
+            }
+            // The meter was waiting: each tube lights up with a flicker.
+            (None, Some(symbol)) if self.reading != Reading::Running => {
+                let since = since - 0.05 * tube as f64;
+                let light = match since {
+                    ..0.0 => 0.0,
+                    ..0.05 => 0.6,
+                    ..0.1 => 0.15,
+                    ..0.25 => 0.4 + 4.0 * (since - 0.1) as f32,
+                    _ => 1.0,
+                };
+                [Some((symbol, light)), None]
+            }
+            // The decimal point does not move.
+            (Some(nixie::POINT), _) | (_, Some(nixie::POINT)) => [Some((nixie::POINT, 1.0)), None],
+            (_, Some(_)) if tube == 1 => [Some((nixie::POINT, 1.0)), None],
+            (_, Some(symbol)) if self.reading != Reading::Running && settled >= 0.0 => [Some((symbol, 1.0)), None],
+            _ => {
+                let turn = now / FLICKER + tube as f64 * 0.37;
+                let fresh = ((turn.fract() / 0.4) as f32).min(1.0);
+                let digit = |turn: f64| random(tube as u64, turn as u64);
+                [Some((digit(turn), fresh)), Some((digit(turn - 1.0), 1.0 - fresh))]
+            }
+        }
+    }
+
+    /// Draws the pictures again when their size no longer suits, away from the window.
+    fn update_pictures(&mut self, ctx: &Context, width: f32) {
+        if let Some((width, drawing)) = &self.drawing {
+            match drawing.try_recv() {
+                Ok(tube) => {
+                    self.pictures = Some(Pictures::load(ctx, *width, tube));
+                    self.drawing = None;
+                    // The tubes light up once they can be seen.
+                    if self.previous == Reading::Standby && self.reading != Reading::Standby {
+                        self.changed = ctx.input(|input| input.time);
+                    }
+                }
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Disconnected) => self.drawing = None,
+            }
+        }
+        let fits = |pictures: &Pictures| (0.8..=1.6).contains(&(pictures.width / width));
+        if !self.pictures.as_ref().is_some_and(fits) {
+            let (sender, receiver) = channel();
+            let ctx = ctx.clone();
+            std::thread::spawn(move || {
+                let _ = sender.send(Tube::draw(width));
+                ctx.request_repaint();
+            });
+            self.drawing = Some((width, receiver));
+        }
+    }
+}
+
+impl Pictures {
+    fn load(ctx: &Context, width: f32, tube: Tube) -> Self {
+        let load = |name: &str, image: ColorImage| ctx.load_texture(name, image, TextureOptions::LINEAR);
+        Self {
+            width,
+            back: load("tube", tube.back),
+            symbols: tube.symbols.into_iter().map(|symbol| load("symbol", symbol)).collect(),
+            front: load("glass", tube.front),
+            spill: load("socket", tube.spill),
+            light: load("light", tube.light),
+        }
+    }
+}
+
+fn glass_width(width: f32, height: f32) -> f32 {
+    let across = (width - 72.0) / (PITCH * (TUBES - 1) as f32 + 1.0);
+    let high = (height - 30.0) / (nixie::HEIGHT + STAND);
+    across.min(high).clamp(40.0, LARGEST)
+}
+
+/// The decimal point is much smaller than a digit, and so is its light.
+fn strength_of(lit: &Lit) -> f32 {
+    if matches!(lit[0], Some((nixie::POINT, _))) { 0.25 } else { 1.0 }
+}
+
+/// A digit that looks picked at random.
+fn random(tube: u64, turn: u64) -> usize {
+    let mut value = (turn << 8 | tube).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    value ^= value >> 29;
+    (value.wrapping_mul(0xBF58_476D_1CE4_E5B9) >> 40) as usize % 10
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_like_the_divergence_meter() {
+        let read = |reading: Reading| -> String {
+            let symbol = |symbol: Option<usize>| match symbol {
+                None => ' ',
+                Some(nixie::POINT) => '.',
+                Some(digit) => char::from(b'0' + digit as u8),
+            };
+            reading.symbols().into_iter().map(symbol).collect()
+        };
+        assert_eq!(read(Reading::Standby), " .      ");
+        assert_eq!(read(Reading::Value(0.0)), "0.000000");
+        assert_eq!(read(Reading::Value(0.571_024_4)), "0.571024");
+        assert_eq!(read(Reading::Value(0.999_999_9)), "0.999999");
+        assert_eq!(read(Reading::Value(1.0)), "1.048596");
+    }
+
+    #[test]
+    fn comes_to_rest() {
+        let mut meter = Meter::new();
+        meter.reading = Reading::Value(0.25);
+        meter.previous = Reading::Value(0.0);
+        meter.changed = 10.0;
+        assert!(meter.is_moving(10.5));
+        assert!(!meter.is_moving(12.0));
+        assert_eq!(meter.lit(2, 12.0), [Some((2, 1.0)), None]);
+        meter.reading = Reading::Running;
+        assert!(meter.is_moving(1e6));
+    }
+}
