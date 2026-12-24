@@ -1,22 +1,33 @@
 //! Reads the STEINS;GATE files, builds and installs translations.
 
-#![allow(dead_code)] // TEMPORARY
-
 mod catalog;
 mod charset;
 mod drawing;
 mod error;
+mod game;
 mod glyphs;
 mod image;
+mod install;
 mod markup;
 mod mpk;
+mod patch;
 mod po;
 mod progress;
+mod report;
 mod sc3;
+mod steam;
+mod template;
+mod texts;
 mod translation;
 
+pub use catalog::Section;
 pub use error::{Error, Result};
+pub use game::Game;
+pub use install::{Installed, State, check, install, restore, state};
+pub use po::Mistake;
 pub use progress::Progress;
+pub use report::{Coverage, Problem, ProblemKind, Report};
+pub use template::create;
 pub use translation::{Info, Location, find as find_translations};
 
 #[cfg(test)]
