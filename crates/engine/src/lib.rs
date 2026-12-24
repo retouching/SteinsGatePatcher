@@ -13,9 +13,13 @@ mod mpk;
 mod po;
 mod progress;
 mod sc3;
+mod translation;
 
 pub use error::{Error, Result};
 pub use progress::Progress;
+pub use translation::{Info, Location, find as find_translations};
 
 #[cfg(test)]
 mod game_tests;
+#[cfg(test)]
+mod testing;

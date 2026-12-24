@@ -19,6 +19,8 @@ pub enum Error {
     WrongGameVersion { matching: usize, total: usize },
     #[error("{}: no translation found", .0.display())]
     NotATranslation(PathBuf),
+    #[error("{}: made for a newer version of the patcher", .0.display())]
+    NewerFormat(PathBuf),
     #[error("{file}: {reason}")]
     BadTranslation { file: String, reason: String },
     #[error("{}: {needed} bytes needed, {available} available", path.display())]

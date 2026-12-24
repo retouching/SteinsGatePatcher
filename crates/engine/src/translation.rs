@@ -1,0 +1,304 @@
+//! A translation on disk: a folder with a `patch.toml`, or the `.zip` of one.
+
+use std::cell::RefCell;
+use std::fs::{self, File};
+use std::io::{BufReader, Read};
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use zip::ZipArchive;
+
+use crate::error::{At, Error, Result};
+
+pub const MANIFEST: &str = "patch.toml";
+/// Version of the file structure, raised when an older patcher can no longer read it.
+const FORMAT: i64 = 1;
+
+/// A repository can hold several translations, and its archive adds a folder of its own.
+const DEPTH: usize = 2;
+/// Limits that no translation reaches, to stay responsive when given the wrong folder or file.
+const MAX_FOLDERS: usize = 500;
+const MAX_FILES: usize = 20_000;
+const MAX_MANIFEST: u64 = 1 << 20;
+const MAX_FILE: u64 = 64 << 20;
+
+/// What `patch.toml` says about the translation.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Info {
+    pub name: String,
+    /// Language code, such as `fr` or `pt-BR`.
+    pub language: String,
+    pub version: String,
+    #[serde(default)]
+    pub authors: Vec<String>,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub website: Option<String>,
+}
+
+impl Info {
+    fn parse(file: &Path, text: &str) -> Result<Self> {
+        let bad = |reason: String| Error::BadTranslation { file: file.display().to_string(), reason };
+        let mut table: toml::Table = text.parse().map_err(|error: toml::de::Error| bad(error.to_string()))?;
+        match table.remove("format") {
+            Some(toml::Value::Integer(FORMAT)) => {}
+            Some(toml::Value::Integer(newer)) if newer > FORMAT => return Err(Error::NewerFormat(file.to_owned())),
+            _ => return Err(bad(format!("the first line must be `format = {FORMAT}`"))),
+        }
+        table.try_into().map_err(|error: toml::de::Error| bad(error.to_string()))
+    }
+
+    pub fn to_toml(&self) -> String {
+        // Text and lists of text always have a TOML form.
+        format!("format = {FORMAT}\n{}", toml::to_string(self).expect("plain values"))
+    }
+}
+
+/// Where a translation is.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Location {
+    /// Its folder, or the zip file.
+    pub path: PathBuf,
+    /// Its folder inside the zip file, with a `/` at the end.
+    inside: Option<String>,
+}
+
+impl Location {
+    /// Name of the file or folder, for the translations that have no readable `patch.toml`.
+    pub fn name(&self) -> String {
+        self.path.file_name().unwrap_or(self.path.as_os_str()).to_string_lossy().into_owned()
+    }
+}
+
+/// Looks for translations in a folder or a zip file.
+pub fn find(path: &Path) -> Result<Vec<(Location, Result<Info>)>> {
+    let found = if fs::metadata(path).at(path)?.is_dir() { find_in_folder(path)? } else { find_in_zip(path)? };
+    if found.is_empty() { Err(Error::NotATranslation(path.to_owned())) } else { Ok(found) }
+}
+
+fn find_in_folder(root: &Path) -> Result<Vec<(Location, Result<Info>)>> {
+    let mut found = Vec::new();
+    let mut level = vec![root.to_owned()];
+    for depth in 0..=DEPTH {
+        let mut next = Vec::new();
+        for folder in level.into_iter().take(MAX_FOLDERS) {
+            let manifest = folder.join(MANIFEST);
+            if manifest.is_file() {
+                let info = read_limited(&mut File::open(&manifest).at(&manifest)?, MAX_MANIFEST, &manifest)
+                    .and_then(|data| Info::parse(&manifest, &String::from_utf8_lossy(&data)));
+                found.push((Location { path: folder, inside: None }, info));
+            } else if depth < DEPTH {
+                // A folder we may not open cannot hold a translation we could read.
+                let children = fs::read_dir(&folder).into_iter().flatten().flatten();
+                next.extend(children.map(|child| child.path()).filter(|path| path.is_dir() && !is_hidden(path)));
+            }
+        }
+        next.sort();
+        level = next;
+    }
+    Ok(found)
+}
+
+fn find_in_zip(path: &Path) -> Result<Vec<(Location, Result<Info>)>> {
+    let mut zip = open_zip(path)?;
+    let mut manifests: Vec<_> = (0..zip.len())
+        .filter_map(|index| {
+            let name = entry_name(&zip, index)?;
+            let folder = name.strip_suffix(MANIFEST)?;
+            let alone = folder.is_empty() || folder.ends_with('/');
+            (alone && folder.matches('/').count() <= DEPTH).then(|| (folder.to_owned(), index))
+        })
+        .collect();
+    manifests.sort();
+    let read = |(folder, index): (String, usize)| {
+        let info = read_entry(&mut zip, index, MAX_MANIFEST, path)
+            .and_then(|data| Info::parse(&path.join(&folder).join(MANIFEST), &String::from_utf8_lossy(&data)));
+        (Location { path: path.to_owned(), inside: Some(folder) }, info)
+    };
+    Ok(manifests.into_iter().map(read).collect())
+}
+
+/// The files of a translation, read one at a time.
+pub struct Files {
+    location: Location,
+    zip: Option<RefCell<ZipArchive<BufReader<File>>>>,
+    /// Path of each file from the translation, with `/` between the folders, and its place in the zip.
+    list: Vec<(String, usize)>,
+}
+
+impl Files {
+    pub fn open(location: &Location) -> Result<Self> {
+        let mut list = Vec::new();
+        let zip = if let Some(inside) = &location.inside {
+            let zip = open_zip(&location.path)?;
+            for index in 0..zip.len() {
+                let name = entry_name(&zip, index).filter(|name| !name.ends_with('/'));
+                if let Some(name) = name.as_deref().and_then(|name| name.strip_prefix(inside.as_str())) {
+                    list.push((name.to_owned(), index));
+                }
+            }
+            Some(RefCell::new(zip))
+        } else {
+            walk(&location.path, &mut String::new(), &mut list)?;
+            None
+        };
+        list.retain(|(path, _)| !path.split('/').any(|part| part.starts_with('.')));
+        list.sort();
+        list.truncate(MAX_FILES);
+        Ok(Self { location: location.clone(), zip, list })
+    }
+
+    /// Files of a folder and of its subfolders that have one of these extensions.
+    pub fn list<'a>(&'a self, folder: &'a str, extensions: &'a [&str]) -> impl Iterator<Item = &'a str> {
+        self.list.iter().map(|(path, _)| path.as_str()).filter(move |path| {
+            let inside = path.strip_prefix(folder).is_some_and(|rest| rest.starts_with('/'));
+            let extension = path.rsplit_once('.').map_or("", |(_, extension)| extension);
+            inside && extensions.iter().any(|wanted| wanted.eq_ignore_ascii_case(extension))
+        })
+    }
+
+    pub fn read(&self, path: &str) -> Result<Vec<u8>> {
+        let full = self.location.path.join(path);
+        match &self.zip {
+            Some(zip) => {
+                let known = self.list.binary_search_by(|(known, _)| known.as_str().cmp(path));
+                let index = known.map(|at| self.list[at].1).map_err(|_| Error::translation(path, "file not found"))?;
+                read_entry(&mut zip.borrow_mut(), index, MAX_FILE, &full)
+            }
+            None => read_limited(&mut File::open(&full).at(&full)?, MAX_FILE, &full),
+        }
+    }
+}
+
+/// Lists the files below a folder.
+fn walk(folder: &Path, prefix: &mut String, list: &mut Vec<(String, usize)>) -> Result<()> {
+    const MAX_DEPTH: usize = 8;
+    for child in fs::read_dir(folder).at(folder)?.flatten() {
+        let (path, name) = (child.path(), child.file_name());
+        // Every file the patcher reads has a plain name.
+        let Some(name) = name.to_str() else { continue };
+        let length = prefix.len();
+        prefix.push_str(name);
+        if !path.is_dir() {
+            list.push((prefix.clone(), 0));
+        } else if prefix.matches('/').count() < MAX_DEPTH && !is_hidden(&path) && list.len() < MAX_FILES {
+            prefix.push('/');
+            walk(&path, prefix, list)?;
+        }
+        prefix.truncate(length);
+    }
+    Ok(())
+}
+
+fn is_hidden(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| name.to_string_lossy().starts_with('.'))
+}
+
+fn open_zip(path: &Path) -> Result<ZipArchive<BufReader<File>>> {
+    let file = BufReader::new(File::open(path).at(path)?);
+    ZipArchive::new(file).map_err(|_| Error::NotATranslation(path.to_owned()))
+}
+
+/// Path of a zip entry. Some Windows tools write it with `\`.
+fn entry_name(zip: &ZipArchive<BufReader<File>>, index: usize) -> Option<String> {
+    Some(zip.name_for_index(index)?.ok()?.replace('\\', "/"))
+}
+
+fn read_entry(zip: &mut ZipArchive<BufReader<File>>, index: usize, limit: u64, path: &Path) -> Result<Vec<u8>> {
+    let mut entry = zip
+        .by_index(index)
+        .map_err(|error| Error::BadTranslation { file: path.display().to_string(), reason: error.to_string() })?;
+    read_limited(&mut entry, limit, path)
+}
+
+fn read_limited(input: &mut impl Read, limit: u64, path: &Path) -> Result<Vec<u8>> {
+    let mut data = Vec::new();
+    input.take(limit + 1).read_to_end(&mut data).at(path)?;
+    if data.len() as u64 > limit {
+        return Err(Error::BadTranslation { file: path.display().to_string(), reason: "file too large".into() });
+    }
+    Ok(data)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+
+    use super::*;
+    use crate::testing::Folder;
+
+    const INFO: &str = "format = 1\nname = \"Test\"\nlanguage = \"fr\"\nversion = \"1.0\"\nauthors = [\"A\", \"B\"]\n";
+
+    fn zip(path: &Path, files: &[(&str, &str)]) {
+        let mut zip = zip::ZipWriter::new(File::create(path).unwrap());
+        for (name, text) in files {
+            zip.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(text.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+
+    fn names(found: &[(Location, Result<Info>)]) -> Vec<String> {
+        found.iter().map(|(_, info)| info.as_ref().map_or("broken".into(), |info| info.name.clone())).collect()
+    }
+
+    #[test]
+    fn reads_the_manifest() {
+        let info = Info::parse(Path::new(MANIFEST), INFO).unwrap();
+        assert_eq!((info.name.as_str(), info.authors.len(), info.website.is_none()), ("Test", 2, true));
+        assert_eq!(Info::parse(Path::new(MANIFEST), &info.to_toml()).unwrap(), info);
+
+        let reason = |text: &str| Info::parse(Path::new(MANIFEST), text).unwrap_err().to_string();
+        assert!(reason(&INFO.replace("version", "verison")).contains("verison"));
+        assert!(reason("name = \"Test\"").contains("format = 1"));
+        assert!(reason("format = 1\nname = ").contains("line 2"));
+        assert!(matches!(Info::parse(Path::new("p"), "format = 2\nnew = 1"), Err(Error::NewerFormat(_))));
+    }
+
+    #[test]
+    fn finds_translations_in_folders() {
+        let folder = Folder::new();
+        folder.write("one/patch.toml", INFO);
+        folder.write("one/text/names.po", "names");
+        folder.write("one/text/.git/hidden.po", "");
+        folder.write("many/fr/patch.toml", INFO);
+        folder.write("many/es/patch.toml", "format = 1");
+        folder.write("many/README.md", "");
+        folder.write("empty/readme.txt", "");
+
+        let found = find(&folder.path.join("one")).unwrap();
+        assert_eq!(names(&found), ["Test"]);
+        let files = Files::open(&found[0].0).unwrap();
+        assert_eq!(files.list("text", &["po"]).collect::<Vec<_>>(), ["text/names.po"]);
+        assert_eq!(files.read("text/names.po").unwrap(), b"names");
+        assert_eq!(names(&find(&folder.path.join("many")).unwrap()), ["broken", "Test"]);
+        assert!(matches!(find(&folder.path.join("empty")), Err(Error::NotATranslation(_))));
+        assert!(matches!(find(&folder.path.join("nothing")), Err(Error::Io { .. })));
+    }
+
+    #[test]
+    fn finds_translations_in_zip_files() {
+        let folder = Folder::new();
+        let path = folder.path.join("fr.zip");
+        zip(
+            &path,
+            &[
+                ("project-main/fr/patch.toml", INFO),
+                ("project-main/fr/text\\story\\SG01_01.po", "scene"),
+                ("project-main/README.md", ""),
+                ("project-main/not-a-patch.toml", ""),
+            ],
+        );
+        let found = find(&path).unwrap();
+        assert_eq!(names(&found), ["Test"]);
+        let files = Files::open(&found[0].0).unwrap();
+        assert_eq!(files.list("text", &["po"]).collect::<Vec<_>>(), ["text/story/SG01_01.po"]);
+        assert_eq!(files.read("text/story/SG01_01.po").unwrap(), b"scene");
+        assert!(files.read("README.md").is_err());
+
+        folder.write("not.zip", "hello");
+        assert!(matches!(find(&folder.path.join("not.zip")), Err(Error::NotATranslation(_))));
+    }
+}
