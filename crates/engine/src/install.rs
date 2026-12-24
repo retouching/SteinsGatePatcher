@@ -1,0 +1,510 @@
+//! Installs a translation and puts the official files back.
+//!
+//! Everything the patcher keeps is in a folder of its own, next to the files of the game:
+//!
+//! - `original/`: the official archives, for as long as a translation takes their place;
+//! - `new/`: the archives being written;
+//! - `installed.toml`: what is installed, and how to recognise the archives written by the patcher.
+//!
+//! An archive of the game is only ever replaced by renaming a complete file over it. Whatever the
+//! moment the operation stops, each one is either official or recorded as ours.
+
+use std::cell::RefCell;
+use std::collections::BTreeSet;
+use std::fs::{self, File};
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::error::{At, Error, Result};
+use crate::game::Game;
+use crate::mpk::Archive;
+use crate::patch::Patch;
+use crate::progress::Progress;
+use crate::report::Report;
+use crate::translation::{Info, Location};
+
+const FOLDER: &str = "SteinsGatePatcher";
+const ORIGINAL: &str = "original";
+const NEW: &str = "new";
+const RECORD: &str = "installed.toml";
+/// Part of the progress spent before writing.
+const PREPARED: f32 = 0.2;
+/// Room left on the disk after an installation.
+const MARGIN: u64 = 64 << 20;
+
+/// What the folder of the game holds.
+#[derive(Debug, Clone, PartialEq)]
+pub enum State {
+    Original,
+    Translated(Installed),
+    /// An installation stopped halfway, or Steam replaced a part of the files.
+    Incomplete(Option<Installed>),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Installed {
+    pub translation: Info,
+    /// Translated part of the texts, from 0 to 1.
+    pub share: f64,
+}
+
+/// Content of `installed.toml`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Record {
+    share: f64,
+    translation: Info,
+    archives: Vec<Written>,
+}
+
+/// An archive written by the patcher.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Written {
+    name: String,
+    /// Size and date of the last version: enough to recognise it without reading it.
+    size: u64,
+    modified: u64,
+    /// SHA-256 of every version written since the official one.
+    hashes: Vec<String>,
+}
+
+/// Checks a translation without changing anything.
+pub fn check(game: &Game, translation: &Location, progress: &Progress) -> Result<Report> {
+    let workspace = Workspace::open(game);
+    progress.stage(0.0, 1.0, Patch::STEPS);
+    Ok(Patch::prepare(&|name| workspace.official(name), translation, progress)?.report)
+}
+
+/// Path of the official version of an archive.
+pub(crate) fn official(game: &Game, name: &str) -> Result<PathBuf> {
+    Workspace::open(game).official(name)
+}
+
+/// Looks at what is installed, and removes what an interrupted operation left.
+pub fn state(game: &Game) -> Result<State> {
+    let workspace = Workspace::open(game);
+    let names = workspace.names();
+    let mut ours = 0;
+    for name in &names {
+        ours += usize::from(workspace.is_ours(name)?);
+    }
+    if ours == 0 {
+        // Steam put its own files back, or nothing was installed. The state is right even if the
+        // leftovers cannot be removed.
+        let _ = workspace.put_all_back();
+        return Ok(State::Original);
+    }
+    let _ = workspace.clean();
+    let Some(record) = &workspace.record else { return Ok(State::Incomplete(None)) };
+    let installed = Installed { translation: record.translation.clone(), share: record.share };
+    let complete = ours == names.len() && names.len() == record.archives.len();
+    Ok(if complete { State::Translated(installed) } else { State::Incomplete(Some(installed)) })
+}
+
+/// Installs a translation, in place of the one already there.
+pub fn install(game: &Game, translation: &Location, info: &Info, progress: &Progress) -> Result<Report> {
+    if game.is_running() {
+        return Err(Error::GameRunning);
+    }
+    let workspace = Workspace::open(game);
+    progress.stage(0.0, PREPARED, Patch::STEPS);
+    let patch = Patch::prepare(&|name| workspace.official(name), translation, progress)?;
+    let written = workspace.write(&patch, progress);
+    if written.is_err() {
+        // Half-written files are of no use. The error to report is the first one.
+        let _ = workspace.clean();
+    }
+    let (archives, report) = written?;
+    workspace.replace(&Record { share: report.coverage().share(), translation: info.clone(), archives })?;
+    Ok(report)
+}
+
+/// Puts the official files back.
+pub fn restore(game: &Game) -> Result<()> {
+    if game.is_running() {
+        return Err(Error::GameRunning);
+    }
+    Workspace::open(game).put_all_back()
+}
+
+/// The folder where the patcher keeps its files.
+struct Workspace<'a> {
+    game: &'a Game,
+    folder: PathBuf,
+    record: Option<Record>,
+}
+
+impl<'a> Workspace<'a> {
+    fn open(game: &'a Game) -> Self {
+        let folder = game.root().join(FOLDER);
+        // Without a readable record, the backups alone tell what is official.
+        let record = fs::read_to_string(folder.join(RECORD)).ok().and_then(|text| toml::from_str(&text).ok());
+        Self { game, folder, record }
+    }
+
+    fn backup(&self, name: &str) -> PathBuf {
+        self.folder.join(ORIGINAL).join(format!("{name}.mpk"))
+    }
+
+    /// Names of the archives in `original/`.
+    fn backups(&self) -> Vec<String> {
+        let files = fs::read_dir(self.folder.join(ORIGINAL)).into_iter().flatten().flatten();
+        files.filter_map(|file| Some(file.file_name().to_str()?.strip_suffix(".mpk")?.to_owned())).collect()
+    }
+
+    /// Names of the archives that a translation replaced, or was about to.
+    fn names(&self) -> BTreeSet<String> {
+        let recorded = self.record.iter().flat_map(|record| &record.archives).map(|archive| archive.name.clone());
+        recorded.chain(self.backups()).collect()
+    }
+
+    fn written(&self, name: &str) -> Option<&Written> {
+        self.record.as_ref()?.archives.iter().find(|archive| archive.name == name)
+    }
+
+    /// Whether the archive in the game was written by the patcher. Steam may have replaced it since.
+    fn is_ours(&self, name: &str) -> Result<bool> {
+        let path = self.game.archive(name);
+        let Some(written) = self.written(name) else { return Ok(self.backup(name).is_file()) };
+        let metadata = match fs::metadata(&path) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+            metadata => metadata.at(&path)?,
+        };
+        if (metadata.len(), modified(&metadata)) == (written.size, written.modified) {
+            return Ok(true);
+        }
+        Ok(written.hashes.contains(&hash(&path)?))
+    }
+
+    /// The official version of an archive: in the game, or in the backup when a translation took its place.
+    fn official(&self, name: &str) -> Result<PathBuf> {
+        if !self.is_ours(name)? {
+            return Ok(self.game.archive(name));
+        }
+        let backup = self.backup(name);
+        if backup.is_file() { Ok(backup) } else { Err(Error::BackupMissing(backup)) }
+    }
+
+    /// Writes the new archives in `new/`.
+    fn write(&self, patch: &Patch, progress: &Progress) -> Result<(Vec<Written>, Report)> {
+        let folder = self.folder.join(NEW);
+        fs::create_dir_all(&folder).at(&folder)?;
+        let mut archives = Vec::new();
+        for name in patch.archives() {
+            archives.push((name, Archive::open(&self.official(name)?)?));
+        }
+        let total = archives.iter().flat_map(|(_, archive)| archive.entries()).map(|entry| entry.size).sum();
+        self.check_space(total)?;
+
+        progress.stage(PREPARED, 1.0, total);
+        let problems = RefCell::new(Vec::new());
+        let mut written = Vec::new();
+        for (name, archive) in &mut archives {
+            let changes = patch.changes(archive, name, &problems);
+            let path = folder.join(format!("{name}.mpk"));
+            archive.write_with(changes, &path, progress)?;
+            let current = self.game.archive(name);
+            let permissions = fs::metadata(&current).at(&current)?.permissions();
+            fs::set_permissions(&path, permissions).at(&path)?;
+            let metadata = fs::metadata(&path).at(&path)?;
+            let mut hashes = self.written(name).map(|written| written.hashes.clone()).unwrap_or_default();
+            hashes.push(hash(&path)?);
+            hashes.dedup();
+            written.push(Written {
+                name: (*name).to_owned(),
+                size: metadata.len(),
+                modified: modified(&metadata),
+                hashes,
+            });
+        }
+        let mut report = patch.report.clone();
+        report.pictures -= problems.borrow().len();
+        report.problems.append(&mut problems.take());
+        Ok((written, report))
+    }
+
+    /// Puts the new archives in the game.
+    fn replace(&self, record: &Record) -> Result<()> {
+        let folder = self.folder.join(ORIGINAL);
+        fs::create_dir_all(&folder).at(&folder)?;
+        for archive in &record.archives {
+            if !self.is_ours(&archive.name)? {
+                self.back_up(&archive.name)?;
+            }
+        }
+        let path = self.folder.join(RECORD);
+        let draft = path.with_extension("tmp");
+        // Numbers, text and lists always have a TOML form.
+        fs::write(&draft, toml::to_string(record).expect("plain values")).at(&draft)?;
+        File::open(&draft).and_then(|file| file.sync_all()).at(&draft)?;
+        rename(&draft, &path)?;
+
+        for archive in &record.archives {
+            let new = self.folder.join(NEW).join(format!("{}.mpk", archive.name));
+            rename(&new, &self.game.archive(&archive.name))?;
+        }
+        // Archives that only the previous translation changed.
+        for name in self.backups() {
+            if record.archives.iter().all(|archive| archive.name != name) {
+                self.put_back(&name)?;
+            }
+        }
+        self.clean()
+    }
+
+    /// Keeps the official version of an archive. A second name for the same file costs nothing.
+    fn back_up(&self, name: &str) -> Result<()> {
+        let (current, backup) = (self.game.archive(name), self.backup(name));
+        remove(&backup)?;
+        if fs::hard_link(&current, &backup).is_ok() {
+            return Ok(());
+        }
+        // Some file systems do not have hard links.
+        self.check_space(fs::metadata(&current).at(&current)?.len())?;
+        let draft = backup.with_extension("tmp");
+        fs::copy(&current, &draft).at(&draft)?;
+        File::open(&draft).and_then(|file| file.sync_all()).at(&draft)?;
+        rename(&draft, &backup)
+    }
+
+    fn put_all_back(&self) -> Result<()> {
+        // One missing file must not keep the others from coming back.
+        let mut result = Ok(());
+        for name in self.names() {
+            result = result.and(self.put_back(&name));
+        }
+        result?;
+        remove(&self.folder.join(RECORD))?;
+        self.clean()
+    }
+
+    /// Puts back the official version of an archive, unless Steam already did.
+    fn put_back(&self, name: &str) -> Result<()> {
+        let backup = self.backup(name);
+        if !self.is_ours(name)? {
+            return remove(&backup);
+        }
+        rename(&self.official(name)?, &self.game.archive(name))
+    }
+
+    /// Removes the files being written, and the folders that end up empty.
+    fn clean(&self) -> Result<()> {
+        let new = self.folder.join(NEW);
+        match fs::remove_dir_all(&new) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error).at(&new),
+            _ => {}
+        }
+        // Not empty: there is something left to keep.
+        let _ = fs::remove_dir(self.folder.join(ORIGINAL));
+        let _ = fs::remove_dir(&self.folder);
+        Ok(())
+    }
+
+    fn check_space(&self, needed: u64) -> Result<()> {
+        let needed = needed + MARGIN;
+        let path = self.game.root();
+        let available = fs4::available_space(path).at(path)?;
+        if available < needed {
+            return Err(Error::DiskFull { path: path.to_owned(), needed, available });
+        }
+        Ok(())
+    }
+}
+
+fn rename(from: &Path, to: &Path) -> Result<()> {
+    fs::rename(from, to).at(to)
+}
+
+fn remove(path: &Path) -> Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error).at(path),
+        _ => Ok(()),
+    }
+}
+
+/// Date of a file, in milliseconds.
+fn modified(metadata: &fs::Metadata) -> u64 {
+    let since = metadata.modified().ok().and_then(|date| date.duration_since(UNIX_EPOCH).ok());
+    since.map_or(0, |since| since.as_millis() as u64)
+}
+
+fn hash(path: &Path) -> Result<String> {
+    let mut file = File::open(path).at(path)?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0; 1 << 20];
+    loop {
+        let length = file.read(&mut buffer).at(path)?;
+        if length == 0 {
+            return Ok(hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect());
+        }
+        hasher.update(&buffer[..length]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{self, Folder, strings};
+
+    const SCENE: &str = "msgctxt \"0\"\nmsgid \"“Who is it?”\"\nmsgstr \"“Qui est là ?”\"\n";
+    const SCRIPTS: &str = "STEINS;GATE/USRDIR/script.mpk";
+    const PICTURES: &str = "STEINS;GATE/USRDIR/system.mpk";
+
+    struct Bench {
+        folder: Folder,
+        game: Game,
+        translation: Location,
+        official: [Vec<u8>; 2],
+    }
+
+    impl Bench {
+        fn new() -> Self {
+            let folder = Folder::new();
+            let game = testing::game(&folder);
+            let translation = testing::translation(&folder, "fr", SCENE);
+            let official = [folder.read(SCRIPTS), folder.read(PICTURES)];
+            Self { folder, game, translation, official }
+        }
+
+        fn install(&self, translation: &Location) -> Result<Report> {
+            let info = Info { name: translation.name(), ..Info::default() };
+            install(&self.game, translation, &info, &Progress::default())
+        }
+
+        fn current(&self) -> [Vec<u8>; 2] {
+            [self.folder.read(SCRIPTS), self.folder.read(PICTURES)]
+        }
+
+        fn is_translated(&self, name: &str) -> bool {
+            matches!(state(&self.game).unwrap(), State::Translated(installed) if installed.translation.name == name)
+        }
+
+        fn is_clean(&self) -> bool {
+            self.current() == self.official
+                && state(&self.game).unwrap() == State::Original
+                && !self.game.root().join(FOLDER).exists()
+        }
+    }
+
+    #[test]
+    fn installs_and_restores() {
+        let bench = Bench::new();
+        assert!(bench.is_clean());
+        let report = bench.install(&bench.translation).unwrap();
+        assert!(report.problems.is_empty(), "{:?}", report.problems);
+        assert!(bench.is_translated("fr"));
+        assert!(!bench.game.root().join(FOLDER).join(NEW).exists());
+        let [scripts, pictures] = bench.current();
+        assert!(scripts != bench.official[0] && pictures != bench.official[1]);
+
+        let scene = Archive::open(&bench.game.archive("script")).unwrap().read_named("SG00_01.SCX").unwrap();
+        let official =
+            Archive::open(&bench.game.root().join(FOLDER).join("original/script.mpk")).unwrap().read(0).unwrap();
+        assert!(strings(&scene)[0] != strings(&official)[0]);
+        assert!(strings(&scene)[2] == strings(&official)[2]);
+
+        // Installing again starts from the official files, not from the translated ones.
+        bench.install(&bench.translation).unwrap();
+        assert!(bench.current() == [scripts, pictures]);
+        restore(&bench.game).unwrap();
+        assert!(bench.is_clean());
+        restore(&bench.game).unwrap();
+        assert!(bench.is_clean());
+    }
+
+    #[test]
+    fn another_translation_leaves_nothing_of_the_first() {
+        let bench = Bench::new();
+        bench.install(&bench.translation).unwrap();
+        // This one needs no new letter: the font goes back to the official one.
+        let plain = testing::translation(&bench.folder, "en", &SCENE.replace("là ?", "la ?"));
+        bench.install(&plain).unwrap();
+        assert!(bench.is_translated("en"));
+        assert!(bench.current()[1] == bench.official[1]);
+        assert!(!bench.game.root().join(FOLDER).join("original/system.mpk").exists());
+        restore(&bench.game).unwrap();
+        assert!(bench.is_clean());
+    }
+
+    #[test]
+    fn a_cancelled_installation_changes_nothing() {
+        let bench = Bench::new();
+        let progress = Progress::default();
+        progress.cancel();
+        let result = install(&bench.game, &bench.translation, &Info::default(), &progress);
+        assert!(matches!(result, Err(Error::Cancelled)));
+        assert!(bench.is_clean());
+    }
+
+    #[test]
+    fn follows_what_steam_does() {
+        let bench = Bench::new();
+        bench.install(&bench.translation).unwrap();
+        // A verification that stopped halfway.
+        bench.folder.write(PICTURES, &bench.official[1]);
+        assert!(matches!(state(&bench.game).unwrap(), State::Incomplete(Some(_))));
+        restore(&bench.game).unwrap();
+        assert!(bench.is_clean());
+
+        // A complete verification.
+        bench.install(&bench.translation).unwrap();
+        bench.folder.write(SCRIPTS, &bench.official[0]);
+        bench.folder.write(PICTURES, &bench.official[1]);
+        assert!(bench.is_clean());
+
+        // An update of the game: its new files are the official ones from now on.
+        bench.install(&bench.translation).unwrap();
+        let mut update = bench.official[0].clone();
+        update.extend([0; 16]);
+        bench.folder.write(SCRIPTS, &update);
+        bench.install(&bench.translation).unwrap();
+        assert!(bench.is_translated("fr"));
+        restore(&bench.game).unwrap();
+        assert!(bench.current() == [update, bench.official[1].clone()]);
+    }
+
+    #[test]
+    fn survives_an_interruption() {
+        let bench = Bench::new();
+        // Stopped once the backups are made.
+        let original = bench.game.root().join(FOLDER).join(ORIGINAL);
+        fs::create_dir_all(&original).unwrap();
+        fs::hard_link(bench.game.archive("script"), original.join("script.mpk")).unwrap();
+        bench.folder.write("STEINS;GATE/SteinsGatePatcher/new/script.mpk", "half");
+        assert_eq!(state(&bench.game).unwrap(), State::Incomplete(None));
+        bench.install(&bench.translation).unwrap();
+        assert!(bench.is_translated("fr"));
+
+        // Stopped between two archives, with a record that already lists the new versions.
+        let translated = bench.current();
+        restore(&bench.game).unwrap();
+        bench.install(&bench.translation).unwrap();
+        fs::remove_file(bench.game.archive("script")).unwrap();
+        bench.folder.write(SCRIPTS, &bench.official[0]);
+        assert!(matches!(state(&bench.game).unwrap(), State::Incomplete(Some(_))));
+        bench.install(&bench.translation).unwrap();
+        assert!(bench.current() == translated);
+
+        // The record is lost: the backups tell the official files.
+        fs::write(bench.game.root().join(FOLDER).join(RECORD), "damaged").unwrap();
+        assert_eq!(state(&bench.game).unwrap(), State::Incomplete(None));
+        restore(&bench.game).unwrap();
+        assert!(bench.is_clean());
+    }
+
+    #[test]
+    fn says_when_the_backup_is_gone() {
+        let bench = Bench::new();
+        bench.install(&bench.translation).unwrap();
+        let translated = bench.current();
+        fs::remove_file(bench.game.root().join(FOLDER).join("original/script.mpk")).unwrap();
+        assert!(matches!(bench.install(&bench.translation), Err(Error::BackupMissing(_))));
+        assert!(bench.current() == translated);
+        assert!(matches!(restore(&bench.game), Err(Error::BackupMissing(_))));
+        // The other archive is official again.
+        assert!(bench.current() == [translated[0].clone(), bench.official[1].clone()]);
+    }
+}
