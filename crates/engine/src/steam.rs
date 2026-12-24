@@ -1,7 +1,7 @@
 //! Looks for the game in the Steam libraries.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 const APP: u32 = 412_830;
 /// Folder of the game in a library, unless Steam says otherwise.
@@ -61,7 +61,7 @@ fn steam_folders() -> Vec<PathBuf> {
             "snap/steam/common/.local/share/Steam",
         ]
     };
-    let data = std::env::var_os("XDG_DATA_HOME").map(|data| Path::new(&data).join("Steam"));
+    let data = std::env::var_os("XDG_DATA_HOME").map(|data| PathBuf::from(data).join("Steam"));
     data.into_iter().chain(folders.iter().map(|folder| home.join(folder))).collect()
 }
 

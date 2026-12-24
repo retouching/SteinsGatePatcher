@@ -235,12 +235,8 @@ impl<'a> Workspace<'a> {
                 self.back_up(&archive.name)?;
             }
         }
-        let path = self.folder.join(RECORD);
-        let draft = path.with_extension("tmp");
         // Numbers, text and lists always have a TOML form.
-        fs::write(&draft, toml::to_string(record).expect("plain values")).at(&draft)?;
-        File::open(&draft).and_then(|file| file.sync_all()).at(&draft)?;
-        rename(&draft, &path)?;
+        write_whole(toml::to_string(record).expect("plain values").as_bytes(), &self.folder.join(RECORD))?;
 
         for archive in &record.archives {
             let new = self.folder.join(NEW).join(format!("{}.mpk", archive.name));
@@ -264,10 +260,7 @@ impl<'a> Workspace<'a> {
         }
         // Some file systems do not have hard links.
         self.check_space(fs::metadata(&current).at(&current)?.len())?;
-        let draft = backup.with_extension("tmp");
-        fs::copy(&current, &draft).at(&draft)?;
-        File::open(&draft).and_then(|file| file.sync_all()).at(&draft)?;
-        rename(&draft, &backup)
+        write_whole(File::open(&current).at(&current)?, &backup)
     }
 
     fn put_all_back(&self) -> Result<()> {
@@ -312,6 +305,14 @@ impl<'a> Workspace<'a> {
         }
         Ok(())
     }
+}
+
+/// Writes a file that only takes its name once all of it is on the disk.
+fn write_whole(mut content: impl Read, path: &Path) -> Result<()> {
+    let draft = path.with_extension("tmp");
+    let mut file = File::create(&draft).at(&draft)?;
+    io::copy(&mut content, &mut file).and_then(|_| file.sync_all()).at(&draft)?;
+    rename(&draft, path)
 }
 
 fn rename(from: &Path, to: &Path) -> Result<()> {
