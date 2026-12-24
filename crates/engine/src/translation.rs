@@ -66,6 +66,11 @@ pub struct Location {
 }
 
 impl Location {
+    /// A folder or a file taken as a whole, whatever it holds.
+    pub fn new(path: PathBuf) -> Self {
+        Self { path, inside: None }
+    }
+
     /// Name of the file or folder, for the translations that have no readable `patch.toml`.
     pub fn name(&self) -> String {
         self.path.file_name().unwrap_or(self.path.as_os_str()).to_string_lossy().into_owned()
@@ -88,7 +93,7 @@ fn find_in_folder(root: &Path) -> Result<Vec<(Location, Result<Info>)>> {
             if manifest.is_file() {
                 let info = read_limited(&mut File::open(&manifest).at(&manifest)?, MAX_MANIFEST, &manifest)
                     .and_then(|data| Info::parse(&manifest, &String::from_utf8_lossy(&data)));
-                found.push((Location { path: folder, inside: None }, info));
+                found.push((Location::new(folder), info));
             } else if depth < DEPTH {
                 // A folder we may not open cannot hold a translation we could read.
                 let children = fs::read_dir(&folder).into_iter().flatten().flatten();
@@ -259,7 +264,7 @@ mod tests {
 
     #[test]
     fn finds_translations_in_folders() {
-        let folder = Folder::new();
+        let folder = Folder::temporary();
         folder.write("one/patch.toml", INFO);
         folder.write("one/text/names.po", "names");
         folder.write("one/text/.git/hidden.po", "");
@@ -280,7 +285,7 @@ mod tests {
 
     #[test]
     fn finds_translations_in_zip_files() {
-        let folder = Folder::new();
+        let folder = Folder::temporary();
         let path = folder.path.join("fr.zip");
         zip(
             &path,
