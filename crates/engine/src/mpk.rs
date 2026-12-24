@@ -14,6 +14,11 @@ const ALIGN: u64 = 0x800;
 /// Bytes copied between two progress updates.
 const CHUNK: u64 = 8 << 20;
 
+/// Makes the new content of an entry from the official one, when its turn to be written comes.
+pub type Change<'a> = Box<dyn FnOnce(Vec<u8>) -> Result<Vec<u8>> + 'a>;
+/// Changes to an archive, by entry.
+pub type Changes<'a> = BTreeMap<usize, Change<'a>>;
+
 #[derive(Debug, Clone)]
 pub struct Entry {
     pub name: String,
@@ -93,34 +98,32 @@ impl Archive {
         self.read(index)
     }
 
-    /// Writes a copy of the archive to `path`, with `changes` in place of some entries.
-    /// Counts the bytes written in `progress`.
-    pub fn write_with(&mut self, changes: &BTreeMap<usize, Vec<u8>>, path: &Path, progress: &Progress) -> Result<()> {
-        let mut offset = align((HEADER + self.entries.len() * ENTRY) as u64);
+    /// Writes a copy of the archive to `path`, with `changes` applied to some entries.
+    /// Counts the size of the official entries in `progress`.
+    pub fn write_with(&mut self, mut changes: Changes, path: &Path, progress: &Progress) -> Result<()> {
         let mut head = self.head.clone();
-        let mut offsets = Vec::with_capacity(self.entries.len());
-        for (index, entry) in self.entries.iter().enumerate() {
-            let size = changes.get(&index).map_or(entry.size, |data| data.len() as u64);
+        let mut offset = align(head.len() as u64);
+        let mut out = File::create(path).at(path)?;
+        for index in 0..self.entries.len() {
+            let mut size = self.entries[index].size;
+            // Seeking past the end leaves zeros between the entries, as in the official files.
+            out.seek(SeekFrom::Start(offset)).at(path)?;
+            if let Some(change) = changes.remove(&index) {
+                let data = change(self.read(index)?)?;
+                out.write_all(&data).at(path)?;
+                progress.advance(size)?;
+                size = data.len() as u64;
+            } else {
+                self.copy_entry(index, &mut out, path, progress)?;
+            }
             let raw = &mut head[HEADER + index * ENTRY..][..ENTRY];
             raw[0x08..0x10].copy_from_slice(&offset.to_le_bytes());
             raw[0x10..0x18].copy_from_slice(&size.to_le_bytes());
             raw[0x18..0x20].copy_from_slice(&size.to_le_bytes());
-            offsets.push(offset);
             offset = align(offset + size);
         }
-
-        let mut out = File::create(path).at(path)?;
+        out.seek(SeekFrom::Start(0)).at(path)?;
         out.write_all(&head).at(path)?;
-        for (index, offset) in offsets.into_iter().enumerate() {
-            // Seeking past the end leaves zeros between the entries, as in the official files.
-            out.seek(SeekFrom::Start(offset)).at(path)?;
-            if let Some(data) = changes.get(&index) {
-                out.write_all(data).at(path)?;
-                progress.advance(data.len() as u64)?;
-            } else {
-                self.copy_entry(index, &mut out, path, progress)?;
-            }
-        }
         out.sync_all().at(path)
     }
 
@@ -137,12 +140,6 @@ impl Archive {
             progress.advance(copied)?;
         }
         Ok(())
-    }
-
-    /// Bytes `write_with` will count in its progress.
-    pub fn size_with(&self, changes: &BTreeMap<usize, Vec<u8>>) -> u64 {
-        let size = |(index, entry): (usize, &Entry)| changes.get(&index).map_or(entry.size, |data| data.len() as u64);
-        self.entries.iter().enumerate().map(size).sum()
     }
 }
 
@@ -164,4 +161,75 @@ pub(crate) fn u32_at(data: &[u8], at: usize) -> u32 {
 
 fn u64_at(data: &[u8], at: usize) -> u64 {
     u64::from_le_bytes(data[at..at + 8].try_into().expect("eight bytes"))
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::testing::Folder;
+
+    /// An archive made the way the game's are.
+    pub fn archive(files: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut data = b"MPK\0\0\0\x02\0".to_vec();
+        data.extend((files.len() as u64).to_le_bytes());
+        data.resize(align((HEADER + files.len() * ENTRY) as u64) as usize, 0);
+        for (index, (name, content)) in files.iter().enumerate() {
+            let offset = align(data.len() as u64);
+            data.resize(offset as usize, 0);
+            data.extend_from_slice(content);
+            let size = (content.len() as u64).to_le_bytes();
+            let raw = &mut data[HEADER + index * ENTRY..][..ENTRY];
+            raw[4..8].copy_from_slice(&(index as u32).to_le_bytes());
+            raw[0x08..0x10].copy_from_slice(&offset.to_le_bytes());
+            raw[0x10..0x18].copy_from_slice(&size);
+            raw[0x18..0x20].copy_from_slice(&size);
+            raw[0x20..0x20 + name.len()].copy_from_slice(name.as_bytes());
+        }
+        data
+    }
+
+    #[test]
+    fn replaces_entries_and_keeps_the_others() {
+        let folder = Folder::new();
+        let long = vec![7; 5000];
+        let official = archive(&[("A.SCX", b"first"), ("b.png", &long), ("C.DDS", b"last")]);
+        folder.write("a.mpk", &official);
+        let mut source = Archive::open(&folder.path.join("a.mpk")).unwrap();
+        let copy = folder.path.join("b.mpk");
+        let progress = Progress::default();
+        progress.stage(0.0, 1.0, 5009);
+        source.write_with(Changes::new(), &copy, &progress).unwrap();
+        assert!(std::fs::read(&copy).unwrap() == official);
+        assert!((progress.fraction() - 1.0).abs() < 1e-6);
+
+        let double: Change = Box::new(|data| Ok([data.clone(), data].concat()));
+        source.write_with(Changes::from([(source.find("B.PNG").unwrap(), double)]), &copy, &progress).unwrap();
+        let mut changed = Archive::open(&copy).unwrap();
+        assert!(changed.read_named("b.png").unwrap() == vec![7; 10_000]);
+        assert_eq!(changed.read_named("C.DDS").unwrap(), b"last");
+        assert!(
+            std::fs::read(&copy).unwrap()
+                == archive(&[("A.SCX", b"first"), ("b.png", &[7; 10_000]), ("C.DDS", b"last")])
+        );
+
+        progress.cancel();
+        assert!(matches!(source.write_with(Changes::new(), &copy, &progress), Err(Error::Cancelled)));
+    }
+
+    #[test]
+    fn refuses_damaged_archives() {
+        let folder = Folder::new();
+        let good = archive(&[("a", b"text")]);
+        let opens = |data: &[u8]| {
+            folder.write("x.mpk", data);
+            Archive::open(&folder.path.join("x.mpk")).is_ok()
+        };
+        assert!(opens(&good));
+        assert!(!opens(&good[..good.len() - 1]));
+        assert!(!opens(&good[..0x50]));
+        assert!(!opens(b"PK"));
+        let mut endless = good.clone();
+        endless[8..16].fill(0xFF);
+        assert!(!opens(&endless));
+    }
 }
