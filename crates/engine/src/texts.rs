@@ -660,6 +660,26 @@ mod tests {
         assert!(matches!(result, Err(Error::WrongGameVersion { matching: 0, total: 200 })));
     }
 
+    /// Translators start from the example of the documentation.
+    #[test]
+    fn the_example_is_well_written() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/example");
+        let (location, info) = translation::find(&folder).unwrap().remove(0);
+        info.unwrap();
+        let files = Files::open(&location).unwrap();
+        let mut done = 0;
+        for path in files.list("text", &["po"]) {
+            for entry in po::parse(str::from_utf8(&files.read(path).unwrap()).unwrap()).unwrap() {
+                let links = |text: &str| markup::links(&markup::parse(text, P).unwrap());
+                if let Some(translation) = entry.done() {
+                    assert_eq!(links(&entry.source), links(translation), "{path}:{}", entry.line);
+                    done += 1;
+                }
+            }
+        }
+        assert!(done > 10);
+    }
+
     #[test]
     fn wraps_at_the_spaces() {
         let wrap = |text: &str, room: u32| -> Vec<String> {

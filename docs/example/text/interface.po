@@ -1,0 +1,19 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: STEINS;GATE\n"
+"Language: fr\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "No data"
+msgstr "Aucune donnée"
+
+msgid "Play Time:"
+msgstr "Temps de jeu :"
+
+msgid "New"
+msgstr "Nouveau"
+
+msgid "Unread"
+msgstr "Non lu"

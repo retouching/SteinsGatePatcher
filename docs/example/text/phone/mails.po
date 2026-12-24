@@ -1,0 +1,20 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: STEINS;GATE\n"
+"Language: fr\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgctxt "contact"
+msgid "Assistant"
+msgstr "Assistante"
+
+msgctxt "subject"
+msgid "Bad Scientist"
+msgstr "Mauvais scientifique"
+
+#. Assistant, “Bad Scientist”
+msgctxt "305 text"
+msgid "Like you could {link}do better{/link}!"
+msgstr "Comme si tu pouvais {link}faire mieux{/link} !"

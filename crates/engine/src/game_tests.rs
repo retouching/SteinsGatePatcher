@@ -215,6 +215,18 @@ fn a_full_translation_installs_and_restores() {
     assert!(!root.join("SteinsGatePatcher").exists());
 }
 
+#[test]
+#[ignore = "needs the game"]
+fn the_example_fits_the_game() {
+    let game = Game::open(&game_folder()).unwrap();
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/example");
+    let (location, _) = crate::find_translations(&folder).unwrap().remove(0);
+    let report = crate::check(&game, &location, &Progress::default()).unwrap();
+    assert_eq!(report.problems, []);
+    assert_eq!(report.pictures, 1);
+    assert!(report.sections.iter().all(|(_, coverage)| coverage.translated > 0));
+}
+
 /// The accents replace one letter by another, so every string keeps its length.
 fn compare_strings(official: &mut Archive, translated: &mut Archive) {
     let mut largest = (0, String::new());

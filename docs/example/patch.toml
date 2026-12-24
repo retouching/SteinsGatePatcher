@@ -1,0 +1,8 @@
+# What SteinsGatePatcher shows about the translation.
+format = 1
+name = "Exemple en français"
+language = "fr"
+version = "0.1"
+authors = ["SteinsGatePatcher"]
+description = """
+Quelques textes de chaque sorte, pour montrer la forme d’une traduction."""
