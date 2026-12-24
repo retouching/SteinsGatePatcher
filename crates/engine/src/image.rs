@@ -18,11 +18,13 @@ const DDS_HEADER: usize = 128;
 /// Bytes of a DXT5 block of 4 × 4 pixels.
 const BLOCK: usize = 16;
 
-/// Reads the size of a PNG file without decoding it.
+/// Reads the size of a PNG file from its header.
 pub fn png_size(data: &[u8]) -> Result<(usize, usize), String> {
-    let reader = png::Decoder::new(Cursor::new(data)).read_info().map_err(|error| error.to_string())?;
-    let info = reader.info();
-    Ok((info.width as usize, info.height as usize))
+    let side = |at: usize| Some(u32::from_be_bytes(data.get(at..at + 4)?.try_into().ok()?) as usize);
+    match (data.starts_with(b"\x89PNG\r\n\x1a\n"), side(16), side(20)) {
+        (true, Some(width), Some(height)) => Ok((width, height)),
+        _ => Err("not a PNG file".into()),
+    }
 }
 
 /// Whether the game can read a PNG file as it is: all of its own have eight bits per channel,
@@ -161,7 +163,8 @@ mod tests {
     fn png_survives_a_round_trip() {
         let picture = image(13, 7, |x, y| [x as u8 * 19, y as u8 * 30, 200, 255 - x as u8]);
         let png = encode_png(picture.width, picture.height, &picture.pixels);
-        assert_eq!(png_size(&png), Ok((13, 7)));
+        assert_eq!(png_size(&png[..24]), Ok((13, 7)));
+        assert!(png_size(&png[1..]).is_err());
         assert_eq!(decode_png(&png).unwrap(), picture);
         assert!(decode_png(&png[..40]).is_err());
     }
