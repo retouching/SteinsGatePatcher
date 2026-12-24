@@ -1,0 +1,26 @@
+[package]
+name = "sgp-engine"
+description = "Reads the STEINS;GATE files, builds and installs translations"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+ab_glyph = "0.2.33"
+fs4 = "1.1.1"
+png = { version = "0.18.1", features = ["zlib-rs"] }
+serde = { version = "1.0.230", features = ["derive"] }
+sha2 = "0.11.3"
+texpresso = "2.0.2"
+thiserror = "2.0.24"
+toml = "1.2.3"
+unicode-normalization = "0.1.26"
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56.0"
+
+[lints]
+workspace = true

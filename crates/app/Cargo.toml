@@ -1,0 +1,18 @@
+[package]
+name = "steins-gate-patcher"
+description = "Installs translations into STEINS;GATE"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "SteinsGatePatcher"
+path = "src/main.rs"
+
+[dependencies]
+sgp-engine = { path = "../engine" }
+
+[lints]
+workspace = true
