@@ -1,0 +1,61 @@
+# A tag like v1.2.3 tests the program, builds it and publishes a release.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # Other forges read this folder too, without having these machines.
+    if: github.server_url == 'https://github.com'
+    strategy:
+      matrix:
+        include:
+          - system: windows-latest
+            program: SteinsGatePatcher.exe
+            pack: 7z a ../SteinsGatePatcher-windows.zip .
+          # The oldest one: the program needs a glibc at least as recent.
+          - system: ubuntu-22.04
+            program: SteinsGatePatcher
+            pack: tar czf ../SteinsGatePatcher-linux.tar.gz --transform 's,^\.,SteinsGatePatcher,' .
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - name: Compare the tag with the version
+        run: grep -qxF "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+      - run: rustup update stable --no-self-update
+      - run: cargo test --workspace --locked
+      - run: cargo build --release --locked -p steins-gate-patcher
+      - name: Pack
+        run: |
+          mkdir package
+          cp "target/release/${{ matrix.program }}" package/
+          cp crates/app/assets/fonts/LICENSE.txt "package/Font license.txt"
+          cd package && ${{ matrix.pack }}
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ${{ matrix.system }}
+          path: SteinsGatePatcher-*
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" SteinsGatePatcher-* --verify-tag --generate-notes ${{ contains(github.ref_name, '-') && '--prerelease' || '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

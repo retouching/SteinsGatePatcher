@@ -6,7 +6,7 @@ members = ["crates/engine", "crates/app"]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.95"
-repository = "https://git.oh.rip/omg/SteinsGatePatcher"
+repository = "https://github.com/retouching/SteinsGatePatcher"
 publish = false
 
 [workspace.lints.rust]
