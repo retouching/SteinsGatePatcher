@@ -4,11 +4,17 @@
 
 use std::path::PathBuf;
 
-use crate::catalog::{self, Catalog, Target};
+use crate::captions;
+use crate::catalog::{Catalog, StringId, Target};
 use crate::charset::{self, Style};
 use crate::drawing::{CELL, Cell, Composer, Drawn, Sheet};
-use crate::markup;
+use crate::glyphs::Glyphs;
+use crate::image;
+use crate::letters::Letters;
+use crate::markup::{self, Piece};
 use crate::mpk::Archive;
+use crate::scene::{self, Layer};
+use crate::screen::Screen;
 use crate::testing::{Folder, strings};
 use crate::{Game, Info, Progress, State};
 
@@ -19,6 +25,10 @@ fn game_folder() -> PathBuf {
 
 fn archive(name: &str) -> Archive {
     Archive::open(&game_folder().join("USRDIR").join(name)).unwrap()
+}
+
+fn catalog_of_the_game() -> crate::Result<Catalog> {
+    Catalog::read(&|name| Ok(game_folder().join(format!("USRDIR/{name}.mpk"))))
 }
 
 #[test]
@@ -35,11 +45,11 @@ fn scripts_and_archives_survive_a_round_trip() {
 #[test]
 #[ignore = "needs the game"]
 fn texts_survive_a_round_trip() {
-    let catalog = Catalog::read(&mut archive("script.mpk")).unwrap();
+    let catalog = catalog_of_the_game().unwrap();
     let (mut total, mut different) = (0, Vec::new());
-    for script in &catalog.scripts {
+    for (number, script) in catalog.scripts.iter().enumerate() {
         for index in 0..script.len() {
-            let message = catalog::message(script, index).unwrap();
+            let message = catalog.message(StringId { script: number, index }).unwrap();
             assert!(message.write(None, None, |_| 0) == script.string(index), "{} {index}", script.name);
             if message.glyphs().any(charset::is_japanese) {
                 continue;
@@ -62,7 +72,7 @@ fn texts_survive_a_round_trip() {
 #[test]
 #[ignore = "needs the game"]
 fn catalog_covers_the_game() {
-    let catalog = Catalog::read(&mut archive("script.mpk")).unwrap();
+    let catalog = catalog_of_the_game().unwrap();
     let units = |stem: &str| catalog.files.iter().find(|file| file.stem() == stem).unwrap().units.as_slice();
     for file in &catalog.files {
         if file.units.len() > 250 || !file.path.starts_with("story") {
@@ -82,6 +92,67 @@ fn catalog_covers_the_game() {
     }
     assert_eq!(units("names").len(), 68);
     assert_eq!(units("tips").iter().filter(|unit| matches!(unit.target, Target::Title { .. })).count(), 189);
+}
+
+#[test]
+#[ignore = "needs the game"]
+fn every_text_of_a_scene_has_its_picture() {
+    let catalog = catalog_of_the_game().unwrap();
+    let pictures = [archive("bg.mpk"), archive("chara.mpk")].map(|archive| archive.entries().len());
+    let (mut total, mut empty, mut characters) = (0, 0, 0);
+    for script in catalog.scripts.iter().filter(|script| script.name.starts_with("SG")) {
+        let shots = scene::read(script);
+        assert!(shots.keys().copied().eq(0..script.len()), "{}", script.name);
+        total += shots.len();
+        for (text, shot) in &shots {
+            empty += usize::from(shot.layers.is_empty());
+            for layer in &shot.layers {
+                let (entry, count) = match layer {
+                    Layer::Background { entry, .. } => (*entry, pictures[0]),
+                    Layer::Character(character) => {
+                        characters += 1;
+                        assert!(character.entry % 2 == 0 && (1..=9).contains(&character.expression));
+                        (character.entry, pictures[1])
+                    }
+                };
+                assert!(entry < count || entry >= 0xFF00_0000, "{} {text}: {layer:?}", script.name);
+            }
+        }
+    }
+    println!("{total} texts, {empty} on an empty screen, {characters} characters");
+    assert!(empty * 20 < total);
+}
+
+/// Writes the pictures of some scenes in `$SGP_PICTURES`. `$SGP_ONLY` names them: `SG01_13:10,SG05_03:120`.
+#[test]
+#[ignore = "pictures to look at"]
+fn pictures_of_the_scenes() {
+    let catalog = catalog_of_the_game().unwrap();
+    let mut screen = Screen::new(&Game::open(&game_folder()).unwrap());
+    let mut system = archive("system.mpk");
+    let sheet = Sheet::decode("FONT.PNG", &system.read_named("FONT.PNG").unwrap()).unwrap();
+    let letters = Letters::new(&mut system, sheet, Glyphs::default()).unwrap();
+    let folder = std::env::var_os("SGP_PICTURES").map_or_else(std::env::temp_dir, PathBuf::from);
+    let wanted = std::env::var("SGP_ONLY").unwrap_or_else(|_| "SG01_13:10".into());
+    for place in wanted.split(',') {
+        let (name, text) = place.split_once(':').unwrap();
+        let script = catalog.scripts.iter().position(|script| script.name.starts_with(name)).unwrap();
+        let index = text.parse().unwrap();
+        let shot = &scene::read(&catalog.scripts[script])[&index];
+        let start = std::time::Instant::now();
+        let mut picture = screen.scene(shot).unwrap();
+        println!("{place}: {:?}, {:?}", start.elapsed(), shot.layers);
+        let start = std::time::Instant::now();
+        let message = catalog.message(StringId { script, index }).unwrap();
+        let speaker =
+            message.speaker.as_ref().map(|name| name.iter().map(|&glyph| Piece::Glyph(glyph)).collect::<Vec<_>>());
+        let pieces = markup::parse(&message.text(), message.style).unwrap();
+        let overlay = letters.scene(&message, speaker.as_deref(), &pieces);
+        println!("  {:?}: {:?}", start.elapsed(), message.text());
+        picture.lay(&overlay.image, overlay.left, overlay.top);
+        let png = crate::image::encode_png(picture.width, picture.height, &picture.pixels);
+        std::fs::write(folder.join(format!("{name}-{text}.png")), png).unwrap();
+    }
 }
 
 /// Writes a picture of the drawn letters next to those of the game, to judge them by eye.
@@ -154,7 +225,7 @@ fn a_full_translation_installs_and_restores() {
     let info = Info { name: "Accents".into(), language: "fr".into(), version: "1".into(), ..Info::default() };
     let translation = folder.path.join("fr");
     let start = std::time::Instant::now();
-    crate::create(&game, &translation, &info, false, &Progress::default()).unwrap();
+    crate::create(&game, &translation, &info).unwrap();
     timer("create", start);
 
     let mut files = vec![translation.join("text")];
@@ -168,8 +239,7 @@ fn a_full_translation_installs_and_restores() {
         std::fs::write(&path, crate::po::write("fr", &entries)).unwrap();
     }
     let picture = "system/TITLE_CHIP.png";
-    let mut title =
-        crate::image::decode_png(&std::fs::read(translation.join("originals").join(picture)).unwrap()).unwrap();
+    let mut title = image::decode(&archive("system.mpk").read_named("TITLE_CHIP.DDS").unwrap()).unwrap();
     title.pixels.as_chunks_mut::<4>().0.iter_mut().for_each(|pixel| pixel.swap(0, 2));
     std::fs::create_dir_all(translation.join("images/system")).unwrap();
     std::fs::write(
@@ -213,6 +283,64 @@ fn a_full_translation_installs_and_restores() {
         assert!(current(name) == official(name), "{name}");
     }
     assert!(!root.join("SteinsGatePatcher").exists());
+}
+
+/// Opens a translation of every text in the studio, and changes it.
+#[test]
+#[ignore = "needs the game"]
+fn a_full_translation_opens_in_the_studio() {
+    let game = Game::open(&game_folder()).unwrap();
+    let folder = Folder::temporary();
+    let translation = folder.path.join("fr");
+    let info = Info { name: "Accents".into(), language: "fr".into(), version: "1".into(), ..Info::default() };
+    crate::create(&game, &translation, &info).unwrap();
+    let timer = |name: &str, start: std::time::Instant| println!("{name}: {:?}", start.elapsed());
+
+    let start = std::time::Instant::now();
+    let mut project = crate::Project::open(&game, &translation, &Progress::default()).unwrap();
+    timer("open, empty", start);
+    let start = std::time::Instant::now();
+    for file in 0..project.documents().len() {
+        for line in 0..project.documents()[file].lines.len() {
+            let place = crate::Place { file, line };
+            let text = accented(project.original(place).text);
+            project.write(place, &text, false).unwrap();
+        }
+    }
+    timer("write everything", start);
+    let start = std::time::Instant::now();
+    project.save().unwrap();
+    timer("save everything", start);
+    let start = std::time::Instant::now();
+    let mut project = crate::Project::open(&game, &translation, &Progress::default()).unwrap();
+    timer("open, full", start);
+    let start = std::time::Instant::now();
+    assert!(!project.search("el psy").is_empty());
+    timer("search", start);
+    let start = std::time::Instant::now();
+    assert!(!project.refresh().unwrap());
+    timer("look for changes", start);
+    let scene = translation.join(&project.documents()[1].path);
+    std::fs::write(&scene, std::fs::read_to_string(&scene).unwrap() + "\n").unwrap();
+    let start = std::time::Instant::now();
+    assert!(project.refresh().unwrap());
+    timer("read a file again", start);
+    let mut screen = Screen::new(&game);
+    for name in ["draw the first text", "draw the next one"] {
+        let start = std::time::Instant::now();
+        let line = usize::from(name.contains("next"));
+        let preview = project.preview(crate::Place { file: 1, line }, true).unwrap();
+        screen.draw(&preview, (1280, 720)).unwrap();
+        timer(name, start);
+    }
+    let start = std::time::Instant::now();
+    project.pack(&folder.path.join("fr.zip")).unwrap();
+    timer("pack", start);
+    let problems =
+        project.documents().iter().flat_map(|document| &document.lines).filter(|line| line.problem.is_some());
+    println!("{} problems", problems.count());
+    let coverage: Vec<_> = (0..project.documents().len()).map(|file| project.coverage(file).share()).collect();
+    assert!(coverage.iter().all(|&share| share > 0.95), "{coverage:?}");
 }
 
 #[test]
@@ -304,3 +432,97 @@ fn accented(text: &str) -> String {
     };
     text.chars().map(accent).collect()
 }
+
+/// Writes the pictures that have words in `$SGP_PICTURES`: the official ones, then with every word
+/// written again as it was, then with French words. `$SGP_ONLY` names them: `system/CONFIG,manual/PAGE1`.
+#[test]
+#[ignore = "pictures to look at"]
+fn pictures_with_words() {
+    let folder = std::env::var_os("SGP_PICTURES").map_or_else(std::env::temp_dir, PathBuf::from);
+    let only = std::env::var("SGP_ONLY").unwrap_or_default();
+    let french: std::collections::HashMap<&str, &str> = FRENCH.into_iter().collect();
+    for picture in captions::TABLE.pictures.iter().filter(|picture| only.is_empty() || only.contains(&picture.name)) {
+        let mut archive = archive(&format!("{}.mpk", picture.archive()));
+        let Some(entry) = picture.find_in(&archive) else { continue };
+        let data = archive.read(entry).unwrap();
+        assert!(picture.is(&data), "{} is not the picture of the table", picture.name);
+        let official = image::decode(&data).unwrap();
+        let name = picture.name.replace('/', "-");
+        let same = picture.words.iter().map(|words| words.text.clone());
+        let translated = picture
+            .words
+            .iter()
+            .map(|words| french.get(words.text.as_str()).map_or_else(|| words.text.clone(), |text| (*text).to_owned()));
+        for (kind, texts) in [("same", same.collect::<Vec<_>>()), ("french", translated.collect())] {
+            let start = std::time::Instant::now();
+            let mut copy = official.clone();
+            picture.write(&mut copy, &texts.into_iter().enumerate().collect(), None);
+            println!("{} {kind}: {:?}", picture.name, start.elapsed());
+            let png = image::encode_png(copy.width, copy.height, &copy.pixels);
+            std::fs::write(folder.join(format!("{name}-{kind}.png")), png).unwrap();
+        }
+    }
+}
+
+const FRENCH: [(&str, &str); 60] = [
+    ("SKIP RELEASE AT PHONE TRIGGER", "ARRÊTER LE SKIP AU TÉLÉPHONE"),
+    ("TIPS INFORMATION", "PRÉVENIR DES NOUVELLES ENTRÉES"),
+    ("AUTO QUICK SAVE", "SAUVEGARDE RAPIDE AUTO"),
+    ("FULLSCREEN", "PLEIN ÉCRAN"),
+    ("RESOLUTION", "RÉSOLUTION"),
+    ("MESSAGE SPEED", "VITESSE DU TEXTE"),
+    ("AUTO MODE SPEED", "VITESSE DU MODE AUTO"),
+    ("SKIP MODE", "MODE SKIP"),
+    ("VOICE VOLUME", "VOLUME DES VOIX"),
+    ("MUSIC VOLUME", "MUSIQUE"),
+    ("slow", "lent"),
+    ("fast", "rapide"),
+    ("ON", "OUI"),
+    ("OFF", "NON"),
+    ("READ ONLY", "TEXTE DÉJÀ LU"),
+    ("ALL", "TOUT"),
+    ("WINDOW", "FENÊTRE"),
+    ("FULL SCREEN", "PLEIN ÉCRAN"),
+    ("SELECT", "CHOISIR"),
+    ("ENTER", "VALIDER"),
+    ("DEFAULT", "PAR DÉFAUT"),
+    ("CHARACTER VOICE ON/OFF", "VOIX DU PERSONNAGE OUI/NON"),
+    ("BACK", "RETOUR"),
+    ("CONFIG", "OPTIONS"),
+    ("START", "JOUER"),
+    ("LOAD", "CHARGER"),
+    ("EXTRA", "BONUS"),
+    ("HELP", "AIDE"),
+    ("QUICK LOAD", "CHARGEMENT RAPIDE"),
+    ("QUICKLOAD", "CHARGEMENT RAPIDE"),
+    ("CLEAR LIST", "CHAPITRES FINIS"),
+    ("CG LIBRARY", "GALERIE D'IMAGES"),
+    ("SOUND LIBRARY", "MUSIQUES"),
+    ("MOVIE LIBRARY", "VIDÉOS"),
+    ("SYSTEM SAVE", "SAUVEGARDE SYSTÈME"),
+    ("Press Enter", "Appuyez sur Entrée"),
+    ("SAVE", "SAUVEGARDER"),
+    ("NO DATA", "VIDE"),
+    ("BACK LOG", "HISTORIQUE"),
+    ("BACKLOG", "HISTORIQUE"),
+    ("QUICK SAVE", "SAUVEGARDE RAPIDE"),
+    ("TIPS LIST", "GLOSSAIRE"),
+    ("TITLE MENU", "ÉCRAN TITRE"),
+    ("CLOSE MENU", "FERMER"),
+    ("EXIT GAME", "QUITTER LE JEU"),
+    ("QUICK SAVED", "SAUVEGARDÉ"),
+    ("NEW TIP", "NOUVELLE ENTRÉE"),
+    ("Got a new tip.", "Le glossaire a une nouvelle entrée."),
+    ("NO IMAGE", "PAS D'IMAGE"),
+    ("-Open The Steins Gate-", "-Ouvrir la porte de Steins-"),
+    ("-Paradox Meltdown-", "-Effondrement du paradoxe-"),
+    ("-Stardust Sky-", "-Ciel de poussière d'étoiles-"),
+    ("KEYBOARD & MOUSE", "CLAVIER ET SOURIS"),
+    ("CONTROLLER", "MANETTE"),
+    ("EXIT", "QUITTER"),
+    ("AUTO MODE", "MODE AUTO"),
+    ("TOGGLE FULL SCREEN", "PLEIN ÉCRAN"),
+    ("SCREEN SHOT", "CAPTURE D'ÉCRAN"),
+    ("SYSTEM MENU", "MENU SYSTÈME"),
+    ("Voice Only", "Voix seule"),
+];

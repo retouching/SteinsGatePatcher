@@ -1,0 +1,991 @@
+//! A translation open in the studio: its texts, what is wrong with them, and how the game shows them.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::is_combining_mark;
+
+use crate::captions::{self, TABLE};
+use crate::catalog::{Catalog, Section, StringId, Target, TextFile, Unit};
+use crate::drawing::{FontFile, Sheet};
+use crate::error::{At, Error, Result};
+use crate::game::Game;
+use crate::glyphs::Glyphs;
+use crate::image;
+use crate::install::{modified, official, write_whole};
+use crate::letters::{Letters, Overlay};
+use crate::markup::Piece;
+use crate::mpk::Archive;
+use crate::patch::{FONTS, PICTURES, SYSTEM};
+use crate::pictures::{self, Fingerprints};
+use crate::po;
+use crate::progress::Progress;
+use crate::report::{Coverage, Problem, ProblemKind, Report};
+use crate::scene::{self, Shot};
+use crate::screen::{Content, Preview, Screen, Shown};
+use crate::template::text_file;
+use crate::texts;
+use crate::translation::{Files, Info, Location, MANIFEST, NOTES, pack};
+
+/// Width of the texts whose place on the screen is not known, in units of the font.
+const PAGE_WIDTH: u32 = 900;
+
+/// What tells whether a file changed: its size and its date. Nothing if it does not exist.
+type Stamp = Option<(u64, u64)>;
+
+/// A text of the game: its file, then its number in this file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Place {
+    pub file: usize,
+    pub line: usize,
+}
+
+/// A text of the game, for the translator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Original<'a> {
+    pub text: &'a str,
+    /// Who speaks, in English.
+    pub speaker: Option<&'a str>,
+    /// What tells it from the other texts of its file.
+    pub context: Option<&'a str>,
+    pub notes: &'a [String],
+}
+
+/// The translation of a text.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Line {
+    pub translation: String,
+    /// Not finished: the game keeps the official text.
+    pub is_draft: bool,
+    pub problem: Option<ProblemKind>,
+    former: Option<String>,
+    is_changed: bool,
+}
+
+impl Line {
+    pub fn is_done(&self) -> bool {
+        !self.is_draft && !self.translation.is_empty()
+    }
+
+    /// The text that was translated, when the game now has another one and nobody looked at it.
+    pub fn former(&self) -> Option<&str> {
+        self.former.as_deref().filter(|_| self.is_draft)
+    }
+}
+
+/// A file of texts, with its translation.
+#[derive(Debug)]
+pub struct Document {
+    /// Path in the folder of the translation. The file may not exist yet.
+    pub path: String,
+    pub section: Section,
+    pub lines: Vec<Line>,
+    /// Why the file cannot be read, and at which line. It is left alone until someone repairs it.
+    pub error: Option<(usize, ProblemKind)>,
+    /// The file when it was read.
+    stamp: Stamp,
+}
+
+impl Document {
+    pub fn is_changed(&self) -> bool {
+        self.lines.iter().any(|line| line.is_changed)
+    }
+}
+
+/// A picture of the game, for the translator.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Picture {
+    /// Its archive and its name: `system/CONFIG`.
+    pub name: String,
+    /// Width and height.
+    pub size: (usize, usize),
+    /// Its words are among the texts to translate.
+    pub has_words: bool,
+    /// The file of the translation that takes its place, or would without its problem.
+    pub own: Option<PathBuf>,
+    pub problem: Option<ProblemKind>,
+}
+
+pub struct Project {
+    game: Game,
+    folder: PathBuf,
+    info: Info,
+    catalog: Catalog,
+    documents: Vec<Document>,
+    letters: Letters,
+    speakers: Speakers,
+    others: Others,
+    /// What the screen shows behind the texts of the scripts read so far.
+    shots: HashMap<usize, BTreeMap<usize, Shot>>,
+}
+
+/// The files of the translation that are not texts.
+struct Others {
+    pictures: Vec<pictures::Picture>,
+    /// What is wrong with the pictures left out.
+    problems: Vec<Problem>,
+    /// The pictures with words that have another one in their place.
+    replaced: BTreeSet<usize>,
+    font: Option<FontFile>,
+    /// The files when they were read.
+    stamps: Vec<(String, Stamp)>,
+}
+
+/// The names of the characters.
+struct Speakers {
+    file: usize,
+    /// Number of each name in the file.
+    numbers: HashMap<String, usize>,
+    /// The first text that each one says.
+    first: HashMap<Vec<u16>, StringId>,
+}
+
+impl Project {
+    /// Reads the texts of the game and those of a translation, which must be a folder.
+    pub fn open(game: &Game, folder: &Path, progress: &Progress) -> Result<Self> {
+        progress.stage(0.0, 1.0, 4);
+        let catalog = Catalog::read(&|name| official(game, name))?;
+        progress.advance(1)?;
+        let (location, info) = translation(folder)?;
+        let files = Files::open(&location)?;
+        let (others, letters) = Others::read(game, &files, &location.path)?;
+        progress.advance(1)?;
+
+        let mut documents: Vec<_> = catalog.files.iter().map(Document::new).collect();
+        for path in files.list("text", &["po"]) {
+            if let Some(file) = catalog.file_of(path) {
+                documents[file].path = path.to_owned();
+            }
+        }
+        for (document, file) in documents.iter_mut().zip(&catalog.files) {
+            document.read(&location.path, file)?;
+        }
+        let speakers = Speakers::new(&catalog)?;
+        progress.advance(1)?;
+        let (game, folder, shots) = (game.clone(), location.path, HashMap::new());
+        let mut project = Self { game, folder, info, catalog, documents, letters, speakers, others, shots };
+        project.look_for_problems()?;
+        progress.advance(1)?;
+        Ok(project)
+    }
+
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    pub fn info(&self) -> &Info {
+        &self.info
+    }
+
+    /// Changes what `patch.toml` says.
+    pub fn set_info(&mut self, info: Info) -> Result<()> {
+        write_whole(info.to_toml().as_bytes(), &self.folder.join(MANIFEST))?;
+        self.info = info;
+        self.others.stamps = stamps(&self.folder)?;
+        Ok(())
+    }
+
+    pub fn documents(&self) -> &[Document] {
+        &self.documents
+    }
+
+    pub fn line(&self, place: Place) -> &Line {
+        &self.documents[place.file].lines[place.line]
+    }
+
+    pub fn original(&self, place: Place) -> Original<'_> {
+        let file = &self.catalog.files[place.file];
+        let unit = &file.units[place.line];
+        let speaks = file.section == Section::Story && unit.context.is_some();
+        let speaker = unit.notes.first().filter(|_| speaks).map(String::as_str);
+        let notes = if speaks { &[][..] } else { &unit.notes };
+        Original { text: &unit.source, speaker, context: unit.context.as_deref(), notes }
+    }
+
+    /// The translated name of a character, or the official one.
+    pub fn speaker<'a>(&'a self, name: &'a str) -> &'a str {
+        let line = self.speakers.numbers.get(name).map(|&line| &self.documents[self.speakers.file].lines[line]);
+        line.filter(|line| line.is_done()).map_or(name, |line| &line.translation)
+    }
+
+    /// Translated part of a file.
+    pub fn coverage(&self, file: usize) -> Coverage {
+        let texts = self.catalog.files[file].units.iter().zip(&self.documents[file].lines);
+        texts.fold(Coverage::default(), |sum, (unit, line)| {
+            let letters = texts::letters_of(&unit.source);
+            let is_ignored = line.problem.as_ref().is_some_and(ProblemKind::is_ignored);
+            let is_in_the_game = line.is_done() && !is_ignored || texts::is_replaced(unit, &self.others.replaced);
+            Coverage {
+                translated: sum.translated + if is_in_the_game { letters } else { 0 },
+                total: sum.total + letters,
+            }
+        })
+    }
+
+    /// Changes a translation. It goes to the disk with `save`.
+    pub fn write(&mut self, place: Place, translation: &str, is_draft: bool) -> Result<()> {
+        let line = &mut self.documents[place.file].lines[place.line];
+        if (line.translation.as_str(), line.is_draft) == (translation, is_draft) {
+            return Ok(());
+        }
+        line.translation = translation.to_owned();
+        line.is_draft = is_draft;
+        line.is_changed = true;
+        self.check(place)
+    }
+
+    /// Gives a place in the font to the letters of all the translations.
+    fn learn_letters(&mut self) -> Result<()> {
+        let translations = self.documents.iter().enumerate().flat_map(|(file, document)| {
+            let lines = document.lines.iter().enumerate().filter(|(_, line)| !line.translation.is_empty());
+            lines.map(move |(number, line)| (file, number, line.translation.as_str()))
+        });
+        let glyphs = texts::plan(&self.catalog, translations, self.letters.sheet(), self.others.font.as_ref())?;
+        self.letters.learn(glyphs);
+        Ok(())
+    }
+
+    fn look_for_problems(&mut self) -> Result<()> {
+        self.learn_letters()?;
+        (0..self.documents.len()).try_for_each(|file| self.look_for_problems_in(file))
+    }
+
+    fn look_for_problems_in(&mut self, file: usize) -> Result<()> {
+        for line in 0..self.documents[file].lines.len() {
+            self.check(Place { file, line })?;
+        }
+        Ok(())
+    }
+
+    /// Looks for what is wrong with a translation. New letters join the font first.
+    fn check(&mut self, place: Place) -> Result<()> {
+        let mut problem = self.problem(place)?;
+        let is_in_a_picture = matches!(self.unit(place).target, Target::Words(_));
+        if let Some(ProblemKind::MissingCharacter(c)) = &problem
+            && !is_in_a_picture
+            && !self.letters.glyphs().missing.contains(c)
+        {
+            self.learn_letters()?;
+            problem = self.problem(place)?;
+        }
+        self.documents[place.file].lines[place.line].problem = problem;
+        Ok(())
+    }
+
+    fn problem(&self, place: Place) -> Result<Option<ProblemKind>> {
+        let translation = &self.line(place).translation;
+        if translation.is_empty() {
+            return Ok(None);
+        }
+        let file = &self.catalog.files[place.file];
+        let checks = texts::Checks {
+            catalog: &self.catalog,
+            glyphs: self.letters.glyphs(),
+            font: self.others.font.as_ref(),
+            replaced: &self.others.replaced,
+        };
+        texts::check(&checks, file, &file.units[place.line], translation)
+    }
+
+    /// The texts that contain some words, in the original or in the translation. Capitals and accents
+    /// do not matter.
+    pub fn search(&self, words: &str) -> Vec<Place> {
+        let wanted = plain(words.trim());
+        let mut found = Vec::new();
+        if wanted.is_empty() {
+            return found;
+        }
+        for (file, (texts, document)) in self.catalog.files.iter().zip(&self.documents).enumerate() {
+            for (line, (unit, translated)) in texts.units.iter().zip(&document.lines).enumerate() {
+                if [&unit.source, &translated.translation].iter().any(|text| plain(text).contains(&wanted)) {
+                    found.push(Place { file, line });
+                }
+            }
+        }
+        found
+    }
+
+    /// What the translators write for themselves: names, tone, vocabulary.
+    pub fn notes(&self) -> Result<String> {
+        let path = self.folder.join(NOTES);
+        match fs::read(&path) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+            data => data.at(&path).map(|data| String::from_utf8_lossy(&data).into_owned()),
+        }
+    }
+
+    pub fn set_notes(&self, notes: &str) -> Result<()> {
+        write_whole(notes.as_bytes(), &self.folder.join(NOTES))
+    }
+
+    /// Puts the translation, as it was last saved, in a `.zip` file for the players.
+    pub fn pack(&self, file: &Path) -> Result<()> {
+        pack(&self.folder, file)
+    }
+
+    pub fn is_changed(&self) -> bool {
+        self.documents.iter().any(Document::is_changed)
+    }
+
+    /// Writes the changes in the files. What someone else changed in them since stays.
+    pub fn save(&mut self) -> Result<()> {
+        // A file that cannot be written must not keep the others from being saved.
+        let mut result = Ok(());
+        for (document, file) in self.documents.iter_mut().zip(&self.catalog.files) {
+            if document.is_changed() {
+                result = result.and(document.save(&self.folder, file, &self.info.language));
+            }
+        }
+        result
+    }
+
+    /// Reads again the files that another program changed. Returns whether there were any.
+    pub fn refresh(&mut self) -> Result<bool> {
+        let mut changed = Vec::new();
+        for (number, (document, file)) in self.documents.iter_mut().zip(&self.catalog.files).enumerate() {
+            if document.stamp != stamp(&self.folder.join(&document.path)) {
+                document.read(&self.folder, file)?;
+                changed.push(number);
+            }
+        }
+        if self.others.stamps != stamps(&self.folder)? {
+            self.read_others()?;
+            self.look_for_problems()?;
+            return Ok(true);
+        }
+        for &file in &changed {
+            self.look_for_problems_in(file)?;
+        }
+        Ok(!changed.is_empty())
+    }
+
+    fn read_others(&mut self) -> Result<()> {
+        let (location, info) = translation(&self.folder)?;
+        (self.others, self.letters) = Others::read(&self.game, &Files::open(&location)?, &self.folder)?;
+        self.info = info;
+        Ok(())
+    }
+
+    fn unit(&self, place: Place) -> &Unit {
+        &self.catalog.files[place.file].units[place.line]
+    }
+
+    /// What the game shows for the official text, or for its translation.
+    pub fn preview(&mut self, place: Place, is_translated: bool) -> Result<Preview> {
+        if let Target::Words(places) = &self.unit(place).target {
+            let &(picture, words) = places.first().expect("some words are at least in one picture");
+            let table = &TABLE.pictures[picture];
+            let shown = self.shown(&table.name, is_translated);
+            // The words of another picture may be anywhere.
+            let is_known = self.catalog.pictures[&picture] && shown.own.is_none();
+            let focus = is_known.then(|| table.words[words].at);
+            return Ok(Preview(Content::Picture(Shown { focus, ..shown })));
+        }
+        let text = self.draw(place, is_translated)?;
+        Ok(Preview(match self.shot(place) {
+            Some(shot) => Content::Scene(shot.clone(), text),
+            None => Content::Page(text),
+        }))
+    }
+
+    /// What the screen shows behind a text, when it is known.
+    fn shot(&mut self, place: Place) -> Option<&Shot> {
+        let unit = &self.catalog.files[place.file].units[place.line];
+        let id = match &unit.target {
+            Target::Strings(strings) if self.catalog.files[place.file].section == Section::Story => *strings.first()?,
+            Target::Speaker(name) => *self.speakers.first.get(name)?,
+            _ => return None,
+        };
+        let shots = self.shots.entry(id.script).or_insert_with(|| scene::read(&self.catalog.scripts[id.script]));
+        shots.get(&id.index)
+    }
+
+    /// Draws a text the way the game shows it.
+    fn draw(&self, place: Place, is_translated: bool) -> Result<Overlay> {
+        let file = &self.catalog.files[place.file];
+        let unit = &file.units[place.line];
+        let line = self.line(place);
+        let text = if is_translated && !line.translation.is_empty() { &line.translation } else { &unit.source };
+        let read = |unit: &Unit, text: &str, style| {
+            // While a tag is being written, it is shown as it is.
+            let plain = || text.chars().map(|c| if c == '\n' { Piece::NewLine } else { Piece::Char(c) }).collect();
+            texts::read(unit, text, style).unwrap_or_else(|_| plain())
+        };
+        let name = |glyphs: &[u16]| -> Vec<Piece> {
+            let translated = is_translated.then(|| self.translated_name(glyphs)).flatten();
+            translated.unwrap_or_else(|| glyphs.iter().map(|&glyph| Piece::Glyph(glyph)).collect())
+        };
+        match &unit.target {
+            Target::Speaker(glyphs) => {
+                let style = texts::style_of_name(glyphs);
+                let name = read(unit, text, style);
+                let Some(&id) = self.speakers.first.get(glyphs) else {
+                    return Ok(self.letters.page(&name, style, PAGE_WIDTH));
+                };
+                let message = self.catalog.message(id)?;
+                let said = read(unit, &message.text(), message.style);
+                Ok(self.letters.scene(&message, Some(&name), &said))
+            }
+            Target::Lines(lines) => {
+                let style = self.catalog.message(lines.first)?.style;
+                Ok(self.letters.page(&read(unit, text, style), style, lines.width))
+            }
+            Target::Strings(strings) | Target::Title { strings, .. } => {
+                let message = self.catalog.message(strings[0])?;
+                let pieces = read(unit, text, message.style);
+                if file.section != Section::Story {
+                    return Ok(self.letters.page(&pieces, message.style, PAGE_WIDTH));
+                }
+                let name = message.speaker.as_deref().map(name);
+                Ok(self.letters.scene(&message, name.as_deref(), &pieces))
+            }
+            Target::Words(_) => unreachable!("words are drawn in their picture"),
+        }
+    }
+
+    fn translated_name(&self, name: &[u16]) -> Option<Vec<Piece>> {
+        let units = &self.catalog.files[self.speakers.file].units;
+        let line = units.iter().position(|unit| matches!(&unit.target, Target::Speaker(known) if known == name))?;
+        let translation = &self.documents[self.speakers.file].lines[line];
+        let pieces = || texts::read(&units[line], &translation.translation, texts::style_of_name(name)).ok();
+        translation.is_done().then(pieces).flatten()
+    }
+
+    /// The pictures of an archive of the game: `system`, `manual`, `bg`, `chara` or `mask`.
+    pub fn pictures(&self, archive: &str) -> Result<Vec<Picture>> {
+        let Some(name) = PICTURES.into_iter().find(|&name| name == archive) else { return Ok(Vec::new()) };
+        let mut archive = Archive::open(&official(&self.game, name)?)?;
+        let mut pictures = Vec::new();
+        for entry in 0..archive.entries().len() {
+            let is_picture = |extension: &str| matches!(extension.to_uppercase().as_str(), "DDS" | "PNG");
+            let file = archive.entries()[entry].name.clone();
+            if file.rsplit_once('.').is_some_and(|(_, extension)| is_picture(extension)) {
+                let size = pictures::size(&mut archive, entry)?;
+                pictures.push(self.describe(pictures::key(name, &file), size));
+            }
+        }
+        Ok(pictures)
+    }
+
+    fn describe(&self, name: String, size: (usize, usize)) -> Picture {
+        let own = self.others.pictures.iter().find(|own| own.key() == name).map(|own| own.path.as_str());
+        let is_same = |path: &str| path.strip_prefix("images/").is_some_and(|path| is_png_of(path, &name));
+        let problem = self.others.problems.iter().find(|problem| is_same(&problem.file));
+        let own = own.or(problem.map(|problem| problem.file.as_str())).map(|path| self.folder.join(path));
+        let has_words = TABLE.pictures.iter().any(|picture| picture.name == name);
+        Picture { size, has_words, own, problem: problem.map(|problem| problem.kind.clone()), name }
+    }
+
+    /// A picture of the game, or what the translation makes of it.
+    pub fn preview_of(&self, picture: &str, is_translated: bool) -> Preview {
+        Preview(Content::Picture(self.shown(picture, is_translated)))
+    }
+
+    fn shown(&self, picture: &str, is_translated: bool) -> Shown {
+        let own = self.others.pictures.iter().find(|own| is_translated && own.key() == picture);
+        let number = TABLE.pictures.iter().position(|known| known.name == picture);
+        let is_known = number.is_some_and(|number| self.catalog.pictures.get(&number) == Some(&true));
+        let words = number.filter(|_| is_translated && is_known).map(|number| self.words(number));
+        Shown {
+            name: picture.to_owned(),
+            own: own.map(|own| self.folder.join(&own.path)),
+            words: words.unwrap_or_default(),
+            font: self.others.font.clone(),
+            focus: None,
+        }
+    }
+
+    /// The translated words of a picture of the table.
+    fn words(&self, picture: usize) -> BTreeMap<usize, String> {
+        let mut words = BTreeMap::new();
+        for (file, document) in self.catalog.files.iter().zip(&self.documents) {
+            for (unit, line) in file.units.iter().zip(&document.lines) {
+                let Target::Words(places) = &unit.target else { break };
+                let text = captions::tidy(&line.translation);
+                for &(_, number) in places.iter().filter(|(known, _)| *known == picture) {
+                    if !text.is_empty() && text != unit.source {
+                        words.insert(number, text.clone());
+                    }
+                }
+            }
+        }
+        words
+    }
+
+    /// Saves a picture in the folder of the translation, as a model to draw another one from.
+    pub fn export_picture(&self, picture: &str, is_translated: bool) -> Result<PathBuf> {
+        let image = Screen::new(&self.game).picture(&self.preview_of(picture, is_translated))?;
+        let path = self.folder.join(format!("originals/{picture}.png"));
+        create_parent(&path)?;
+        write_whole(image::encode_png(image.width, image.height, &image.pixels).as_slice(), &path)?;
+        Ok(path)
+    }
+
+    /// Puts a PNG file in the place of a picture of the game, or says why it cannot be.
+    pub fn import_picture(&mut self, picture: &str, file: &Path) -> Result<Result<(), ProblemKind>> {
+        let missing = || Error::game_file(picture, "missing");
+        let (folder, stem) = picture.split_once('/').ok_or_else(missing)?;
+        let name = PICTURES.into_iter().find(|&name| name == folder).ok_or_else(missing)?;
+        let mut archive = Archive::open(&official(&self.game, name)?)?;
+        let entry = captions::find(&archive, stem).ok_or_else(missing)?;
+        let png = fs::read(file).at(file)?;
+        let checked = pictures::check_size(pictures::size(&mut archive, entry)?, &png);
+        let checked = checked.and_then(|()| image::decode_png(&png).map(|_| ()).map_err(ProblemKind::BadPicture));
+        if let Err(problem) = checked {
+            return Ok(Err(problem));
+        }
+        self.forget_picture(picture)?;
+        let path = self.folder.join(format!("images/{picture}.png"));
+        create_parent(&path)?;
+        write_whole(png.as_slice(), &path)?;
+        let mut fingerprints = Fingerprints::read(&self.files()?)?;
+        fingerprints.0.insert(picture.to_owned(), captions::fingerprint(&archive.read(entry)?));
+        fingerprints.write(&self.folder)?;
+        self.read_others()?;
+        self.look_for_problems()?;
+        Ok(Ok(()))
+    }
+
+    /// Goes back to the picture of the game.
+    pub fn remove_picture(&mut self, picture: &str) -> Result<()> {
+        self.forget_picture(picture)?;
+        let mut fingerprints = Fingerprints::read(&self.files()?)?;
+        if fingerprints.0.remove(picture).is_some() {
+            fingerprints.write(&self.folder)?;
+        }
+        self.read_others()?;
+        self.look_for_problems()
+    }
+
+    /// Deletes the files that take the place of a picture.
+    fn forget_picture(&self, picture: &str) -> Result<()> {
+        let files = self.files()?;
+        for path in files.list("images", &["png"]).filter(|path| is_png_of(&path["images/".len()..], picture)) {
+            let path = self.folder.join(path);
+            fs::remove_file(&path).at(&path)?;
+        }
+        Ok(())
+    }
+
+    fn files(&self) -> Result<Files> {
+        Files::open(&Location::new(self.folder.clone()))
+    }
+}
+
+impl Others {
+    fn read(game: &Game, files: &Files, folder: &Path) -> Result<(Self, Letters)> {
+        let stamps = stamps(folder)?;
+        let mut report = Report::default();
+        let pictures = pictures::list(&|name| official(game, name), files, &mut report)?;
+        let replaced = pictures.iter().filter_map(pictures::Picture::captions).collect();
+        let mut font = None;
+        for path in files.list("font", &["ttf", "otf"]) {
+            font = font.or(FontFile::new(files.read(path)?));
+        }
+        let mut system = Archive::open(&official(game, SYSTEM)?)?;
+        let sheet = pictures.iter().find(|picture| picture.archive == SYSTEM && picture.name == FONTS[0]);
+        let sheet = sheet.map_or_else(|| system.read_named(FONTS[0]), |picture| files.read(&picture.path))?;
+        let letters = Letters::new(&mut system, Sheet::decode(FONTS[0], &sheet)?, Glyphs::default())?;
+        Ok((Self { pictures, problems: report.problems, replaced, font, stamps }, letters))
+    }
+}
+
+impl Document {
+    fn new(file: &TextFile) -> Self {
+        Self {
+            path: format!("text/{}.po", file.path),
+            section: file.section,
+            lines: vec![Line::default(); file.units.len()],
+            error: None,
+            stamp: None,
+        }
+    }
+
+    /// Reads the file. The changes that are not saved yet stay.
+    fn read(&mut self, folder: &Path, file: &TextFile) -> Result<()> {
+        let path = folder.join(&self.path);
+        self.error = None;
+        self.stamp = stamp(&path);
+        let data = match fs::read(&path) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
+            data => data.at(&path)?,
+        };
+        let entries = match String::from_utf8(data).map(|text| po::parse(&text)) {
+            Ok(Ok(entries)) => entries,
+            Ok(Err(error)) => {
+                self.error = Some((error.line, ProblemKind::Syntax(error.mistake)));
+                Vec::new()
+            }
+            Err(_) => {
+                self.error = Some((0, ProblemKind::NotUtf8));
+                Vec::new()
+            }
+        };
+        let mut lines = vec![Line::default(); self.lines.len()];
+        let numbers = file.numbers();
+        let mut unknown = Vec::new();
+        for entry in entries {
+            match numbers.get(&entry.key()) {
+                Some(&number) => {
+                    lines[number] = Line {
+                        former: entry.former.filter(|_| entry.draft),
+                        translation: entry.translation,
+                        is_draft: entry.draft,
+                        ..Line::default()
+                    }
+                }
+                None => unknown.push(entry),
+            }
+        }
+        // The game has another text in the same place: the translation is to be looked at again.
+        let mut contexts = HashMap::new();
+        for (number, unit) in file.units.iter().enumerate() {
+            // A place that has several texts does not tell which one changed.
+            let known = contexts.entry(unit.context.as_deref()).or_insert(Some(number));
+            known.take_if(|known| *known != number);
+        }
+        for entry in unknown.into_iter().filter(|entry| entry.context.is_some() && !entry.translation.is_empty()) {
+            let number = contexts.get(&entry.context.as_deref()).copied().flatten();
+            if let Some(line) = number.map(|number| &mut lines[number]).filter(|line| line.translation.is_empty()) {
+                *line = Line {
+                    translation: entry.translation,
+                    is_draft: true,
+                    former: Some(entry.source),
+                    ..Line::default()
+                };
+            }
+        }
+        for (new, old) in lines.iter_mut().zip(&mut self.lines).filter(|(_, old)| old.is_changed) {
+            std::mem::swap(new, old);
+        }
+        self.lines = lines;
+        Ok(())
+    }
+
+    fn save(&mut self, folder: &Path, file: &TextFile, language: &str) -> Result<()> {
+        let path = folder.join(&self.path);
+        let text = match fs::read_to_string(&path) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => text_file(file, language),
+            text => text.at(&path)?,
+        };
+        let entries: Vec<_> = file
+            .units
+            .iter()
+            .zip(&self.lines)
+            .map(|(unit, line)| po::Entry {
+                notes: unit.notes.clone(),
+                context: unit.context.clone(),
+                source: unit.source.clone(),
+                translation: line.translation.clone(),
+                draft: line.is_draft,
+                former: line.former.clone(),
+                line: 0,
+            })
+            .collect();
+        let updated = po::update(&text, &entries, |number| self.lines[number].is_changed).map_err(|error| {
+            self.error = Some((error.line, ProblemKind::Syntax(error.mistake)));
+            Error::translation(&self.path, format!("line {} cannot be read", error.line))
+        })?;
+        create_parent(&path)?;
+        let is_known = self.stamp == stamp(&path);
+        write_whole(updated.as_bytes(), &path)?;
+        for line in &mut self.lines {
+            line.is_changed = false;
+            line.former.take_if(|_| !line.is_draft);
+        }
+        if is_known {
+            self.stamp = stamp(&path);
+        }
+        Ok(())
+    }
+}
+
+impl Speakers {
+    fn new(catalog: &Catalog) -> Result<Self> {
+        let is_name = |unit: &Unit| matches!(unit.target, Target::Speaker(_));
+        let file = catalog.files.iter().position(|file| file.units.first().is_some_and(is_name)).unwrap_or_default();
+        let names = catalog.files[file].units.iter().enumerate();
+        let numbers = names.map(|(number, unit)| (unit.source.clone(), number)).collect();
+        let mut first = HashMap::new();
+        for file in catalog.files.iter().filter(|file| file.section == Section::Story) {
+            for unit in &file.units {
+                let Target::Strings(strings) = &unit.target else { continue };
+                for &id in strings {
+                    if let Some(name) = catalog.message(id)?.speaker {
+                        first.entry(name).or_insert(id);
+                    }
+                }
+            }
+        }
+        Ok(Self { file, numbers, first })
+    }
+}
+
+fn stamp(path: &Path) -> Stamp {
+    fs::metadata(path).ok().map(|metadata| (metadata.len(), modified(&metadata)))
+}
+
+/// The files that are not texts.
+fn stamps(folder: &Path) -> Result<Vec<(String, Stamp)>> {
+    let files = Files::open(&Location::new(folder.to_owned()))?;
+    let pictures = files.list("images", &["png", "toml"]);
+    let paths = pictures.chain(files.list("font", &["ttf", "otf"])).chain([MANIFEST]);
+    Ok(paths.map(|path| (path.to_owned(), stamp(&folder.join(path)))).collect())
+}
+
+/// Whether a file `system/config.png` is for the picture `system/CONFIG`. Folders between the two do not matter.
+fn is_png_of(path: &str, picture: &str) -> bool {
+    let (Some((folder, rest)), Some((archive, name))) = (path.split_once('/'), picture.split_once('/')) else {
+        return false;
+    };
+    let file = rest.rsplit('/').next().unwrap_or(rest);
+    let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
+    folder.eq_ignore_ascii_case(archive) && stem.eq_ignore_ascii_case(name)
+}
+
+/// A text without its capitals nor its accents, and with the quotes that keyboards have.
+fn plain(text: &str) -> String {
+    let simple = |c: char| match c {
+        '’' | '‘' => '\'',
+        '“' | '”' | '«' | '»' => '"',
+        c if c.is_whitespace() => ' ',
+        c => c,
+    };
+    text.nfkd().filter(|c| !is_combining_mark(*c)).flat_map(char::to_lowercase).map(simple).collect()
+}
+
+fn create_parent(path: &Path) -> Result<()> {
+    path.parent().map_or(Ok(()), |parent| fs::create_dir_all(parent).at(parent))
+}
+
+/// The translation of a folder.
+fn translation(folder: &Path) -> Result<(Location, Info)> {
+    let found = crate::translation::find(folder)?.into_iter().find(|(location, _)| location.path == folder);
+    let (location, info) = found.ok_or_else(|| Error::NotATranslation(folder.to_owned()))?;
+    if !folder.is_dir() {
+        return Err(Error::NotATranslation(folder.to_owned()));
+    }
+    Ok((location, info?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{self, Folder};
+
+    const SCENE: &str = "# A note.\nmsgctxt \"0\"\nmsgid \"“Who is it?”\"\nmsgstr \"« Qui est là ? »\"\n";
+
+    struct Bench {
+        folder: Folder,
+        game: Game,
+    }
+
+    impl Bench {
+        fn new(scene: &str) -> Self {
+            let folder = Folder::temporary();
+            let game = testing::game(&folder);
+            testing::translation(&folder, "fr", scene);
+            Self { folder, game }
+        }
+
+        fn open(&self) -> Project {
+            Project::open(&self.game, &self.folder.path.join("fr"), &Progress::default()).unwrap()
+        }
+
+        fn scene(&self) -> String {
+            String::from_utf8(self.folder.read("fr/text/story/SG00_01.po")).unwrap()
+        }
+    }
+
+    fn place(line: usize) -> Place {
+        Place { file: 0, line }
+    }
+
+    #[test]
+    fn writes_and_saves_the_translations() {
+        let bench = Bench::new(SCENE);
+        let mut project = bench.open();
+        assert_eq!(project.line(place(0)).translation, "« Qui est là ? »");
+        assert_eq!(project.original(place(0)).speaker, Some("Rintaro"));
+        assert_eq!((project.original(place(1)).text, project.original(place(1)).speaker), ("I open the door.", None));
+        assert!(!project.is_changed());
+
+        project.write(place(0), "« Qui est là ? »", false).unwrap();
+        assert!(!project.is_changed(), "nothing is different");
+        project.write(place(1), "J'ouvre la porte.", false).unwrap();
+        project.write(place(2), "« Moi", true).unwrap();
+        project.save().unwrap();
+        assert!(!project.is_changed());
+        assert_eq!(
+            bench.scene(),
+            format!(
+                "{SCENE}\nmsgctxt \"1\"\nmsgid \"I open the door.\"\nmsgstr \"J'ouvre la porte.\"\n\n\
+                 #. Mayuri\n#, fuzzy\nmsgctxt \"2\"\nmsgid \"“Me.”\"\nmsgstr \"« Moi\"\n"
+            )
+        );
+
+        // A file that did not exist, and the name it gives to a character.
+        let names = project.documents().iter().position(|document| document.path == "text/names.po").unwrap();
+        let mayuri = project.speakers.numbers["Mayuri"];
+        project.write(Place { file: names, line: mayuri }, "Mayūri", false).unwrap();
+        project.save().unwrap();
+        assert!(String::from_utf8(bench.folder.read("fr/text/names.po")).unwrap().contains("msgstr \"Mayūri\""));
+        assert_eq!((project.speaker("Mayuri"), project.speaker("Rintaro")), ("Mayūri", "Rintaro"));
+        let coverage = bench.open().coverage(0);
+        assert_eq!((coverage.translated, coverage.total), (7 + 12, 7 + 12 + 2));
+    }
+
+    #[test]
+    fn says_what_is_wrong_while_someone_types() {
+        let bench = Bench::new("");
+        let mut project = bench.open();
+        let mut problem = |text: &str| {
+            project.write(place(1), text, false).unwrap();
+            project.line(place(1)).problem.clone()
+        };
+        assert_eq!(problem("J'ouvre"), None);
+        assert_eq!(problem("Où ça ?"), None, "the letters it needs join the font");
+        assert_eq!(problem("{tip}Où"), Some(ProblemKind::UnpairedTag("tip".into())));
+        assert_eq!(problem("漢"), Some(ProblemKind::MissingCharacter('漢')));
+        assert!(matches!(problem(&"mot ".repeat(120)), Some(ProblemKind::DialogueTooLong { room: 4, .. })));
+        assert_eq!(problem(""), None);
+        // Whatever is typed can be drawn.
+        for text in ["", "{", "{tip}Où", "漢", "a\nb\nc\nd\ne\nf"] {
+            project.write(place(1), text, true).unwrap();
+            project.draw(place(1), true).unwrap();
+        }
+    }
+
+    #[test]
+    fn joins_the_changes_made_elsewhere() {
+        let bench = Bench::new(SCENE);
+        let mut project = bench.open();
+        project.write(place(1), "J'ouvre.", false).unwrap();
+        let longer = SCENE.replace("là ?", "là, à cette heure ?");
+        bench.folder.write("fr/text/story/SG00_01.po", &longer);
+        assert!(project.refresh().unwrap());
+        assert_eq!(project.line(place(0)).translation, "« Qui est là, à cette heure ? »");
+        assert_eq!(project.line(place(1)).translation, "J'ouvre.");
+        assert!(!project.refresh().unwrap());
+        project.save().unwrap();
+        assert!(bench.scene().starts_with(&longer) && bench.scene().contains("J'ouvre."));
+        assert!(!project.refresh().unwrap(), "its own changes are known");
+
+        // A file with a mistake is not touched.
+        bench.folder.write("fr/text/story/SG00_01.po", "msgid \"broken");
+        assert!(project.refresh().unwrap());
+        assert_eq!(project.documents()[0].error, Some((1, ProblemKind::Syntax(po::Mistake::Quotes))));
+        project.write(place(1), "Je sors.", false).unwrap();
+        assert!(project.save().is_err());
+        assert_eq!(bench.scene(), "msgid \"broken");
+        assert!(project.is_changed());
+        bench.folder.write("fr/text/story/SG00_01.po", SCENE);
+        assert!(project.refresh().unwrap());
+        project.save().unwrap();
+        assert!(bench.scene().starts_with(SCENE) && bench.scene().contains("Je sors."));
+    }
+
+    #[test]
+    fn a_text_that_the_game_changed_is_to_be_looked_at_again() {
+        let old = SCENE.replace("Who is it?", "Who is this?");
+        let bench = Bench::new(&old);
+        let mut project = bench.open();
+        let line = project.line(place(0));
+        assert_eq!((line.translation.as_str(), line.is_draft), ("« Qui est là ? »", true));
+        assert_eq!(line.former(), Some("“Who is this?”"));
+        assert_eq!(project.coverage(0).translated, 0);
+        project.save().unwrap();
+        assert_eq!(bench.scene(), old, "nothing changed yet");
+
+        project.write(place(0), "« Qui est-ce ? »", false).unwrap();
+        project.save().unwrap();
+        assert_eq!(bench.scene(), SCENE.replace("est là", "est-ce"));
+        assert_eq!((project.line(place(0)).former(), bench.open().line(place(0)).former()), (None, None));
+    }
+
+    #[test]
+    fn draws_the_texts_where_the_game_shows_them() {
+        let bench = Bench::new(SCENE);
+        let mut project = bench.open();
+        assert_eq!(project.shot(place(0)).unwrap().layers.len(), 1);
+        let [official, translated] = [false, true].map(|is_translated| project.draw(place(0), is_translated).unwrap());
+        assert_eq!((official.image.width, official.left), (1920, 0));
+        assert_ne!(official.image, translated.image);
+        // A line without translation shows the official text.
+        assert_eq!(project.draw(place(1), true).unwrap(), project.draw(place(1), false).unwrap());
+
+        let interface = project.documents().iter().position(|document| document.section == Section::Interface);
+        let place = Place { file: interface.unwrap(), line: 0 };
+        assert!(project.shot(place).is_none());
+        assert!(project.draw(place, false).unwrap().image.width < 1920);
+    }
+
+    #[test]
+    fn finds_words_and_keeps_notes() {
+        let bench = Bench::new(SCENE);
+        let mut project = bench.open();
+        project.write(place(1), "J’ouvre à l’ÉTÉ.", false).unwrap();
+        assert_eq!(project.search("who IS"), [place(0)]);
+        assert_eq!(project.search("l'ete"), [place(1)]);
+        assert_eq!(project.search("\"qui est"), [], "a quote and its space are not the same");
+        assert_eq!(project.search("est la"), [place(0)]);
+        assert!(project.search("  ").is_empty() && project.search("nothing like this").is_empty());
+
+        assert_eq!(project.notes().unwrap(), "");
+        project.set_notes("Okabe says « tu » to everyone.").unwrap();
+        assert_eq!(bench.open().notes().unwrap(), "Okabe says « tu » to everyone.");
+    }
+
+    #[test]
+    fn replaces_a_picture_and_goes_back() {
+        let bench = Bench::new("");
+        let mut project = bench.open();
+        let mut screen = Screen::new(&bench.game);
+        let picture = |project: &Project| {
+            let pictures = project.pictures("system").unwrap();
+            pictures.into_iter().find(|picture| picture.name == "system/SIGN").unwrap()
+        };
+        let sign = picture(&project);
+        assert_eq!((sign.size, sign.has_words, sign.own, sign.problem), ((320, 160), true, None, None));
+        assert!(project.pictures("elsewhere").unwrap().is_empty());
+
+        // The words of the picture are texts like the others.
+        let is_on_the_sign = |place: &Place| project.original(*place).context == Some("Door");
+        let words = project.search("OPEN").into_iter().find(is_on_the_sign).unwrap();
+        let official = screen.draw(&project.preview(words, true).unwrap(), (320, 160)).unwrap();
+        project.write(words, "OUVERT", false).unwrap();
+        assert_ne!(screen.draw(&project.preview(words, true).unwrap(), (320, 160)).unwrap(), official);
+        assert_eq!(screen.draw(&project.preview(words, false).unwrap(), (320, 160)).unwrap(), official);
+        project.write(words, &"OUVERT ".repeat(6), false).unwrap();
+        assert!(matches!(project.line(words).problem, Some(ProblemKind::WordsTooLong(_))));
+
+        // The model to draw from has the translated words.
+        project.write(words, "OUVERT", false).unwrap();
+        let model = project.export_picture("system/SIGN", true).unwrap();
+        assert!(model.ends_with("originals/system/SIGN.png"));
+        let small = bench.folder.path.join("small.png");
+        fs::write(&small, image::encode_png(4, 4, &[9; 64])).unwrap();
+        let refused = project.import_picture("system/SIGN", &small).unwrap();
+        assert_eq!(refused, Err(ProblemKind::PictureSize((320, 160), (4, 4))));
+
+        project.import_picture("system/SIGN", &model).unwrap().unwrap();
+        assert_eq!(picture(&project).own, Some(bench.folder.path.join("fr/images/system/SIGN.png")));
+        assert_eq!(project.coverage(words.file).translated, 4 + 6, "the picture has all its words");
+        assert!(bench.open().line(words).problem.is_none());
+
+        // Another version of the game has another picture there.
+        bench.folder.write("fr/images/fingerprints.toml", format!("\"system/SIGN\" = \"{}\"", "0".repeat(64)));
+        assert!(project.refresh().unwrap());
+        assert_eq!(picture(&project).problem, Some(ProblemKind::PictureChanged("system/SIGN".into())));
+        project.import_picture("system/SIGN", &model).unwrap().unwrap();
+        assert_eq!(picture(&project).problem, None);
+
+        project.remove_picture("system/SIGN").unwrap();
+        assert_eq!(picture(&project), Picture { own: None, ..picture(&project) });
+        assert!(!bench.folder.path.join("fr/images/system/SIGN.png").exists());
+        assert_eq!(bench.folder.read("fr/images/fingerprints.toml").iter().filter(|&&byte| byte == b'=').count(), 0);
+    }
+}
