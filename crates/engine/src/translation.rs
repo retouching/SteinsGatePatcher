@@ -47,7 +47,35 @@ impl Info {
             Some(toml::Value::Integer(newer)) if newer > FORMAT => return Err(Error::NewerFormat(file.to_owned())),
             _ => return Err(bad(format!("the first line must be `format = {FORMAT}`"))),
         }
-        table.try_into().map_err(|error: toml::de::Error| bad(error.to_string()))
+        let info = table.try_into().map_err(|error: toml::de::Error| bad(error.to_string()))?;
+        let info = Self::tidy(info);
+        for (key, value) in [("name", &info.name), ("language", &info.language), ("version", &info.version)] {
+            if value.is_empty() {
+                return Err(bad(format!("`{key}` is empty")));
+            }
+        }
+        Ok(info)
+    }
+
+    /// Anyone writes these texts: keeps them to what a window can show.
+    fn tidy(self) -> Self {
+        let cut = |text: &str, most| text.chars().filter(|c| !c.is_control() || *c == '\n').take(most).collect();
+        let line = |text: &str| -> String { cut(&text.split_whitespace().collect::<Vec<_>>().join(" "), 100) };
+        Self {
+            name: line(&self.name),
+            language: line(&self.language),
+            version: line(&self.version),
+            authors: self
+                .authors
+                .iter()
+                .map(|author| line(author))
+                .filter(|author| !author.is_empty())
+                .take(50)
+                .collect(),
+            // Few fonts have the narrow space.
+            description: cut(self.description.trim(), 3000).replace('\u{202F}', "\u{A0}"),
+            website: self.website.map(|address| line(&address)).filter(|address| !address.is_empty()),
+        }
     }
 
     pub fn to_toml(&self) -> String {
@@ -259,6 +287,10 @@ mod tests {
         assert!(reason(&INFO.replace("version", "verison")).contains("verison"));
         assert!(reason("name = \"Test\"").contains("format = 1"));
         assert!(reason("format = 1\nname = ").contains("line 2"));
+        assert!(reason(&INFO.replace("1.0", " ")).contains("`version` is empty"));
+        let long = INFO.replace("Test", &format!("  A\\tname\\n {}", "x".repeat(5000)));
+        let name = Info::parse(Path::new(MANIFEST), &long).unwrap().name;
+        assert!(name.starts_with("A name x") && name.len() == 100);
         assert!(matches!(Info::parse(Path::new("p"), "format = 2\nnew = 1"), Err(Error::NewerFormat(_))));
     }
 

@@ -3,6 +3,7 @@
 //! It only asks for new frames while something changes.
 
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::time::Duration;
 
 use eframe::egui::{Color32, ColorImage, Context, Painter, Rect, TextureHandle, TextureOptions, Vec2, pos2, vec2};
 
@@ -95,7 +96,9 @@ impl Meter {
         self.update_pictures(&ctx, glass * ctx.pixels_per_point());
         let Some(pictures) = &self.pictures else { return };
         if self.is_moving(now) {
-            ctx.request_repaint();
+            // An installation leaves the computer to the work: half the pictures are enough.
+            let is_running = self.reading == Reading::Running && now > self.changed + 1.0;
+            ctx.request_repaint_after(if is_running { Duration::from_millis(33) } else { Duration::ZERO });
         }
 
         let lit: [Lit; TUBES] = std::array::from_fn(|tube| self.lit(tube, now));

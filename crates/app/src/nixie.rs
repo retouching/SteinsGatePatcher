@@ -12,6 +12,8 @@ pub const SYMBOLS: usize = 11;
 pub const POINT: usize = 10;
 
 type Point = [f32; 2];
+/// The wire of a symbol, as short straight lines.
+type Path = Vec<[Point; 2]>;
 /// Red, green and blue multiplied by the opacity, then the opacity. Without opacity, a color adds
 /// up with what is behind it, as light does.
 type Shade = [f32; 4];
@@ -37,9 +39,11 @@ impl Tube {
     /// `width` is the width of the glass in pixels.
     pub fn draw(width: f32) -> Self {
         let paths: Vec<_> = (0..SYMBOLS).map(path).collect();
+        // A few symbols for each thread: the computer keeps some room for the rest.
         let symbols = std::thread::scope(|scope| {
-            let threads: Vec<_> = paths.iter().map(|path| scope.spawn(|| paint(width, |p| lit(path, p)))).collect();
-            threads.into_iter().map(|thread| thread.join().expect("drawing does not fail")).collect()
+            let draw = |paths: &[Path]| paths.iter().map(|path| paint(width, |p| lit(path, p))).collect::<Vec<_>>();
+            let threads: Vec<_> = paths.chunks(3).map(|paths| scope.spawn(move || draw(paths))).collect();
+            threads.into_iter().flat_map(|thread| thread.join().expect("drawing does not fail")).collect()
         });
         Self {
             back: paint(width, |p| back(&paths, p)),
@@ -98,7 +102,7 @@ fn lit(path: &[[Point; 2]], p: Point) -> Shade {
 }
 
 /// The tube when it is off.
-fn back(paths: &[Vec<[Point; 2]>], p: Point) -> Shade {
+fn back(paths: &[Path], p: Point) -> Shade {
     let glass = glass_distance(p);
     let inside = step(0.008, -0.008, glass);
     if inside == 0.0 {
@@ -201,8 +205,7 @@ fn anode(p: Point) -> f32 {
     step(0.13, 0.02, edge) * step(0.0, -0.05, box_distance([p[0] - 0.5, p[1] - 1.02], [0.36, 0.58], 0.1))
 }
 
-/// The wire of a symbol, as short straight lines.
-fn path(symbol: usize) -> Vec<[Point; 2]> {
+fn path(symbol: usize) -> Path {
     let pen = Pen::default();
     let pen = match symbol {
         0 => pen.arc([0.5, 0.31], [0.5, 0.31], 180.0, 360.0).arc([0.5, 0.69], [0.5, 0.31], 0.0, 180.0).to([0.0, 0.31]),
@@ -233,7 +236,7 @@ fn path(symbol: usize) -> Vec<[Point; 2]> {
 #[derive(Default)]
 struct Pen {
     at: Option<Point>,
-    lines: Vec<[Point; 2]>,
+    lines: Path,
 }
 
 impl Pen {
