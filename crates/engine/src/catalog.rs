@@ -3,10 +3,12 @@
 use std::collections::{BTreeMap, HashMap};
 use std::ops::RangeInclusive;
 
+use crate::captions;
 use crate::charset::{self, FIXED_WIDTH, FULL_WIDTH, Style};
 use crate::error::{Error, Result};
 use crate::markup::Message;
 use crate::mpk::Archive;
+use crate::patch::{SCRIPTS, Source};
 use crate::sc3::{Script, tokens};
 
 /// A string of a script.
@@ -20,6 +22,8 @@ pub struct StringId {
 pub struct Catalog {
     pub scripts: Vec<Script>,
     pub files: Vec<TextFile>,
+    /// The pictures with words that the game has, and whether they are those whose words are known.
+    pub pictures: BTreeMap<usize, bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -39,9 +43,14 @@ pub struct TextFile {
 }
 
 impl TextFile {
-    /// The file name alone. It is enough to recognise the file: translators may move it around.
+    /// The file name alone.
     pub fn stem(&self) -> &str {
         self.path.rsplit('/').next().unwrap_or(&self.path)
+    }
+
+    /// The number of each text, from what tells it from the others in a file of a translation.
+    pub fn numbers(&self) -> HashMap<(Option<&str>, &str), usize> {
+        self.units.iter().enumerate().map(|(number, unit)| (unit.key(), number)).collect()
     }
 }
 
@@ -54,6 +63,12 @@ pub struct Unit {
     pub target: Target,
 }
 
+impl Unit {
+    pub fn key(&self) -> (Option<&str>, &str) {
+        (self.context.as_deref(), &self.source)
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Target {
     /// Strings that hold exactly this text.
@@ -64,6 +79,8 @@ pub enum Target {
     Title { strings: Vec<StringId>, sort_key: StringId },
     /// A paragraph of a message board, with one string per line on screen.
     Lines(Lines),
+    /// Words drawn in the pictures.
+    Words(Vec<captions::Id>),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -126,12 +143,32 @@ const BOARDS_LABELS: RangeInclusive<usize> = 2..=28;
 const BOARD_WIDTHS: [u32; 2] = [938, 1346];
 
 impl Catalog {
-    /// Reads `script.mpk`.
-    pub fn read(archive: &mut Archive) -> Result<Self> {
+    /// Reads the scripts, and looks at the pictures that have words.
+    pub fn read(official: Source) -> Result<Self> {
+        let mut archive = Archive::open(&official(SCRIPTS)?)?;
         let scripts = (0..archive.entries().len())
             .map(|index| Script::parse(&archive.entries()[index].name.clone(), archive.read(index)?))
             .collect::<Result<Vec<_>>>()?;
-        Self::new(scripts)
+        let mut catalog = Self::new(scripts)?;
+        catalog.add_pictures(official)?;
+        Ok(catalog)
+    }
+
+    fn add_pictures(&mut self, official: Source) -> Result<()> {
+        let mut archives = BTreeMap::new();
+        for (number, picture) in captions::TABLE.pictures.iter().enumerate() {
+            let archive = archives.entry(picture.archive()).or_insert_with_key(|name| Archive::open(&official(name)?));
+            // Without this archive, the game has other problems than the words of its pictures.
+            let Ok(archive) = archive else { continue };
+            if let Some(entry) = picture.find_in(archive) {
+                self.pictures.insert(number, picture.is(&archive.read(entry)?));
+            }
+        }
+        if !self.pictures.is_empty() {
+            let units = words(self.pictures.keys().copied());
+            self.files.push(TextFile { path: "pictures".into(), section: Section::Interface, units });
+        }
+        Ok(())
     }
 
     pub fn new(scripts: Vec<Script>) -> Result<Self> {
@@ -160,7 +197,18 @@ impl Catalog {
             files.push(TextFile { path: "phone/boards".into(), section: Section::Phone, units: texts.boards(script)? });
         }
         files.push(TextFile { path: "interface".into(), section: Section::Interface, units: texts.interface()? });
-        Ok(Self { scripts, files })
+        Ok(Self { scripts, files, pictures: BTreeMap::new() })
+    }
+
+    /// The file that a file of a translation is for. The name alone tells: translators may move it.
+    pub fn file_of(&self, path: &str) -> Option<usize> {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+        self.files.iter().position(|file| file.stem().eq_ignore_ascii_case(stem))
+    }
+
+    pub fn message(&self, id: StringId) -> Result<Message<'_>> {
+        message(&self.scripts[id.script], id.index)
     }
 
     /// Strings that list the characters that cannot start a line, and those that cannot end one.
@@ -395,11 +443,37 @@ impl Units {
 }
 
 /// Reads a string of a script.
-pub fn message(script: &Script, index: usize) -> Result<Message<'_>> {
+fn message(script: &Script, index: usize) -> Result<Message<'_>> {
     let tokens = tokens(script.string(index))
         .map_err(|reason| Error::game_file(&script.name, format!("string {index}: {reason}")))?;
     let phone = script.name.starts_with(MAILS) || script.name.starts_with(BOARDS);
     Ok(Message::parse(&tokens, if phone { Style::Fixed } else { Style::Proportional }))
+}
+
+/// Words drawn in some pictures. Those that come back in the same place are together.
+fn words(pictures: impl Iterator<Item = usize>) -> Vec<Unit> {
+    let mut units = Vec::<Unit>::new();
+    for number in pictures {
+        let picture = &captions::TABLE.pictures[number];
+        for (words, content) in picture.words.iter().enumerate() {
+            let id = (number, words);
+            let known = units.iter_mut().find(|unit| unit.key() == (Some(&picture.screen), &content.text));
+            if let Some(Unit { notes, target: Target::Words(places), .. }) = known {
+                places.push(id);
+                if !notes.contains(&picture.name) {
+                    notes.push(picture.name.clone());
+                }
+                continue;
+            }
+            units.push(Unit {
+                context: Some(picture.screen.clone()),
+                notes: vec![picture.name.clone()],
+                source: content.text.clone(),
+                target: Target::Words(vec![id]),
+            });
+        }
+    }
+    units
 }
 
 /// Speaker names, the most frequent first.

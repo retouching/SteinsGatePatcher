@@ -81,6 +81,11 @@ pub enum ProblemKind {
     /// Neither the game nor the translation has this character.
     MissingCharacter(char),
     BadPicture(String),
+    /// This version of the game has another picture in the place of the one that was translated.
+    PictureChanged(String),
+    /// The translated words only fit in the picture with letters too small to read. They are too long
+    /// by this percentage.
+    WordsTooLong(u32),
     /// Size of the official picture, then of the translated one.
     PictureSize((usize, usize), (usize, usize)),
     BadFont,
@@ -89,6 +94,9 @@ pub enum ProblemKind {
 impl ProblemKind {
     /// Whether the game keeps the official text or picture.
     pub fn is_ignored(&self) -> bool {
-        !matches!(self, Self::DialogueTooLong { .. } | Self::PageTooLong(_) | Self::MissingCharacter(_))
+        !matches!(
+            self,
+            Self::DialogueTooLong { .. } | Self::PageTooLong(_) | Self::WordsTooLong(_) | Self::MissingCharacter(_)
+        )
     }
 }

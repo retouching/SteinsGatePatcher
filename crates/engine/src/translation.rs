@@ -2,13 +2,14 @@
 
 use std::cell::RefCell;
 use std::fs::{self, File};
-use std::io::{BufReader, Read};
+use std::io::{BufReader, Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use zip::ZipArchive;
 
 use crate::error::{At, Error, Result};
+use crate::install::write_whole;
 
 pub const MANIFEST: &str = "patch.toml";
 /// Version of the file structure, raised when an older patcher can no longer read it.
@@ -205,6 +206,27 @@ impl Files {
     }
 }
 
+/// Files that stay with the translators: their notes, and what the studio saved from the game.
+pub const NOTES: &str = "notes.md";
+const ORIGINALS: &str = "originals/";
+
+/// Puts a translation in a `.zip` file for the players.
+pub fn pack(folder: &Path, file: &Path) -> Result<()> {
+    let files = Files::open(&Location::new(folder.to_owned()))?;
+    let name = folder.file_name().map_or_else(|| "translation".into(), |name| name.to_string_lossy());
+    let failed = |error: zip::result::ZipError| Error::Io { path: file.to_owned(), source: error.into() };
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let is_left_out = |path: &str| {
+        let extension = path.rsplit_once('.').map_or("", |(_, extension)| extension);
+        path == NOTES || path.starts_with(ORIGINALS) || ["zip", "tmp"].contains(&extension)
+    };
+    for (path, _) in files.list.iter().filter(|(path, _)| !is_left_out(path)) {
+        zip.start_file(format!("{name}/{path}"), zip::write::SimpleFileOptions::default()).map_err(failed)?;
+        zip.write_all(&files.read(path)?).at(file)?;
+    }
+    write_whole(zip.finish().map_err(failed)?.into_inner().as_slice(), file)
+}
+
 /// Lists the files below a folder.
 fn walk(folder: &Path, prefix: &mut String, list: &mut Vec<(String, usize)>) -> Result<()> {
     const MAX_DEPTH: usize = 8;
@@ -257,8 +279,6 @@ fn read_limited(input: &mut impl Read, limit: u64, path: &Path) -> Result<Vec<u8
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write;
-
     use super::*;
     use crate::testing::Folder;
 
@@ -337,5 +357,33 @@ mod tests {
 
         folder.write("not.zip", "hello");
         assert!(matches!(find(&folder.path.join("not.zip")), Err(Error::NotATranslation(_))));
+    }
+
+    #[test]
+    fn a_packed_translation_has_what_the_players_need() {
+        let folder = Folder::temporary();
+        for (path, text) in [
+            ("fr/patch.toml", INFO),
+            ("fr/text/names.po", "names"),
+            ("fr/images/system/A.png", "picture"),
+            ("fr/README.md", "hello"),
+            ("fr/notes.md", "for us"),
+            ("fr/originals/system/A.png", "from the game"),
+            ("fr/text/names.po.tmp", "half"),
+            ("fr/old.zip", ""),
+            ("fr/.git/config", ""),
+        ] {
+            folder.write(path, text);
+        }
+        let zip = folder.path.join("fr-1.0.zip");
+        pack(&folder.path.join("fr"), &zip).unwrap();
+        let files: Vec<_> = {
+            let zip = open_zip(&zip).unwrap();
+            (0..zip.len()).map(|index| entry_name(&zip, index).unwrap()).collect()
+        };
+        assert_eq!(files, ["fr/README.md", "fr/images/system/A.png", "fr/patch.toml", "fr/text/names.po"]);
+        let found = find(&zip).unwrap();
+        assert_eq!(names(&found), ["Test"]);
+        assert_eq!(Files::open(&found[0].0).unwrap().read("text/names.po").unwrap(), b"names");
     }
 }

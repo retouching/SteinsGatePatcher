@@ -1,0 +1,580 @@
+# The words drawn in the pictures of the game: what they say, where they are and how they look.
+#
+# `sha256` is the entry of the archive that the places were measured on. The words of another picture
+# are left alone.
+# `where` is what the translator reads: the same words in the same place are translated once.
+# `at` is the box of the capitals of the official words, from the top of the letters to the line they
+# stand on; `room` is where the translated ones can go. Both are [left, top, right, bottom].
+
+[look.paper]
+face = "serif"
+color = [50, 47, 48]
+
+[look.typed]
+face = "serif-bold"
+color = [28, 27, 27]
+stretch = 0.9
+
+[look.keys]
+face = "sans"
+color = [255, 255, 255]
+
+[look.rough]
+face = "sans-bold"
+color = [255, 255, 255]
+stretch = 1.15
+on_line = true
+halo = { color = [20, 18, 15], blur = 2, strength = 0.4 }
+
+[look.rough-dark]
+face = "sans-bold"
+color = [28, 27, 24]
+stretch = 1.15
+on_line = true
+
+[look.title]
+face = "serif-bold"
+color = [255, 255, 255]
+
+[look.title-on]
+face = "serif-bold"
+color = [12, 11, 22]
+
+[look.list]
+face = "serif-light"
+color = [255, 255, 255]
+stretch = 1.12
+
+[look.list-off]
+face = "serif-light"
+color = [165, 167, 165]
+stretch = 1.12
+
+[look.press]
+face = "serif"
+color = [239, 150, 105]
+bottom = [240, 222, 180]
+stretch = 1.15
+halo = { color = [170, 70, 10], blur = 2, strength = 0.8 }
+
+[look.no-data]
+face = "sans-bold"
+color = [156, 164, 172]
+bottom = [122, 128, 138]
+stretch = 1.32
+
+[look.no-image]
+face = "serif"
+color = [239, 239, 239]
+bottom = [181, 178, 181]
+stretch = 1.3
+
+[look.menu]
+face = "sans-black-italic"
+color = [254, 254, 254]
+bottom = [207, 208, 205]
+halo = { color = [0, 0, 0], blur = 1, shift = [1, 3], strength = 0.6 }
+
+[look.saved]
+face = "sans-bold"
+color = [255, 255, 255]
+bottom = [165, 164, 165]
+halo = { color = [0, 0, 0], blur = 1, strength = 1.2 }
+
+[look.mode]
+face = "sans-bold"
+color = [255, 255, 255]
+bottom = [207, 206, 204]
+halo = { color = [255, 255, 255], blur = 2, strength = 0.5 }
+
+[look.switch]
+face = "sans-bold"
+color = [255, 255, 255]
+bottom = [206, 207, 206]
+
+[look.switch-on]
+face = "sans-bold"
+color = [38, 37, 38]
+
+[look.news]
+face = "serif-bold"
+color = [255, 255, 255]
+
+[look.small]
+face = "sans"
+color = [255, 255, 255]
+stretch = 1.35
+
+[look.player]
+face = "sans"
+color = [255, 255, 255]
+halo = { color = [214, 235, 255], blur = 2, strength = 0.5 }
+
+[look.note]
+face = "sans"
+color = [255, 255, 255]
+stretch = 1.1
+
+[look.phone]
+face = "sans"
+color = [255, 255, 255]
+stretch = 1.2
+
+[look.heading]
+face = "serif-bold"
+color = [255, 255, 255]
+on_line = true
+halo = { color = [10, 14, 50], blur = 2, strength = 0.5 }
+
+[look.chapter]
+face = "serif-italic"
+color = [188, 187, 190]
+bottom = [245, 246, 245]
+halo = { color = [10, 14, 40], blur = 2, shift = [1, 1], strength = 0.9 }
+
+[look.film]
+face = "serif-italic"
+color = [247, 249, 247]
+bottom = [178, 176, 176]
+halo = { color = [0, 0, 0], blur = 2, shift = [1, 1], strength = 0.9 }
+
+[look.button]
+face = "serif-bold"
+color = [44, 44, 41]
+
+[look.badge]
+face = "sans-bold"
+color = [255, 255, 255]
+
+[look.backlog]
+face = "sans-bold"
+color = [222, 220, 222]
+stretch = 1.3
+
+[look.page-title]
+face = "sans-black-italic"
+color = [130, 130, 130]
+bottom = [255, 255, 255]
+stretch = 1.35
+
+[look.label]
+face = "sans-bold"
+color = [255, 255, 255]
+stretch = 1.1
+halo = { color = [30, 110, 255], blur = 5, strength = 1.6 }
+
+[look.row]
+face = "sans"
+color = [255, 255, 255]
+stretch = 1.1
+halo = { color = [30, 110, 255], blur = 5, strength = 1.2 }
+
+[look.ink]
+face = "serif"
+color = [36, 31, 36]
+
+[look.ink-bold]
+face = "serif-bold"
+color = [24, 27, 24]
+stretch = 0.85
+
+[[picture]]
+name = "system/CONFIG"
+sha256 = "aacc131fd3686a97776df65f6d2c3ea526dfaf5391377aa4a9913df30eefbf11"
+where = "Options"
+words = [
+  { text = "SKIP RELEASE AT PHONE TRIGGER", look = "paper", at = [93, 1302, 588, 1326], room = [90, 1290, 860, 1336] },
+  { text = "TIPS INFORMATION", look = "paper", at = [92, 1362, 375, 1386], room = [90, 1350, 860, 1396] },
+  { text = "AUTO QUICK SAVE", look = "paper", at = [91, 1422, 354, 1446], room = [90, 1410, 860, 1456] },
+  { text = "FULLSCREEN", look = "paper", at = [93, 1481, 279, 1505], room = [90, 1469, 860, 1515] },
+  { text = "RESOLUTION", look = "paper", at = [93, 1541, 280, 1565], room = [90, 1529, 450, 1575] },
+  { text = "MESSAGE SPEED", look = "paper", at = [93, 1707, 329, 1731], room = [90, 1695, 370, 1741] },
+  { text = "AUTO MODE SPEED", look = "paper", at = [91, 1765, 358, 1789], room = [90, 1753, 372, 1799] },
+  { text = "SKIP MODE", look = "paper", at = [93, 1825, 252, 1849], room = [90, 1813, 860, 1859] },
+  { text = "VOICE VOLUME", look = "paper", at = [1048, 1302, 1270, 1326], room = [1047, 1290, 1356, 1336] },
+  { text = "MUSIC VOLUME", look = "paper", at = [1050, 1362, 1274, 1386], room = [1047, 1350, 1356, 1396] },
+  { text = "S.E. VOLUME", look = "paper", at = [1050, 1422, 1227, 1446], room = [1047, 1410, 1356, 1456] },
+  { text = "MOVIE VOLUME", look = "paper", at = [1050, 1482, 1279, 1506], room = [1047, 1470, 1356, 1516] },
+  { text = "SYNC VOICE", look = "paper", at = [1050, 1543, 1225, 1567], room = [1047, 1531, 1840, 1577] },
+  { text = "SKIP VOICE", look = "paper", at = [1050, 1603, 1208, 1627], room = [1047, 1591, 1840, 1637] },
+  { text = "KURISU.M", look = "paper", at = [2055, 1299, 2195, 1323], room = [2052, 1290, 2318, 1331] },
+  { text = "MAYURI.S", look = "paper", at = [2055, 1345, 2193, 1369], room = [2052, 1336, 2318, 1377] },
+  { text = "SUZUHA.A", look = "paper", at = [2055, 1392, 2200, 1416], room = [2052, 1382, 2318, 1423] },
+  { text = "LUKA.U", look = "paper", at = [2055, 1438, 2161, 1462], room = [2052, 1429, 2318, 1470] },
+  { text = "FARIS NYANNYAN", look = "paper", at = [2055, 1485, 2312, 1509], room = [2052, 1475, 2318, 1516] },
+  { text = "MOEKA.K", look = "paper", at = [2055, 1531, 2190, 1555], room = [2052, 1522, 2318, 1563] },
+  { text = "RINTARO.O", look = "paper", at = [2055, 1578, 2215, 1602], room = [2052, 1568, 2318, 1609] },
+  { text = "ITARU.H", look = "paper", at = [2055, 1624, 2172, 1648], room = [2052, 1615, 2318, 1656] },
+  { text = "YUGO.T", look = "paper", at = [2053, 1671, 2160, 1695], room = [2052, 1661, 2318, 1702] },
+  { text = "NAE.T", look = "paper", at = [2055, 1717, 2140, 1741], room = [2052, 1708, 2318, 1749] },
+  { text = "DOCTOR.N", look = "paper", at = [2055, 1764, 2204, 1788], room = [2052, 1754, 2318, 1795] },
+  { text = "OTHERS", look = "paper", at = [2055, 1810, 2172, 1834], room = [2052, 1800, 2318, 1841] },
+  { text = "slow", look = "typed", at = [379, 1714, 424, 1729], room = [376, 1710, 425, 1735], align = "right" },
+  { text = "slow", look = "typed", at = [379, 1770, 424, 1785], room = [376, 1766, 425, 1791], align = "right" },
+  { text = "fast", look = "typed", at = [814, 1710, 858, 1725], room = [811, 1706, 872, 1731] },
+  { text = "fast", look = "typed", at = [814, 1767, 858, 1782], room = [811, 1763, 872, 1788] },
+  { text = "min", look = "typed", at = [1364, 1306, 1400, 1321], room = [1360, 1302, 1402, 1327], align = "right" },
+  { text = "max", look = "typed", at = [1791, 1303, 1835, 1318], room = [1789, 1299, 1845, 1324] },
+  { text = "min", look = "typed", at = [1364, 1366, 1400, 1381], room = [1360, 1362, 1402, 1387], align = "right" },
+  { text = "max", look = "typed", at = [1791, 1363, 1835, 1378], room = [1789, 1359, 1845, 1384] },
+  { text = "min", look = "typed", at = [1364, 1426, 1400, 1441], room = [1360, 1422, 1402, 1447], align = "right" },
+  { text = "max", look = "typed", at = [1791, 1425, 1835, 1440], room = [1789, 1421, 1845, 1446] },
+  { text = "min", look = "typed", at = [1364, 1488, 1400, 1503], room = [1360, 1484, 1402, 1509], align = "right" },
+  { text = "max", look = "typed", at = [1792, 1485, 1835, 1500], room = [1790, 1481, 1845, 1506] },
+  { text = "min", look = "typed", at = [2325, 1306, 2361, 1321], room = [2321, 1302, 2363, 1327], align = "right" },
+  { text = "max", look = "typed", at = [2752, 1303, 2796, 1318], room = [2750, 1299, 2806, 1324] },
+  { text = "min", look = "typed", at = [2325, 1353, 2361, 1368], room = [2321, 1349, 2363, 1374], align = "right" },
+  { text = "max", look = "typed", at = [2754, 1350, 2796, 1365], room = [2752, 1346, 2806, 1371] },
+  { text = "min", look = "typed", at = [2325, 1399, 2361, 1414], room = [2321, 1395, 2363, 1420], align = "right" },
+  { text = "max", look = "typed", at = [2754, 1398, 2796, 1413], room = [2752, 1394, 2806, 1419] },
+  { text = "min", look = "typed", at = [2325, 1446, 2361, 1461], room = [2321, 1442, 2363, 1467], align = "right" },
+  { text = "max", look = "typed", at = [2752, 1443, 2796, 1458], room = [2750, 1439, 2806, 1464] },
+  { text = "min", look = "typed", at = [2325, 1491, 2361, 1506], room = [2321, 1487, 2363, 1512], align = "right" },
+  { text = "max", look = "typed", at = [2754, 1488, 2795, 1503], room = [2752, 1484, 2805, 1509] },
+  { text = "min", look = "typed", at = [2325, 1537, 2361, 1552], room = [2321, 1533, 2363, 1558], align = "right" },
+  { text = "max", look = "typed", at = [2752, 1534, 2796, 1549], room = [2750, 1530, 2806, 1555] },
+  { text = "min", look = "typed", at = [2325, 1584, 2361, 1599], room = [2321, 1580, 2363, 1605], align = "right" },
+  { text = "max", look = "typed", at = [2752, 1582, 2796, 1597], room = [2750, 1578, 2806, 1603] },
+  { text = "min", look = "typed", at = [2325, 1630, 2361, 1645], room = [2321, 1626, 2363, 1651], align = "right" },
+  { text = "max", look = "typed", at = [2752, 1627, 2796, 1642], room = [2750, 1623, 2806, 1648] },
+  { text = "min", look = "typed", at = [2325, 1677, 2361, 1692], room = [2321, 1673, 2363, 1698], align = "right" },
+  { text = "max", look = "typed", at = [2754, 1674, 2796, 1689], room = [2752, 1670, 2806, 1695] },
+  { text = "min", look = "typed", at = [2325, 1723, 2361, 1738], room = [2321, 1719, 2363, 1744], align = "right" },
+  { text = "max", look = "typed", at = [2752, 1720, 2796, 1735], room = [2750, 1716, 2806, 1741] },
+  { text = "min", look = "typed", at = [2325, 1770, 2361, 1785], room = [2321, 1766, 2363, 1791], align = "right" },
+  { text = "max", look = "typed", at = [2752, 1768, 2796, 1783], room = [2750, 1764, 2806, 1789] },
+  { text = "min", look = "typed", at = [2325, 1816, 2361, 1831], room = [2321, 1812, 2363, 1837], align = "right" },
+  { text = "max", look = "typed", at = [2753, 1813, 2796, 1828], room = [2751, 1809, 2806, 1834] },
+  { text = "ON", look = "ink", at = [1926, 162, 1968, 186], room = [1922, 157, 2260, 191] },
+  { text = "OFF", look = "ink", at = [1926, 198, 1981, 222], room = [1922, 193, 2260, 227] },
+  { text = "TYPE A", look = "ink", at = [1925, 234, 2028, 258], room = [1922, 229, 2260, 263] },
+  { text = "TYPE B", look = "ink", at = [1925, 270, 2026, 294], room = [1922, 265, 2260, 299] },
+  { text = "READ ONLY", look = "ink", at = [1926, 306, 2094, 330], room = [1922, 301, 2260, 335] },
+  { text = "ALL", look = "ink", at = [1924, 342, 1980, 366], room = [1922, 337, 2260, 371] },
+  { text = "TRIGGER", look = "ink", at = [1925, 378, 2055, 402], room = [1922, 373, 2260, 407] },
+  { text = "SCENE", look = "ink", at = [1926, 414, 2018, 438], room = [1922, 409, 2260, 443] },
+  { text = "TRIGGER+SCENE", look = "ink", at = [1925, 450, 2173, 474], room = [1922, 445, 2260, 479] },
+  { text = "WINDOW", look = "ink-bold", at = [1978, 539, 2076, 555], room = [1946, 532, 2108, 560], align = "center" },
+  { text = "FULL SCREEN", look = "ink-bold", at = [2158, 538, 2296, 554], room = [2145, 532, 2306, 560], align = "center" },
+  { text = "SELECT", look = "keys", at = [81, 1097, 168, 1118], room = [79, 1089, 205, 1123] },
+  { text = "ENTER", look = "keys", at = [239, 1097, 315, 1118], room = [238, 1089, 366, 1123] },
+  { text = "DEFAULT", look = "keys", at = [416, 1097, 525, 1118], room = [415, 1089, 570, 1123] },
+  { text = "CHARACTER VOICE ON/OFF", look = "keys", at = [620, 1097, 954, 1118], room = [619, 1089, 1002, 1123] },
+  { text = "BACK", look = "keys", at = [1045, 1097, 1108, 1118], room = [1043, 1089, 1136, 1123] },
+  { text = "SELECT", look = "keys", at = [1441, 1097, 1528, 1118], room = [1439, 1089, 1562, 1123] },
+  { text = "ENTER", look = "keys", at = [1597, 1097, 1673, 1118], room = [1596, 1089, 1713, 1123] },
+  { text = "PAGE", look = "keys", at = [1774, 1097, 1836, 1118], room = [1772, 1089, 1886, 1123] },
+  { text = "DEFAULT", look = "keys", at = [1936, 1097, 2045, 1118], room = [1935, 1089, 2090, 1123] },
+  { text = "BACK", look = "keys", at = [2133, 1097, 2196, 1118], room = [2131, 1089, 2220, 1123] },
+  { text = "CONFIG", look = "rough", at = [172, 52, 333, 82], room = [150, 38, 900, 94] },
+]
+
+[[picture]]
+name = "system/TITLE_CHIP"
+sha256 = "8b5e1788b3fe199b46b00126aab6bc7f244fd55876973253b4a9b6ce5b8e4369"
+where = "Title screen"
+words = [
+  { text = "START", look = "title", at = [1947, 6, 2115, 42], room = [1942, 3, 2116, 45], align = "center" },
+  { text = "START", look = "title-on", at = [2148, 6, 2316, 42], room = [2143, 3, 2317, 45], align = "center" },
+  { text = "LOAD", look = "title", at = [1949, 55, 2112, 92], room = [1942, 53, 2116, 95], align = "center" },
+  { text = "LOAD", look = "title-on", at = [2150, 56, 2312, 91], room = [2143, 53, 2317, 95], align = "center" },
+  { text = "EXTRA", look = "title", at = [1942, 106, 2115, 143], room = [1942, 103, 2116, 145], align = "center" },
+  { text = "EXTRA", look = "title-on", at = [2143, 106, 2316, 143], room = [2143, 103, 2317, 145], align = "center" },
+  { text = "CONFIG", look = "title", at = [1943, 155, 2115, 193], room = [1942, 153, 2116, 195], align = "center" },
+  { text = "CONFIG", look = "title-on", at = [2144, 156, 2316, 193], room = [2143, 153, 2317, 195], align = "center" },
+  { text = "HELP", look = "title", at = [2350, 7, 2509, 43], room = [2344, 3, 2517, 45], align = "center" },
+  { text = "HELP", look = "title-on", at = [2551, 7, 2710, 43], room = [2545, 3, 2718, 45], align = "center" },
+  { text = "QUICK LOAD", look = "list", at = [1997, 206, 2199, 229], room = [1961, 203, 2202, 234], align = "right" },
+  { text = "QUICK LOAD", look = "list", at = [2285, 206, 2487, 229], room = [2249, 203, 2490, 234], align = "right" },
+  { text = "QUICK LOAD", look = "list-off", at = [2573, 206, 2775, 229], room = [2537, 203, 2778, 234], align = "right" },
+  { text = "LOAD", look = "list", at = [2110, 246, 2199, 268], room = [1961, 242, 2202, 273], align = "right" },
+  { text = "LOAD", look = "list", at = [2397, 245, 2487, 268], room = [2249, 242, 2490, 273], align = "right" },
+  { text = "LOAD", look = "list-off", at = [2685, 245, 2775, 268], room = [2537, 242, 2778, 273], align = "right" },
+  { text = "CLEAR LIST", look = "list", at = [1996, 284, 2200, 307], room = [1961, 281, 2202, 312], align = "right" },
+  { text = "CLEAR LIST", look = "list", at = [2284, 284, 2488, 307], room = [2249, 281, 2490, 312], align = "right" },
+  { text = "CG LIBRARY", look = "list", at = [1998, 323, 2201, 346], room = [1961, 320, 2202, 351], align = "right" },
+  { text = "CG LIBRARY", look = "list", at = [2286, 323, 2489, 346], room = [2249, 320, 2490, 351], align = "right" },
+  { text = "SOUND LIBRARY", look = "list", at = [1964, 361, 2201, 385], room = [1961, 359, 2202, 390], align = "right" },
+  { text = "SOUND LIBRARY", look = "list", at = [2252, 362, 2488, 385], room = [2249, 359, 2490, 390], align = "right" },
+  { text = "MOVIE LIBRARY", look = "list", at = [1964, 401, 2201, 424], room = [1961, 398, 2202, 429], align = "right" },
+  { text = "MOVIE LIBRARY", look = "list", at = [2253, 401, 2488, 424], room = [2249, 398, 2490, 429], align = "right" },
+  { text = "TIPS", look = "list", at = [2121, 440, 2199, 463], room = [1961, 437, 2202, 468], align = "right" },
+  { text = "TIPS", look = "list", at = [2409, 440, 2487, 463], room = [2249, 437, 2490, 468], align = "right" },
+  { text = "CONFIG", look = "list", at = [2060, 518, 2196, 541], room = [1961, 515, 2202, 546], align = "right" },
+  { text = "CONFIG", look = "list", at = [2348, 518, 2485, 541], room = [2249, 515, 2490, 546], align = "right" },
+  { text = "CONFIG", look = "list-off", at = [2636, 518, 2772, 541], room = [2537, 515, 2778, 546], align = "right" },
+  { text = "SYSTEM SAVE", look = "list", at = [1978, 557, 2199, 580], room = [1961, 554, 2202, 585], align = "right" },
+  { text = "SYSTEM SAVE", look = "list", at = [2266, 557, 2488, 580], room = [2249, 554, 2490, 585], align = "right" },
+  { text = "SYSTEM SAVE", look = "list-off", at = [2554, 557, 2775, 580], room = [2537, 554, 2778, 585], align = "right" },
+  { text = "Press Enter", look = "press", at = [202, 1089, 419, 1118], room = [140, 1084, 490, 1122], align = "center" },
+]
+
+[[picture]]
+name = "system/SAVEMENU"
+sha256 = "a73893aa4ad1a5f2bea15cc774b008dc9643b97bd0c4fa89c75e0a1a07a13879"
+where = "Save screen"
+words = [
+  { text = "SAVE", look = "rough-dark", at = [228, 52, 333, 82], room = [90, 38, 900, 94] },
+  { text = "NO DATA", look = "no-data", at = [2782, 62, 2882, 77], room = [2779, 58, 2885, 80], align = "center" },
+]
+
+[[picture]]
+name = "system/LOADMENU"
+sha256 = "53447ad342780113ad1a5374155e94556b625902f98d1dfbf4a495e3390a7a8d"
+where = "Load screen"
+words = [
+  { text = "LOAD", look = "rough", at = [226, 52, 339, 82], room = [90, 38, 900, 94] },
+  { text = "NO DATA", look = "no-data", at = [2782, 62, 2882, 77], room = [2779, 58, 2885, 80], align = "center" },
+]
+
+[[picture]]
+name = "system/QLOADMENU"
+sha256 = "c07bd4ef830125acafb901834256bc8e9363cfc11f8fbe05addf4f680a83e623"
+where = "Quick load screen"
+words = [
+  { text = "QUICKLOAD", look = "rough", at = [93, 52, 340, 82], room = [90, 38, 900, 94] },
+  { text = "NO DATA", look = "no-data", at = [2782, 62, 2882, 77], room = [2779, 58, 2885, 80], align = "center" },
+]
+
+[[picture]]
+name = "system/DATA01"
+sha256 = "468499e138c5ae7369feac0aa858a4d78a23e414b8a00c6e46ab9ee4d3e4da65"
+where = "Menu and key guide"
+words = [
+  { text = "BACK LOG", look = "menu", at = [1008, 18, 1161, 47], room = [1004, 6, 1262, 58] },
+  { text = "QUICK SAVE", look = "menu", at = [1007, 80, 1188, 109], room = [1004, 69, 1262, 121] },
+  { text = "QUICK LOAD", look = "menu", at = [1007, 146, 1193, 175], room = [1004, 134, 1262, 186] },
+  { text = "SAVE", look = "menu", at = [1005, 215, 1084, 244], room = [1004, 204, 1262, 256] },
+  { text = "LOAD", look = "menu", at = [1006, 282, 1089, 310], room = [1004, 270, 1262, 322] },
+  { text = "TIPS LIST", look = "menu", at = [1009, 346, 1147, 375], room = [1004, 335, 1262, 387] },
+  { text = "CONFIG", look = "menu", at = [1008, 412, 1122, 441], room = [1004, 401, 1262, 453] },
+  { text = "FULL SCREEN", look = "menu", at = [1007, 477, 1209, 506], room = [1004, 466, 1262, 518] },
+  { text = "HELP", look = "menu", at = [1006, 543, 1089, 572], room = [1004, 532, 1262, 584] },
+  { text = "TITLE MENU", look = "menu", at = [1014, 609, 1193, 638], room = [1004, 598, 1262, 650] },
+  { text = "CLOSE MENU", look = "menu", at = [1011, 674, 1208, 703], room = [1004, 663, 1262, 715] },
+  { text = "EXIT GAME", look = "menu", at = [1010, 740, 1171, 769], room = [1004, 729, 1262, 781] },
+  { text = "QUICK SAVED", look = "saved", at = [88, 176, 241, 197], room = [86, 168, 247, 207], align = "center" },
+  { text = "QUICK SAVED", look = "saved", at = [91, 263, 241, 284], room = [86, 255, 247, 294], align = "center" },
+  { text = "QUICK SAVED", look = "saved", at = [91, 350, 241, 371], room = [86, 342, 247, 381], align = "center" },
+  { text = "QUICK SAVED", look = "saved", at = [91, 437, 246, 458], room = [86, 429, 247, 468], align = "center" },
+  { text = "AUTO", look = "mode", at = [460, 152, 528, 177], room = [440, 144, 529, 184], align = "right" },
+  { text = "SKIP", look = "mode", at = [449, 190, 517, 215], room = [430, 184, 518, 222], align = "right" },
+  { text = "AUTO", look = "switch", at = [40, 728, 100, 756], room = [39, 725, 103, 760] },
+  { text = "AUTO", look = "switch-on", at = [40, 772, 100, 800], room = [39, 768, 103, 803] },
+  { text = "SKIP", look = "switch", at = [153, 728, 207, 756], room = [151, 725, 212, 760] },
+  { text = "SKIP", look = "switch-on", at = [153, 773, 206, 800], room = [151, 768, 212, 803] },
+  { text = "NEW TIP", look = "news", at = [1545, 8, 1766, 41], room = [1542, 3, 1772, 46] },
+  { text = "Got a new tip.", look = "note", at = [1783, 23, 1948, 41], room = [1780, 3, 2196, 47] },
+  { text = "Install...", look = "small", at = [1472, 183, 1531, 197], room = [1470, 180, 1588, 199] },
+  { text = "SELECT", look = "keys", at = [104, 1547, 191, 1568], room = [101, 1540, 222, 1574] },
+  { text = "ENTER", look = "keys", at = [256, 1547, 332, 1568], room = [254, 1540, 366, 1574] },
+  { text = "BACK", look = "keys", at = [408, 1547, 471, 1568], room = [405, 1540, 494, 1574] },
+  { text = "SELECT", look = "keys", at = [1639, 1547, 1726, 1568], room = [1637, 1540, 1764, 1574] },
+  { text = "ENTER", look = "keys", at = [1800, 1547, 1876, 1568], room = [1797, 1540, 1905, 1574] },
+  { text = "DATALOCK", look = "keys", at = [1955, 1547, 2085, 1568], room = [1951, 1540, 2124, 1574] },
+  { text = "BACK", look = "keys", at = [2167, 1547, 2230, 1568], room = [2161, 1540, 2255, 1574] },
+  { text = "BACK", look = "keys", at = [103, 1589, 166, 1610], room = [101, 1582, 192, 1616] },
+  { text = "SELECT", look = "keys", at = [1639, 1590, 1726, 1611], room = [1637, 1582, 1764, 1616] },
+  { text = "ENTER", look = "keys", at = [1799, 1590, 1875, 1611], room = [1797, 1582, 1918, 1616] },
+  { text = "PAGE", look = "keys", at = [1982, 1590, 2044, 1611], room = [1978, 1582, 2078, 1616] },
+  { text = "BACK", look = "keys", at = [2120, 1590, 2183, 1611], room = [2117, 1582, 2206, 1616] },
+  { text = "SCROLL", look = "keys", at = [103, 1631, 191, 1652], room = [101, 1624, 226, 1658] },
+  { text = "NEXT", look = "keys", at = [259, 1631, 322, 1652], room = [257, 1624, 362, 1658] },
+  { text = "DISABLE GUIDE", look = "keys", at = [410, 1631, 593, 1652], room = [408, 1624, 634, 1658] },
+  { text = "ZOOM", look = "keys", at = [698, 1631, 772, 1652], room = [697, 1624, 808, 1658] },
+  { text = "BACK", look = "keys", at = [849, 1631, 912, 1652], room = [847, 1624, 938, 1658] },
+  { text = "SELECT", look = "keys", at = [1639, 1632, 1726, 1653], room = [1637, 1624, 1764, 1658] },
+  { text = "PLAY", look = "keys", at = [1799, 1632, 1858, 1653], room = [1797, 1624, 1892, 1658] },
+  { text = "STOP", look = "keys", at = [1942, 1632, 2003, 1653], room = [1939, 1624, 2038, 1658] },
+  { text = "MODE CHANGE", look = "keys", at = [2085, 1632, 2267, 1653], room = [2083, 1624, 2302, 1658] },
+  { text = "BACK", look = "keys", at = [2338, 1632, 2408, 1653], room = [2338, 1624, 2430, 1658] },
+  { text = "SELECT", look = "keys", at = [104, 1673, 191, 1694], room = [101, 1666, 226, 1700] },
+  { text = "ENTER", look = "keys", at = [258, 1673, 334, 1694], room = [256, 1666, 366, 1700] },
+  { text = "BACK", look = "keys", at = [407, 1673, 470, 1694], room = [405, 1666, 496, 1700] },
+  { text = "SELECT", look = "keys", at = [1639, 1673, 1726, 1694], room = [1637, 1666, 1764, 1700] },
+  { text = "SCROLL TEXT", look = "keys", at = [1826, 1673, 1986, 1694], room = [1823, 1666, 2026, 1700] },
+  { text = "ENTER", look = "keys", at = [2053, 1673, 2134, 1694], room = [2053, 1666, 2172, 1700] },
+  { text = "BACK", look = "keys", at = [2206, 1673, 2276, 1694], room = [2206, 1666, 2296, 1700] },
+  { text = "SELECT", look = "keys", at = [104, 1715, 191, 1736], room = [101, 1708, 226, 1742] },
+  { text = "PLAY VOICE", look = "keys", at = [260, 1715, 403, 1736], room = [258, 1708, 440, 1742] },
+  { text = "BACK", look = "keys", at = [481, 1715, 544, 1736], room = [479, 1708, 570, 1742] },
+  { text = "SELECT", look = "keys", at = [1639, 1715, 1726, 1736], room = [1637, 1708, 1764, 1742] },
+  { text = "BACK", look = "keys", at = [1800, 1715, 1868, 1736], room = [1800, 1708, 1908, 1742] },
+  { text = "PAGE", look = "keys", at = [122, 1757, 184, 1778], room = [120, 1750, 220, 1784] },
+  { text = "BACK", look = "keys", at = [261, 1757, 323, 1778], room = [259, 1750, 350, 1784] },
+]
+
+[[picture]]
+name = "system/CLEARLIST"
+sha256 = "630a465063349fdee72a8a065c722974a888de7d6184ae79c15238204928e11d"
+where = "Chapter list"
+words = [
+  { text = "CLEAR LIST", look = "heading", at = [88, 57, 319, 84], room = [86, 40, 900, 96] },
+  { text = "-Open The Steins Gate-", look = "chapter", at = [1976, 128, 2291, 148], room = [1972, 118, 2440, 158] },
+  { text = "-Paradox Meltdown-", look = "chapter", at = [1976, 297, 2262, 317], room = [1972, 287, 2440, 327] },
+  { text = "-Stardust Sky-", look = "chapter", at = [1976, 466, 2170, 486], room = [1972, 456, 2440, 496] },
+  { text = "-Link of Corruption and Rebirth-", look = "chapter", at = [1976, 636, 2429, 656], room = [1972, 625, 2440, 665] },
+  { text = "-Irreversible Reboot-", look = "chapter", at = [1976, 805, 2270, 825], room = [1972, 794, 2440, 834] },
+  { text = "-Isolated Jamais Vu-", look = "chapter", at = [1976, 974, 2265, 994], room = [1972, 964, 2440, 1004] },
+]
+
+[[picture]]
+name = "system/ALBUM"
+sha256 = "3c9f44c10168f51d3305893c57fa321e26098e8aa6be2d09f6a2c16641b0bec4"
+where = "Picture gallery"
+words = [
+  { text = "CG LIBRARY", look = "heading", at = [88, 57, 333, 84], room = [86, 40, 900, 96] },
+  { text = "NO IMAGE", look = "no-image", at = [2034, 648, 2177, 664], room = [1940, 630, 2262, 690], align = "center" },
+]
+
+[[picture]]
+name = "system/MOVMENU"
+sha256 = "2a6120c333d3815f8793bac6d93f06639e1fe02c4f808fce8796de7555c30153"
+where = "Movie gallery"
+words = [
+  { text = "MOVIE LIBRARY", look = "heading", at = [90, 63, 411, 90], room = [86, 46, 900, 102] },
+  { text = "-Paradox Meltdown-", look = "film", at = [2633, 515, 2987, 543], room = [2555, 506, 3065, 560], align = "center" },
+  { text = "-Stardust Sky-", look = "film", at = [2147, 819, 2392, 847], room = [2014, 808, 2524, 862], align = "center" },
+  { text = "-Link of Corruption-", look = "film", at = [2632, 819, 2986, 847], room = [2552, 808, 3062, 862], align = "center" },
+  { text = "-Reversible Reboot-", look = "film", at = [2103, 1121, 2437, 1149], room = [2014, 1110, 2524, 1164], align = "center" },
+  { text = "-Isolated Jamais Vu-", look = "film", at = [2633, 1121, 2976, 1149], room = [2549, 1110, 3059, 1164], align = "center" },
+  { text = "-Open The Steins Gate-", look = "film", at = [2602, 1426, 3010, 1454], room = [2554, 1414, 3064, 1468], align = "center" },
+]
+
+[[picture]]
+name = "system/MUSIC"
+sha256 = "149c9f47cc142e6969b6e410b76a91a061a434f665080ca54b452b8ac583f67b"
+where = "Music player"
+words = [
+  { text = "SOUND LIBRARY", look = "heading", at = [90, 63, 424, 90], room = [86, 46, 900, 102] },
+  { text = "STOP", look = "button", at = [158, 161, 205, 174], room = [157, 156, 207, 179], align = "center" },
+  { text = "STOP", look = "button", at = [1960, 425, 2006, 438], room = [1957, 420, 2007, 443], align = "center" },
+  { text = "PLAYMODE", look = "small", at = [1559, 162, 1623, 172], room = [1500, 158, 1700, 178] },
+  { text = "repeat all", look = "player", at = [2068, 11, 2147, 25], room = [2064, 3, 2190, 32] },
+  { text = "REPEAT", look = "small", at = [2020, 297, 2096, 309], room = [2017, 293, 2300, 315] },
+  { text = "ALL", look = "small", at = [2021, 321, 2055, 333], room = [2017, 317, 2300, 339] },
+  { text = "REPEAT ALL", look = "small", at = [2020, 345, 2137, 357], room = [2017, 341, 2300, 363] },
+  { text = "SHUFFLE", look = "small", at = [2020, 369, 2107, 381], room = [2017, 365, 2300, 387] },
+]
+
+[[picture]]
+name = "system/TIPSCHIPS"
+sha256 = "7a2762f95f5df192bbb1bf84bb6a0944b19b939f9a273a84c610e4161c1c4369"
+where = "Glossary"
+words = [
+  { text = "TIPS LIST", look = "heading", at = [91, 57, 274, 84], room = [86, 40, 900, 96] },
+  { text = "NEW", look = "badge", at = [1956, 69, 2006, 84], room = [1950, 66, 2013, 88], align = "center" },
+]
+
+[[picture]]
+name = "system/BACKLOG"
+sha256 = "de54652f872f0189a6b4086ab9da96620b25030504dc8508713a07e3e0331a43"
+where = "Backlog"
+words = [
+  { text = "BACKLOG", look = "backlog", at = [1563, 67, 1777, 100], room = [1200, 56, 1786, 108], align = "right" },
+]
+
+[[picture]]
+name = "system/PHONE"
+sha256 = "e6463ec8082ea4184d632fd49efe9616724999108b480c2c075ffd6754df7bf8"
+where = "Phone"
+words = [
+  { text = "Voice Only", look = "phone", at = [504, 1295, 776, 1329], room = [498, 1284, 830, 1350] },
+  { text = "Music Player", look = "phone", at = [882, 1295, 1173, 1329], room = [874, 1284, 1300, 1346] },
+]
+
+[[picture]]
+name = "system/PHONE_B"
+sha256 = "328e932a55790af86927d316901a6623c8c09e531a2b5681d5e08110df057d0d"
+where = "Phone"
+words = [
+  { text = "Voice Only", look = "phone", at = [504, 1295, 776, 1329], room = [498, 1284, 830, 1350] },
+  { text = "Music Player", look = "phone", at = [882, 1295, 1173, 1329], room = [874, 1284, 1300, 1346] },
+]
+
+[[picture]]
+name = "system/PHONE_C"
+sha256 = "eedf51dee8d39684c2adc981979b6202b783a3b7336d14c071908ebddd9419fb"
+where = "Phone"
+words = [
+  { text = "Voice Only", look = "phone", at = [504, 1295, 776, 1329], room = [498, 1284, 830, 1350] },
+  { text = "Music Player", look = "phone", at = [882, 1295, 1173, 1329], room = [874, 1284, 1300, 1346] },
+]
+
+[[picture]]
+name = "system/PHONE_D"
+sha256 = "42c6cc587a08163cc12a0089afbfa2f6d17d30f86ffbc1fcca906964f3c0b47b"
+where = "Phone"
+words = [
+  { text = "Voice Only", look = "phone", at = [504, 1295, 776, 1329], room = [498, 1284, 830, 1350] },
+  { text = "Music Player", look = "phone", at = [882, 1295, 1173, 1329], room = [874, 1284, 1300, 1346] },
+]
+
+[[picture]]
+name = "system/PHONE_E"
+sha256 = "fa1c9a1a02dc882b24acc2956755e3994d28357bc87183284dc56d72d1aa65a9"
+where = "Phone"
+words = [
+  { text = "Voice Only", look = "phone", at = [504, 1295, 776, 1329], room = [498, 1284, 830, 1350] },
+  { text = "Music Player", look = "phone", at = [882, 1295, 1173, 1329], room = [874, 1284, 1300, 1346] },
+]
+
+[[picture]]
+name = "manual/PAGE1"
+sha256 = "cfabdfda4bc1a6cae5e5f5e40aaf6e3a59418f2c0a9fc179289fd0be4aa5a9af"
+where = "Help, keyboard and mouse"
+words = [
+  { text = "HELP", look = "rough", at = [222, 53, 341, 82], room = [120, 38, 900, 94] },
+  { text = "KEYBOARD & MOUSE", look = "page-title", at = [1305, 119, 1815, 154], room = [900, 112, 1822, 162], align = "right" },
+  { text = "QUICK SAVE", look = "label", at = [675, 177, 838, 199], room = [525, 170, 840, 206], align = "right" },
+  { text = "QUICK LOAD", look = "label", at = [603, 216, 771, 238], room = [558, 209, 773, 245], align = "right" },
+  { text = "SAVE", look = "label", at = [637, 255, 707, 277], room = [635, 248, 709, 284], align = "right" },
+  { text = "LOAD", look = "label", at = [590, 286, 662, 308], room = [530, 279, 664, 315], align = "right" },
+  { text = "TIPS", look = "label", at = [522, 314, 582, 336], room = [520, 307, 584, 343], align = "right" },
+  { text = "BACKLOG", look = "label", at = [387, 211, 515, 233], room = [297, 204, 549, 240], align = "center" },
+  { text = "HELP", look = "label", at = [355, 253, 423, 275], room = [265, 246, 441, 282], align = "center" },
+  { text = "AUTO MODE", look = "label", at = [460, 257, 625, 279], room = [456, 250, 627, 286] },
+  { text = "EXIT", look = "label", at = [276, 302, 332, 324], room = [156, 295, 342, 331], align = "center" },
+  { text = "CONFIG", look = "label", at = [954, 176, 1055, 198], room = [952, 169, 1315, 205] },
+  { text = "TITLE", look = "label", at = [1012, 209, 1084, 231], room = [1010, 202, 1344, 238] },
+  { text = "TOGGLE FULL SCREEN", look = "label", at = [1083, 241, 1386, 263], room = [1081, 234, 1586, 270] },
+  { text = "SCREEN SHOT", look = "label", at = [1152, 270, 1346, 292], room = [1150, 263, 1546, 299] },
+  { text = "BACKLOG", look = "label", at = [1210, 298, 1338, 320], room = [1150, 291, 1458, 327], align = "center" },
+  { text = "AUTO MODE", look = "label", at = [1308, 328, 1473, 350], room = [1278, 321, 1477, 357], align = "center" },
+  { text = "ENTER", look = "label", at = [1521, 328, 1608, 350], room = [1521, 321, 1788, 357] },
+  { text = "SCROLL TEXT&LIST", look = "label", at = [1523, 371, 1787, 393], room = [1523, 364, 1811, 400] },
+  { text = "BACKLOG", look = "label", at = [1525, 402, 1653, 424], room = [1525, 395, 1803, 431] },
+  { text = "BACK", look = "label", at = [1403, 400, 1475, 422], room = [1403, 393, 1483, 429] },
+  { text = "SYSTEM MENU", look = "label", at = [105, 476, 304, 498], room = [91, 469, 304, 505], align = "right" },
+  { text = "ENTER", look = "label", at = [1370, 541, 1457, 563], room = [1370, 534, 1457, 570] },
+  { text = "BACK", look = "label", at = [1494, 635, 1566, 657], room = [1494, 628, 1766, 664] },
+  { text = "SYSTEM MENU(IN GAME)", look = "label", at = [1494, 665, 1799, 687], room = [1494, 658, 1819, 694] },
+  { text = "HIDE TEXT", look = "label", at = [203, 809, 341, 831], room = [113, 802, 361, 838], align = "center" },
+  { text = "FORCE SKIP", look = "label", at = [304, 864, 466, 886], room = [244, 857, 526, 893], align = "center" },
+  { text = "PHONE TRIGGER", look = "label", at = [452, 820, 677, 842], room = [432, 813, 697, 849], align = "center" },
+  { text = "SKIP MODE", look = "label", at = [648, 864, 803, 886], room = [588, 857, 903, 893], align = "center" },
+  { text = "TEXT SCROLL(TIPS)", look = "label", at = [866, 815, 1129, 837], room = [836, 808, 1169, 844], align = "center" },
+  { text = "SELECT", look = "label", at = [1205, 852, 1306, 874], room = [1085, 845, 1466, 881], align = "center" },
+]
+
+[[picture]]
+name = "manual/PAGE2"
+sha256 = "cf864b6794d43944679c9d8949de75e76f97b202ec4ccbf6d95346bbf797ec0a"
+where = "Help, controller"
+words = [
+  { text = "HELP", look = "rough", at = [222, 53, 341, 82], room = [120, 38, 900, 94] },
+  { text = "CONTROLLER", look = "page-title", at = [1498, 119, 1815, 154], room = [1100, 112, 1822, 162], align = "right" },
+  { text = "SELECT", look = "row", at = [199, 266, 294, 286], room = [184, 256, 758, 296] },
+  { text = "SKIP / PAGE(RIGHT)", look = "row", at = [199, 318, 446, 338], room = [184, 308, 758, 348] },
+  { text = "AUTO MODE", look = "row", at = [198, 371, 355, 391], room = [184, 361, 758, 401] },
+  { text = "ENTER / MESSAGE", look = "row", at = [200, 423, 434, 443], room = [184, 413, 758, 453] },
+  { text = "BACK / HIDE WINDOW", look = "row", at = [200, 476, 476, 496], room = [184, 466, 758, 506] },
+  { text = "SYSTEM MENU", look = "row", at = [199, 528, 384, 548], room = [184, 518, 758, 558] },
+  { text = "PHONE TRIGGER / ZOOM IN (LIBRAEY)", look = "row", at = [200, 581, 680, 601], room = [184, 570, 758, 610] },
+  { text = "PHONE TRIGGER / ZOOM OUT (LIBRAEY)", look = "row", at = [200, 633, 708, 653], room = [184, 623, 758, 663] },
+  { text = "TIPS", look = "row", at = [198, 686, 252, 706], room = [184, 675, 758, 715] },
+  { text = "FORCE SKIP / PAGE(LEFT)", look = "row", at = [200, 738, 524, 758], room = [184, 728, 758, 768] },
+  { text = "BACKLOG", look = "row", at = [200, 791, 320, 811], room = [184, 780, 758, 820] },
+  { text = "QUICK SAVE", look = "row", at = [198, 843, 353, 863], room = [184, 833, 758, 873] },
+  { text = "D-PAD / STICK", look = "row", at = [790, 268, 972, 288], room = [776, 258, 985, 296], align = "center" },
+]

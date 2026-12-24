@@ -9,7 +9,7 @@ use std::ops::RangeInclusive;
 use unicode_normalization::UnicodeNormalization;
 
 use crate::charset::{self, Style};
-use crate::drawing::{self, Composer, Drawn, FontFile, Sheet};
+use crate::drawing::{self, Cell, Composer, Drawn, FontFile, Sheet};
 
 /// Glyphs that the English version does not use: blanks, Japanese punctuation and small syllables.
 const SPARE: [RangeInclusive<u16>; 10] =
@@ -99,12 +99,21 @@ impl Glyphs {
         self.drawings.iter().find(|(slot, ..)| *slot == glyph).map(|&(_, c, _)| c)
     }
 
+    /// The new glyphs, as they look once in the font.
+    pub fn cells(&self) -> impl Iterator<Item = (u16, Cell)> {
+        self.drawings.iter().map(|(slot, _, drawn)| (*slot, drawn.fitted(*slot)))
+    }
+
     /// Draws the new glyphs. `centred` is for the sheet that centres them in their cell.
     pub fn draw_on(&self, sheet: &mut Sheet, centred: bool) {
-        for (slot, _, drawn) in &self.drawings {
-            let cell = drawn.fitted(*slot);
-            sheet.set_cell(*slot, &if centred { drawing::centred(&cell, *slot) } else { cell });
+        for (slot, cell) in self.cells() {
+            sheet.set_cell(slot, &if centred { drawing::centred(&cell, slot) } else { cell });
         }
+    }
+
+    /// Whether a character can be shown.
+    pub fn has(&self, c: char, style: Style) -> bool {
+        charset::glyph(c, style).is_some() || self.slots.contains_key(&(style, c))
     }
 
     pub fn is_empty(&self) -> bool {

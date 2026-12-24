@@ -70,6 +70,12 @@ impl Script {
         &self.data[self.offsets[index]..end]
     }
 
+    /// The instructions, from the first label to the strings.
+    pub fn code(&self) -> &[u8] {
+        let first = u32_at(&self.data, 0x0C) as usize;
+        self.data.get(first..self.table).unwrap_or_default()
+    }
+
     /// Data between a label of the script and the next one.
     pub fn label(&self, index: usize) -> Result<&[u8]> {
         let bad = || Error::game_file(&self.name, format!("label {index} is missing"));
@@ -146,13 +152,22 @@ fn expression_length(data: &[u8]) -> Result<usize, &'static str> {
         if first == 0 {
             return Ok(at + 1);
         }
-        let operand = match first & 0xE0 {
-            0x80 => 1,
-            0xA0 => 2,
-            0xC0 => 3,
-            0xE0 => 5,
-            _ => 1,
-        };
-        at += operand + 1;
+        let length = if first & 0x80 == 0 { 1 } else { operand(&data[at..]).ok_or("number cut short")?.1 };
+        at += length + 1;
+    }
+}
+
+/// A number of an expression, and its length. It has 5, 13, 21 or 32 bits, with a sign.
+pub fn operand(data: &[u8]) -> Option<(i32, usize)> {
+    let first = i32::from(*data.first()?);
+    let byte = |at: usize| data.get(at).map(|&byte| i32::from(byte));
+    let signed = |value: i32, bits: u32| value << (32 - bits) >> (32 - bits);
+    let high = first & 0x1F;
+    match first & 0xE0 {
+        0x80 => Some((signed(high, 5), 1)),
+        0xA0 => Some((signed(high << 8 | byte(1)?, 13), 2)),
+        0xC0 => Some((signed(high << 16 | byte(2)? << 8 | byte(1)?, 21), 3)),
+        0xE0 => Some((byte(4)? << 24 | byte(3)? << 16 | byte(2)? << 8 | byte(1)?, 5)),
+        _ => None,
     }
 }

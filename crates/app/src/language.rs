@@ -297,6 +297,18 @@ impl Language {
             (ProblemKind::PictureSize(official, own), French) => {
                 format!("Cette image fait {} × {}, l’originale {} × {}.", own.0, own.1, official.0, official.1)
             }
+            (ProblemKind::PictureChanged(name), English) => {
+                format!("The game has another version of the picture {name}. The official one is kept.")
+            }
+            (ProblemKind::PictureChanged(name), French) => {
+                format!("Le jeu a une autre version de l’image {name}. L’officielle est gardée.")
+            }
+            (ProblemKind::WordsTooLong(percent), English) => {
+                format!("These words are {percent}% too long: the letters get very small.")
+            }
+            (ProblemKind::WordsTooLong(percent), French) => {
+                format!("Ces mots sont trop longs de {percent} % : les lettres deviennent très petites.")
+            }
             (ProblemKind::BadFont, English) => "This font cannot be read. Use a TTF or OTF file.".into(),
             (ProblemKind::BadFont, French) => "Cette police est illisible. Utilisez un fichier TTF ou OTF.".into(),
         }

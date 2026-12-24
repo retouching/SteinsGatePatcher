@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::charset::{self, Style};
-use crate::image::encode_png;
+use crate::image::{Image, Texture, encode_png};
 use crate::mpk::{ENTRY, HEADER, align};
 
 /// A temporary folder, deleted at the end of the test.
@@ -59,6 +59,37 @@ pub(crate) fn archive(files: &[(&str, &[u8])]) -> Vec<u8> {
     data
 }
 
+/// A texture of the game.
+pub(crate) fn texture(image: &Image) -> Vec<u8> {
+    let mut data = vec![0; 128 + image.width.div_ceil(4) * image.height.div_ceil(4) * 16];
+    data[..4].copy_from_slice(b"DDS ");
+    data[12..16].copy_from_slice(&(image.height as u32).to_le_bytes());
+    data[16..20].copy_from_slice(&(image.width as u32).to_le_bytes());
+    data[84..88].copy_from_slice(b"DXT5");
+    Texture::parse(&data).unwrap().with_pixels(image)
+}
+
+/// A picture with two words, and the table that says where they are.
+pub(crate) fn sign() -> (Vec<u8>, String) {
+    use crate::retouch::{self, Align, Area, Face, Look, Place};
+
+    let look = Look { face: Face::SansBold, color: [255; 3], bottom: None, halo: None, stretch: 1.0, on_line: false };
+    let mut picture = Image::filled(320, 160, [40, 60, 90, 255]);
+    for (text, at) in [("OPEN", Area(20, 20, 84, 44)), ("CLOSED", Area(20, 100, 118, 124))] {
+        let place = Place { at, room: at.grown(20), align: Align::Left };
+        retouch::write(&mut picture, &place, &look, text, &look.face.font());
+    }
+    let picture = texture(&picture);
+    let table = format!(
+        "[look.sign]\nface = \"sans-bold\"\ncolor = [255, 255, 255]\n\n\
+         [[picture]]\nname = \"system/SIGN\"\nsha256 = \"{}\"\nwhere = \"Door\"\nwords = [\n\
+         {{ text = \"OPEN\", look = \"sign\", at = [20, 20, 84, 44], room = [10, 8, 310, 60] }},\n\
+         {{ text = \"CLOSED\", look = \"sign\", at = [20, 100, 118, 124], room = [10, 88, 310, 140] }},\n]\n",
+        crate::captions::fingerprint(&picture)
+    );
+    (picture, table)
+}
+
 /// Characters as the game stores them.
 pub(crate) fn letters(text: &str, style: Style) -> Vec<u8> {
     let glyph = |c| charset::glyph(c, style).unwrap_or_else(|| panic!("no glyph for {c}"));
@@ -103,6 +134,16 @@ pub(crate) fn script(labels: &[(usize, Vec<u16>)], strings: &[Vec<u8>]) -> Vec<u
     data
 }
 
+/// Instructions of a scene that shows its first texts over the first background.
+pub(crate) fn stage(texts: u16) -> Vec<u16> {
+    let mut code = vec![0x10, 0x01, 0x81, 0, 0, 0x80, 0, 0, 0x00, 0x12, 0xA9, 0x60, 0, 0];
+    for text in 0..texts {
+        code.extend([0x01, 0x0B, 0x01, 0x0C, 0, 0x80, 0, 0]);
+        code.extend(text.to_le_bytes());
+    }
+    code.as_chunks().0.iter().map(|&word| u16::from_le_bytes(word)).collect()
+}
+
 /// The strings of a script, each with everything that follows it.
 #[cfg(test)]
 pub(crate) fn strings(script: &[u8]) -> Vec<&[u8]> {
@@ -122,7 +163,7 @@ pub(crate) fn system_script() -> Vec<u8> {
 /// A folder that looks like the game, with one scene, one font and one picture.
 pub fn game(folder: &Folder) -> crate::Game {
     let scene = script(
-        &[],
+        &[(0, stage(3))],
         &[dialogue("Rintaro", "“Who is it?”"), dialogue("", "I open the door."), dialogue("Mayuri", "“Me.”")],
     );
     let files = [("SG00_01.SCX", &scene[..]), ("_SYSTEM.SCX", &system_script())];
@@ -137,8 +178,19 @@ pub fn game(folder: &Folder) -> crate::Game {
         .for_each(|(at, alpha)| *alpha = if at % 48 < 12 { 255 } else { 0 });
     let font = encode_png(width, height, &pixels);
     let picture = encode_png(4, 2, &[9; 32]);
-    let files = [("FONT.PNG", &font[..]), ("FONT2.PNG", &font), ("TITLE.PNG", &picture)];
+    let dialogue_box = texture(&Image::filled(3072, 1788, [30, 20, 40, 200]));
+    let sign = sign().0;
+    let files = [
+        ("FONT.PNG", &font[..]),
+        ("FONT2.PNG", &font),
+        ("TITLE.PNG", &picture),
+        ("DATA01.DDS", &dialogue_box),
+        ("SIGN.DDS", &sign),
+    ];
     folder.write("STEINS;GATE/USRDIR/system.mpk", archive(&files));
+    let background = encode_png(1920, 1080, &[70, 90, 60, 255].repeat(1920 * 1080));
+    folder.write("STEINS;GATE/USRDIR/bg.mpk", archive(&[("BG00.PNG", &background)]));
+    folder.write("STEINS;GATE/USRDIR/chara.mpk", archive(&[]));
     crate::Game::open(&folder.path.join("STEINS;GATE")).unwrap()
 }
 

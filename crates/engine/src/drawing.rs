@@ -1,7 +1,7 @@
 //! Draws the characters that the game font lacks: accents on its own letters first, then the
 //! font file of the translation.
 
-use ab_glyph::{Font, FontVec, PxScale, ScaleFont, point};
+use ab_glyph::{Font, FontArc, PxScale, ScaleFont, point};
 use unicode_normalization::char::decompose_canonical;
 
 use crate::charset::{self, Style};
@@ -93,7 +93,6 @@ impl Cell {
         Self { alpha: vec![0; CELL * CELL] }
     }
 
-    #[cfg(test)]
     pub fn alpha(&self) -> &[u8] {
         &self.alpha
     }
@@ -637,19 +636,24 @@ impl Mark {
 }
 
 /// The font file of a translation.
+#[derive(Debug, Clone)]
 pub struct FontFile {
-    font: FontVec,
+    font: FontArc,
     /// Scale that gives its capitals the height of the game's.
     letters: PxScale,
 }
 
 impl FontFile {
     pub fn new(data: Vec<u8>) -> Option<Self> {
-        let font = FontVec::try_from_vec(data).ok()?;
+        let font = FontArc::try_from_vec(data).ok()?;
         let capital = font.outline(font.glyph_id('H')).or_else(|| font.outline(font.glyph_id('口')))?;
         let height = (capital.bounds.max.y - capital.bounds.min.y).abs();
         let letters = PxScale::from(CAPITALS / height * font.height_unscaled());
         Some(Self { font, letters })
+    }
+
+    pub fn font(&self) -> &FontArc {
+        &self.font
     }
 
     pub fn draw(&self, c: char) -> Option<Drawn> {

@@ -1,5 +1,6 @@
 //! Reads the STEINS;GATE files, builds and installs translations.
 
+mod captions;
 mod catalog;
 mod charset;
 mod drawing;
@@ -11,9 +12,11 @@ mod install;
 mod markup;
 mod mpk;
 mod patch;
+mod pictures;
 mod po;
 mod progress;
 mod report;
+mod retouch;
 mod sc3;
 mod steam;
 mod template;

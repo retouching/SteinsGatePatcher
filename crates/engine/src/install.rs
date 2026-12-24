@@ -308,7 +308,7 @@ impl<'a> Workspace<'a> {
 }
 
 /// Writes a file that only takes its name once all of it is on the disk.
-fn write_whole(mut content: impl Read, path: &Path) -> Result<()> {
+pub(crate) fn write_whole(mut content: impl Read, path: &Path) -> Result<()> {
     let draft = path.with_extension("tmp");
     let mut file = File::create(&draft).at(&draft)?;
     io::copy(&mut content, &mut file).and_then(|_| file.sync_all()).at(&draft)?;
@@ -327,7 +327,7 @@ fn remove(path: &Path) -> Result<()> {
 }
 
 /// Date of a file, in milliseconds.
-fn modified(metadata: &fs::Metadata) -> u64 {
+pub(crate) fn modified(metadata: &fs::Metadata) -> u64 {
     let since = metadata.modified().ok().and_then(|date| date.duration_since(UNIX_EPOCH).ok());
     since.map_or(0, |since| since.as_millis() as u64)
 }

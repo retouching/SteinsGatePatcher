@@ -1,12 +1,13 @@
 //! Puts the texts of a translation in the scripts of the game.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
 
 use unicode_normalization::UnicodeNormalization;
 
-use crate::catalog::{self, Catalog, Lines, Section, StringId, Target, TextFile, Unit};
+use crate::captions;
+use crate::catalog::{Catalog, Lines, Section, StringId, Target, TextFile, Unit};
 use crate::charset::{self, Style};
 use crate::drawing::{self, FontFile, Sheet};
 use crate::error::{Error, Result};
@@ -18,18 +19,22 @@ use crate::sc3::code;
 use crate::translation::Files;
 
 /// Room of the dialogue box: the narrowest one that holds every official dialogue.
-const BOX_WIDTH: u32 = 1097;
-const BOX_LINES: usize = 4;
+pub const BOX_WIDTH: u32 = 1097;
+pub const BOX_LINES: usize = 4;
 /// Width of the longest page of the official glossary, all its lines put together.
 const PAGE_WIDTH: u32 = 8586;
 /// Below this number of texts, a mismatch says nothing about the version of the game.
 const ENOUGH_TEXTS: usize = 100;
 
-/// New strings of each script, and the characters they need.
+/// New strings of each script, the characters they need, and the words to write in the pictures.
 pub struct Texts {
     pub strings: BTreeMap<usize, BTreeMap<usize, Vec<u8>>>,
     pub glyphs: Glyphs,
+    pub words: Words,
 }
+
+/// Translated words of each picture of the table of the captions.
+pub type Words = BTreeMap<usize, BTreeMap<usize, String>>;
 
 impl Texts {
     /// Reads the text files of a translation. What is wrong with them goes to the report.
@@ -38,16 +43,17 @@ impl Texts {
         files: &Files,
         sheet: &Sheet,
         font: Option<&FontFile>,
+        replaced: &BTreeSet<usize>,
         report: &mut Report,
     ) -> Result<Self> {
-        let mut builder = Builder::new(catalog, report);
-        builder.read(files)?;
+        let mut builder = Builder::new(catalog, replaced, report);
+        builder.read(files, font)?;
         let (counts, used) = builder.survey()?;
         let glyphs = Glyphs::plan(&counts, &used, sheet, font);
         builder.fill_boards(&glyphs)?;
         let strings = builder.write(&glyphs)?;
         builder.look_for_missing(&glyphs);
-        Ok(Self { strings, glyphs })
+        Ok(Self { strings, glyphs, words: builder.words })
     }
 }
 
@@ -69,25 +75,58 @@ enum Room {
     Any,
 }
 
+impl Room {
+    fn of(file: &TextFile, unit: &Unit) -> Self {
+        match file.section {
+            Section::Story if matches!(unit.target, Target::Strings(_)) => Self::Dialogue,
+            Section::Tips if unit.context.as_deref().is_some_and(|context| context.contains(" text")) => Self::Page,
+            _ => Self::Any,
+        }
+    }
+}
+
+/// What a text counts for in the coverage of a translation.
+pub fn letters_of(text: &str) -> u64 {
+    text.chars().filter(|c| c.is_alphanumeric()).count() as u64
+}
+
+/// Reads a translated text, or says why it cannot go in the game.
+pub fn read(unit: &Unit, translation: &str, style: Style) -> Result<Vec<Piece>, ProblemKind> {
+    // Some keyboards and editors write an accent as a character of its own.
+    let translation: String = translation.nfc().collect();
+    let pieces = markup::parse(&translation, style)?;
+    if translation.contains("{link}") || unit.source.contains("{link}") {
+        let official = unit.source.matches("{link}").count();
+        if markup::links(&pieces) != official {
+            return Err(ProblemKind::Links(official));
+        }
+    }
+    Ok(pieces)
+}
+
+pub fn style_of_name(name: &[u16]) -> Style {
+    charset::style_of(name.iter().copied()).unwrap_or(Style::Proportional)
+}
+
 struct Builder<'a> {
     catalog: &'a Catalog,
     report: &'a mut Report,
     bodies: BTreeMap<StringId, Text>,
     boards: Vec<(&'a Lines, Text)>,
     names: HashMap<&'a [u16], Text>,
+    words: Words,
+    /// Pictures that the translation replaces: their words do not matter any more.
+    replaced: &'a BTreeSet<usize>,
 }
 
 impl<'a> Builder<'a> {
-    fn new(catalog: &'a Catalog, report: &'a mut Report) -> Self {
-        Self { catalog, report, bodies: BTreeMap::new(), boards: Vec::new(), names: HashMap::new() }
-    }
-
-    fn message(&self, id: StringId) -> Result<Message<'a>> {
-        catalog::message(&self.catalog.scripts[id.script], id.index)
+    fn new(catalog: &'a Catalog, replaced: &'a BTreeSet<usize>, report: &'a mut Report) -> Self {
+        let (bodies, words) = (BTreeMap::new(), BTreeMap::new());
+        Self { catalog, report, bodies, boards: Vec::new(), names: HashMap::new(), words, replaced }
     }
 
     /// Reads the text files and matches their entries with the texts of the game.
-    fn read(&mut self, files: &Files) -> Result<()> {
+    fn read(&mut self, files: &Files, font: Option<&FontFile>) -> Result<()> {
         let mut translated = HashSet::new();
         let (mut matching, mut total) = (0, 0);
         for path in files.list("text", &["po"]) {
@@ -102,29 +141,35 @@ impl<'a> Builder<'a> {
                     continue;
                 }
             };
-            let name = path.rsplit('/').next().and_then(|name| name.rsplit_once('.')).map_or(path, |(stem, _)| stem);
-            let known = self.catalog.files.iter().position(|file| file.stem().eq_ignore_ascii_case(name));
-            let Some(file) = known else {
+            let Some(file) = self.catalog.file_of(path) else {
                 self.report.add(path, 0, ProblemKind::UnknownFile);
                 continue;
             };
             let units = &self.catalog.files[file].units;
-            let numbers: HashMap<_, _> = units
-                .iter()
-                .enumerate()
-                .map(|(at, unit)| ((unit.context.as_deref(), unit.source.as_str()), at))
-                .collect();
+            let numbers = self.catalog.files[file].numbers();
             let path: Rc<str> = path.into();
             for entry in &entries {
                 let Some(translation) = entry.done() else { continue };
                 total += 1;
-                let Some(&unit) = numbers.get(&(entry.context.as_deref(), entry.source.as_str())) else {
+                let Some(&unit) = numbers.get(&entry.key()) else {
                     self.report.add(&path, entry.line, ProblemKind::UnknownText);
                     continue;
                 };
                 matching += 1;
                 match self.add(&self.catalog.files[file], &units[unit], translation, &path, entry.line)? {
-                    Ok(()) => _ = translated.insert((file, unit)),
+                    Ok(()) => {
+                        translated.insert((file, unit));
+                        if let Target::Words(places) = &units[unit].target
+                            && let Some(problem) = words_problem(places, translation, font)
+                        {
+                            self.report.add(&path, entry.line, problem);
+                        }
+                    }
+                    // A picture that changed has many words: once is enough.
+                    Err(ProblemKind::PictureChanged(name))
+                        if self.report.problems.iter().any(
+                            |known| matches!(&known.kind, ProblemKind::PictureChanged(other) if *other == name),
+                        ) => {}
                     Err(problem) => self.report.add(&path, entry.line, problem),
                 }
             }
@@ -141,9 +186,10 @@ impl<'a> Builder<'a> {
         for (file, content) in self.catalog.files.iter().enumerate() {
             let coverage = sections.entry(content.section).or_default();
             for (unit, content) in content.units.iter().enumerate() {
-                let letters = content.source.chars().filter(|c| c.is_alphanumeric()).count() as u64;
+                let letters = letters_of(&content.source);
                 coverage.total += letters;
-                coverage.translated += if translated.contains(&(file, unit)) { letters } else { 0 };
+                let is_translated = translated.contains(&(file, unit)) || is_replaced(content, self.replaced);
+                coverage.translated += if is_translated { letters } else { 0 };
             }
         }
         sections.into_iter().collect()
@@ -158,53 +204,43 @@ impl<'a> Builder<'a> {
         path: &Rc<str>,
         line: usize,
     ) -> Result<Result<(), ProblemKind>> {
-        // Some keyboards and editors write an accent as a character of its own.
-        let translation: String = translation.nfc().collect();
-        let read = |text: &str, style, room| -> Result<Text, ProblemKind> {
-            let pieces = markup::parse(text, style)?;
-            if text.contains("{link}") || unit.source.contains("{link}") {
-                let official = unit.source.matches("{link}").count();
-                if markup::links(&pieces) != official {
-                    return Err(ProblemKind::Links(official));
-                }
-            }
-            Ok(Text { pieces, room, file: path.clone(), line })
-        };
+        let text = |pieces, room| Text { pieces, room, file: path.clone(), line };
         let (strings, sort_key) = match &unit.target {
             Target::Strings(strings) => (strings, None),
             Target::Title { strings, sort_key } => (strings, Some(*sort_key)),
             Target::Speaker(name) => {
-                let style = charset::style_of(name.iter().copied()).unwrap_or(Style::Proportional);
-                let mut text = match read(&translation, style, Room::Any) {
-                    Ok(text) => text,
-                    Err(problem) => return Ok(Err(problem)),
-                };
-                text.pieces.retain(|piece| matches!(piece, Piece::Char(_) | Piece::Glyph(_)));
-                self.names.insert(name, text);
-                return Ok(Ok(()));
+                return Ok(read(unit, translation, style_of_name(name)).map(|mut pieces| {
+                    pieces.retain(|piece| matches!(piece, Piece::Char(_) | Piece::Glyph(_)));
+                    self.names.insert(name, text(pieces, Room::Any));
+                }));
             }
             Target::Lines(lines) => {
-                let style = self.message(lines.first)?.style;
-                return Ok(read(&translation, style, Room::Any).map(|text| self.boards.push((lines, text))));
+                let style = self.catalog.message(lines.first)?.style;
+                return Ok(
+                    read(unit, translation, style).map(|pieces| self.boards.push((lines, text(pieces, Room::Any))))
+                );
+            }
+            Target::Words(places) => {
+                let words = captions::tidy(translation);
+                for &(picture, number) in places.iter().filter(|_| words != unit.source) {
+                    if self.catalog.pictures[&picture] && !self.replaced.contains(&picture) {
+                        self.words.entry(picture).or_default().insert(number, words.clone());
+                    }
+                }
+                return Ok(changed_picture(self.catalog, places, self.replaced).map_or(Ok(()), Err));
             }
         };
 
-        let room = match file.section {
-            Section::Story => Room::Dialogue,
-            Section::Tips if unit.context.as_deref().is_some_and(|context| context.contains(" text")) => Room::Page,
-            _ => Room::Any,
-        };
         for &id in strings {
-            match read(&translation, self.message(id)?.style, room) {
-                Ok(text) => _ = self.bodies.insert(id, text),
+            match read(unit, translation, self.catalog.message(id)?.style) {
+                Ok(pieces) => _ = self.bodies.insert(id, text(pieces, Room::of(file, unit))),
                 Err(problem) => return Ok(Err(problem)),
             }
         }
         if let Some(id) = sort_key {
-            let key = sort_key_of(&translation);
+            let key = sort_key_of(translation);
             if !key.is_empty() {
-                let pieces = key.chars().map(Piece::Char).collect();
-                self.bodies.insert(id, Text { pieces, room: Room::Any, file: path.clone(), line });
+                self.bodies.insert(id, text(key.chars().map(Piece::Char).collect(), Room::Any));
             }
         }
         Ok(Ok(()))
@@ -234,7 +270,7 @@ impl<'a> Builder<'a> {
                 if line_rules.contains(&Some(id)) {
                     continue;
                 }
-                let message = self.message(id)?;
+                let message = self.catalog.message(id)?;
                 if let Some(name) = &message.speaker {
                     match self.names.get(name.as_slice()) {
                         Some(text) => count(text, message.style),
@@ -251,7 +287,7 @@ impl<'a> Builder<'a> {
             }
         }
         for (lines, text) in &self.boards {
-            count(text, self.message(lines.first)?.style);
+            count(text, self.catalog.message(lines.first)?.style);
         }
         used.extend(official);
         Ok((counts, used))
@@ -260,13 +296,14 @@ impl<'a> Builder<'a> {
     /// Breaks the paragraphs of the message boards into lines. The game does not do it there.
     fn fill_boards(&mut self, glyphs: &Glyphs) -> Result<()> {
         for (board, text) in std::mem::take(&mut self.boards) {
-            let style = self.message(board.first)?.style;
-            let lines = wrap(&text.pieces, board.width, |piece| width(piece, glyphs, style));
-            if lines.len() > board.available {
-                let problem = ProblemKind::BoardTooLong { lines: lines.len(), room: board.available };
-                self.report.add(&text.file, text.line, problem);
-                continue;
-            }
+            let style = self.catalog.message(board.first)?.style;
+            let lines = match board_lines(&text.pieces, board, glyphs, style) {
+                Ok(lines) => lines,
+                Err(problem) => {
+                    self.report.add(&text.file, text.line, problem);
+                    continue;
+                }
+            };
             // Codes of the coloured passage that goes on from one line to the next.
             let mut color = None;
             for number in 0..board.used.max(lines.len()) {
@@ -297,7 +334,7 @@ impl<'a> Builder<'a> {
         for (script, content) in self.catalog.scripts.iter().enumerate() {
             for index in 0..content.len() {
                 let id = StringId { script, index };
-                let message = self.message(id)?;
+                let message = self.catalog.message(id)?;
                 let name = message.speaker.as_deref().and_then(|name| self.names.get(name));
                 let body = self.bodies.get(&id);
                 if name.is_none() && body.is_none() {
@@ -313,7 +350,7 @@ impl<'a> Builder<'a> {
                     text.pieces.iter().map(glyph).collect()
                 });
                 if let Some(text) = body
-                    && let Some(problem) = check_room(text, &message, glyphs)
+                    && let Some(problem) = too_long(&text.pieces, text.room, &message, glyphs)
                 {
                     self.report.add(&text.file, text.line, problem);
                 }
@@ -324,7 +361,7 @@ impl<'a> Builder<'a> {
         if !glyphs.is_empty() {
             for (id, side) in self.catalog.line_rules().into_iter().zip([Side::Start, Side::End]) {
                 let Some(id) = id else { continue };
-                let official: Vec<_> = self.message(id)?.glyphs().collect();
+                let official: Vec<_> = self.catalog.message(id)?.glyphs().collect();
                 let mut string = Vec::new();
                 for glyph in glyphs.update_line_rules(&official, side) {
                     string.extend((glyph | 0x8000).to_be_bytes());
@@ -361,7 +398,7 @@ impl From<MarkupError> for ProblemKind {
 }
 
 /// Width of a piece on the screen.
-fn width(piece: &Piece, glyphs: &Glyphs, style: Style) -> u32 {
+pub fn width(piece: &Piece, glyphs: &Glyphs, style: Style) -> u32 {
     match piece {
         Piece::Char(c) => charset::width(glyphs.of(*c, style)),
         Piece::Glyph(glyph) => charset::width(*glyph),
@@ -369,23 +406,112 @@ fn width(piece: &Piece, glyphs: &Glyphs, style: Style) -> u32 {
     }
 }
 
-fn check_room(text: &Text, message: &Message, glyphs: &Glyphs) -> Option<ProblemKind> {
+/// Says how much too long a text is for its place on the screen.
+fn too_long(text: &[Piece], room: Room, message: &Message, glyphs: &Glyphs) -> Option<ProblemKind> {
     let width = |piece: &Piece| width(piece, glyphs, message.style);
-    match text.room {
+    match room {
         Room::Dialogue if !message.is_placed() => {
-            let lines = wrap(&text.pieces, BOX_WIDTH, width).len();
+            let lines = wrap(text, BOX_WIDTH, width).len();
             (lines > BOX_LINES).then_some(ProblemKind::DialogueTooLong { lines, room: BOX_LINES })
         }
         Room::Page => {
-            let total: u32 = text.pieces.iter().map(width).sum();
+            let total: u32 = text.iter().map(width).sum();
             (total > PAGE_WIDTH).then(|| ProblemKind::PageTooLong((total * 100).div_ceil(PAGE_WIDTH) - 100))
         }
         Room::Dialogue | Room::Any => None,
     }
 }
 
+fn board_lines(text: &[Piece], board: &Lines, glyphs: &Glyphs, style: Style) -> Result<Vec<Range<usize>>, ProblemKind> {
+    let lines = wrap(text, board.width, |piece| width(piece, glyphs, style));
+    if lines.len() > board.available {
+        return Err(ProblemKind::BoardTooLong { lines: lines.len(), room: board.available });
+    }
+    Ok(lines)
+}
+
+/// Whether the translation replaces every picture that has these words.
+pub fn is_replaced(unit: &Unit, replaced: &BTreeSet<usize>) -> bool {
+    matches!(&unit.target, Target::Words(places) if places.iter().all(|(picture, _)| replaced.contains(picture)))
+}
+
+/// The first picture whose words cannot be translated: the game has another one than the table.
+fn changed_picture(catalog: &Catalog, places: &[captions::Id], replaced: &BTreeSet<usize>) -> Option<ProblemKind> {
+    let is_changed = |picture: &usize| !catalog.pictures[picture] && !replaced.contains(picture);
+    let changed = places.iter().map(|&(picture, _)| picture).find(is_changed)?;
+    Some(ProblemKind::PictureChanged(captions::TABLE.pictures[changed].name.clone()))
+}
+
+fn words_problem(places: &[captions::Id], translation: &str, font: Option<&FontFile>) -> Option<ProblemKind> {
+    let words = captions::tidy(translation);
+    places.iter().find_map(|&id| captions::check(id, &words, font))
+}
+
+/// What a translated text is checked with.
+pub struct Checks<'a> {
+    pub catalog: &'a Catalog,
+    pub glyphs: &'a Glyphs,
+    pub font: Option<&'a FontFile>,
+    pub replaced: &'a BTreeSet<usize>,
+}
+
+/// Says what is wrong with a translated text, as the report of an installation does.
+pub fn check(checks: &Checks, file: &TextFile, unit: &Unit, translation: &str) -> Result<Option<ProblemKind>> {
+    let &Checks { catalog, glyphs, font, replaced } = checks;
+    let look = |style: Style, too_long: &dyn Fn(&[Piece]) -> Option<ProblemKind>| match read(unit, translation, style) {
+        Err(problem) => Some(problem),
+        Ok(text) => too_long(&text).or_else(|| {
+            let missing = |piece: &Piece| match *piece {
+                Piece::Char(c) if !glyphs.has(c, style) => Some(ProblemKind::MissingCharacter(c)),
+                _ => None,
+            };
+            text.iter().find_map(missing)
+        }),
+    };
+    match &unit.target {
+        Target::Speaker(name) => Ok(look(style_of_name(name), &|_| None)),
+        Target::Lines(board) => {
+            let style = catalog.message(board.first)?.style;
+            Ok(look(style, &|text| board_lines(text, board, glyphs, style).err()))
+        }
+        Target::Words(_) if is_replaced(unit, replaced) => Ok(None),
+        Target::Words(places) => {
+            Ok(changed_picture(catalog, places, replaced).or_else(|| words_problem(places, translation, font)))
+        }
+        Target::Strings(strings) | Target::Title { strings, .. } => {
+            for &id in strings {
+                let message = catalog.message(id)?;
+                let room = Room::of(file, unit);
+                let problem = look(message.style, &|text| too_long(text, room, &message, glyphs));
+                if problem.is_some() {
+                    return Ok(problem);
+                }
+            }
+            Ok(None)
+        }
+    }
+}
+
+/// Chooses the letters to add to the font for some texts: a file, a text and its translation.
+pub fn plan<'t>(
+    catalog: &Catalog,
+    texts: impl Iterator<Item = (usize, usize, &'t str)>,
+    sheet: &Sheet,
+    font: Option<&FontFile>,
+) -> Result<Glyphs> {
+    let (mut report, replaced) = (Report::default(), BTreeSet::new());
+    let mut builder = Builder::new(catalog, &replaced, &mut report);
+    let nowhere: Rc<str> = "".into();
+    for (file, unit, translation) in texts {
+        // A text with a mistake has no letters to add: it does not go in the game.
+        let _ = builder.add(&catalog.files[file], &catalog.files[file].units[unit], translation, &nowhere, 0)?;
+    }
+    let (counts, used) = builder.survey()?;
+    Ok(Glyphs::plan(&counts, &used, sheet, font))
+}
+
 /// Breaks a text into lines, at the spaces and next to the Chinese and Japanese characters.
-pub(crate) fn wrap(pieces: &[Piece], room: u32, width_of: impl Fn(&Piece) -> u32) -> Vec<Range<usize>> {
+pub fn wrap(pieces: &[Piece], room: u32, width_of: impl Fn(&Piece) -> u32) -> Vec<Range<usize>> {
     const WIDE_COMMA: Piece = Piece::Glyph(192);
     let mut lines = Vec::new();
     let (mut start, mut used) = (0, 0);
@@ -535,7 +661,7 @@ mod tests {
         let location = translation::find(&folder.path).unwrap().remove(0).0;
         let (catalog, mut report) = (catalog(), Report::default());
         let files = Files::open(&location).unwrap();
-        let texts = Texts::build(&catalog, &files, &Sheet::blank(), None, &mut report).unwrap();
+        let texts = Texts::build(&catalog, &files, &Sheet::blank(), None, &BTreeSet::new(), &mut report).unwrap();
         Outcome { catalog, texts, report }
     }
 
@@ -656,7 +782,7 @@ mod tests {
         folder.write("text/SG00_01.po", scene);
         let location = translation::find(&folder.path).unwrap().remove(0).0;
         let files = Files::open(&location).unwrap();
-        let result = Texts::build(&catalog(), &files, &Sheet::blank(), None, &mut Report::default());
+        let result = Texts::build(&catalog(), &files, &Sheet::blank(), None, &BTreeSet::new(), &mut Report::default());
         assert!(matches!(result, Err(Error::WrongGameVersion { matching: 0, total: 200 })));
     }
 

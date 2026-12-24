@@ -100,6 +100,16 @@ impl<'a> Message<'a> {
         Self { speaker, line, prefix, body: body[..end].to_vec(), suffix: body[end..].to_vec(), base_color, style }
     }
 
+    /// Codes before the text.
+    pub fn start(&self) -> &[Token<'a>] {
+        &self.prefix
+    }
+
+    /// Codes at the start of the other lines.
+    pub fn line_start(&self) -> &[Token<'a>] {
+        &self.line
+    }
+
     /// Whether the text has a place of its own on the screen, instead of the dialogue box.
     pub fn is_placed(&self) -> bool {
         let places = |token: &Token| matches!(token, Token::Code(code::CENTER | code::TOP | code::LEFT, _));
