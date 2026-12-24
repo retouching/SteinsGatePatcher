@@ -142,6 +142,11 @@ pub fn game(folder: &Folder) -> crate::Game {
     crate::Game::open(&folder.path.join("STEINS;GATE")).unwrap()
 }
 
+/// A game that is only a path, to show it.
+pub fn game_at(root: impl Into<PathBuf>) -> crate::Game {
+    crate::Game { root: root.into() }
+}
+
 /// A translation of a part of the small game.
 pub fn translation(folder: &Folder, name: &str, scene: &str) -> crate::Location {
     let info = crate::Info { name: name.into(), language: "fr".into(), version: "1".into(), ..Default::default() };

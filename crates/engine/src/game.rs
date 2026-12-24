@@ -11,7 +11,7 @@ const SCENE: &str = "SG00_01.SCX";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Game {
-    root: PathBuf,
+    pub(crate) root: PathBuf,
 }
 
 impl Game {

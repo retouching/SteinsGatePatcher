@@ -115,6 +115,10 @@ fn pictures() {
     let played = |name, set, play| Picture { name, language: French, size: USUAL, set, play };
     let pictures = [
         still("installed-fr", French, USUAL, |_| {}),
+        // The picture of the README.
+        still("window", English, USUAL, |app| {
+            app.found.as_mut().unwrap().translations.truncate(2);
+        }),
         still("original-en", English, USUAL, |app| app.found.as_mut().unwrap().state = State::Original),
         still("small-fr", French, vec2(760.0, 560.0), |_| {}),
         still("large-fr", French, vec2(1920.0, 1080.0), |_| {}),
@@ -188,7 +192,7 @@ fn draw(bench: &Bench, picture: &Picture, folder: &Path) {
     let list = ["Traductions", "Téléchargements/brouillon.zip"].map(|path| place(path).path);
     let mut app = bench.app(picture.language, list.to_vec());
     app.found = Some(Found {
-        game: Some(bench.game.clone()),
+        game: Some(testing::game_at(r"C:\Program Files (x86)\Steam\steamapps\common\STEINS;GATE")),
         state: State::Translated(Installed { translation: french.clone(), share: 0.571_046 }),
         translations: vec![
             (place("Traductions/steins-gate-fr"), Ok(french)),
