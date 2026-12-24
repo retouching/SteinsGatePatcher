@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 
 use crate::error::{Error, Result};
-use crate::mpk::{u16_at, u32_at};
+use crate::mpk::u32_at;
 
 /// Control codes found inside the strings.
 pub mod code {
@@ -50,7 +50,8 @@ impl Script {
         if table < 0x0C || returns < table || returns > data.len() || (returns - table) % 4 != 0 {
             return Err(bad("string table outside of the script"));
         }
-        let offsets: Vec<_> = data[table..returns].chunks_exact(4).map(|raw| u32_at(raw, 0) as usize).collect();
+        let offsets: Vec<_> =
+            data[table..returns].as_chunks().0.iter().map(|raw| u32::from_le_bytes(*raw) as usize).collect();
         let ordered = offsets.windows(2).all(|pair| pair[0] < pair[1]);
         let inside = offsets.first().is_none_or(|&o| o >= returns) && offsets.last().is_none_or(|&o| o < data.len());
         if !ordered || !inside {
@@ -61,10 +62,6 @@ impl Script {
 
     pub fn len(&self) -> usize {
         self.offsets.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.offsets.is_empty()
     }
 
     /// A string, with its end code.
@@ -91,7 +88,7 @@ impl Script {
 
     /// The label data as 16-bit numbers.
     pub fn label_words(&self, index: usize) -> Result<Vec<u16>> {
-        Ok(self.label(index)?.chunks_exact(2).map(|raw| u16_at(raw, 0)).collect())
+        Ok(self.label(index)?.as_chunks().0.iter().map(|raw| u16::from_le_bytes(*raw)).collect())
     }
 
     /// The script with some strings replaced. The code refers to the strings by number, so only

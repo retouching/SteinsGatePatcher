@@ -25,6 +25,12 @@ pub fn png_size(data: &[u8]) -> Result<(usize, usize), String> {
     Ok((info.width as usize, info.height as usize))
 }
 
+/// Whether the game can read a PNG file as it is: all of its own have eight bits per channel,
+/// no palette and no interlacing.
+pub fn is_plain_png(data: &[u8]) -> bool {
+    matches!(data.get(24..29), Some([8, 0 | 2 | 6, 0, 0, 0]))
+}
+
 pub fn decode_png(data: &[u8]) -> Result<Image, String> {
     let mut decoder = png::Decoder::new(Cursor::new(data));
     decoder.set_transformations(png::Transformations::normalize_to_color8() | png::Transformations::ALPHA);
@@ -38,7 +44,9 @@ pub fn decode_png(data: &[u8]) -> Result<Image, String> {
     data.truncate(frame.buffer_size());
     let pixels = match frame.color_type {
         png::ColorType::Rgba => data,
-        png::ColorType::GrayscaleAlpha => data.chunks_exact(2).flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
+        png::ColorType::GrayscaleAlpha => {
+            data.as_chunks().0.iter().flat_map(|&[gray, alpha]| [gray, gray, gray, alpha]).collect()
+        }
         color => return Err(format!("unsupported colour type {color:?}")),
     };
     Ok(Image { width: width as usize, height: height as usize, pixels })
@@ -57,6 +65,19 @@ pub fn encode_png(width: usize, height: usize, pixels: &[u8]) -> Vec<u8> {
     out
 }
 
+/// Reads the size of a DDS file from its header.
+pub fn dds_size(data: &[u8]) -> Result<(usize, usize), String> {
+    if data.len() < DDS_HEADER || &data[..4] != b"DDS " || &data[84..88] != b"DXT5" {
+        return Err("not a DXT5 texture".into());
+    }
+    let side = |at| crate::mpk::u32_at(data, at);
+    let (height, width) = (side(12), side(16));
+    if width == 0 || height == 0 || width > MAX_SIDE || height > MAX_SIDE {
+        return Err(format!("unsupported size: {width} × {height}"));
+    }
+    Ok((width as usize, height as usize))
+}
+
 /// A DXT5 texture, the only kind the game uses.
 pub struct Texture<'a> {
     pub width: usize,
@@ -66,15 +87,7 @@ pub struct Texture<'a> {
 
 impl<'a> Texture<'a> {
     pub fn parse(data: &'a [u8]) -> Result<Self, String> {
-        if data.len() < DDS_HEADER || &data[..4] != b"DDS " || &data[84..88] != b"DXT5" {
-            return Err("not a DXT5 texture".into());
-        }
-        let side = |at| crate::mpk::u32_at(data, at);
-        let (height, width) = (side(12), side(16));
-        if width == 0 || height == 0 || width > MAX_SIDE || height > MAX_SIDE {
-            return Err(format!("unsupported size: {width} × {height}"));
-        }
-        let (width, height) = (width as usize, height as usize);
+        let (width, height) = dds_size(data)?;
         if data.len() < DDS_HEADER + width.div_ceil(4) * height.div_ceil(4) * BLOCK {
             return Err("texture cut short".into());
         }
@@ -95,7 +108,7 @@ impl<'a> Texture<'a> {
         let mut out = self.data.to_vec();
         let params = texpresso::Params { algorithm: texpresso::Algorithm::ClusterFit, ..Default::default() };
         for (index, block) in
-            out[DDS_HEADER..].chunks_exact_mut(BLOCK).take(columns * self.height.div_ceil(4)).enumerate()
+            out[DDS_HEADER..].as_chunks_mut::<BLOCK>().0.iter_mut().take(columns * self.height.div_ceil(4)).enumerate()
         {
             let at = (index % columns * 4, index / columns * 4);
             let (wanted, mask) = block_pixels(image, at);

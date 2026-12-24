@@ -1,0 +1,94 @@
+//! What a translation covers, and what its author should look at.
+
+use crate::catalog::Section;
+use crate::po;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Report {
+    /// Translated part of each section of the game.
+    pub sections: Vec<(Section, Coverage)>,
+    /// Pictures replaced.
+    pub pictures: usize,
+    pub problems: Vec<Problem>,
+}
+
+/// Counted in letters of the official texts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Coverage {
+    pub translated: u64,
+    pub total: u64,
+}
+
+impl Coverage {
+    /// From 0 to 1.
+    pub fn share(self) -> f64 {
+        if self.total == 0 { 0.0 } else { self.translated as f64 / self.total as f64 }
+    }
+}
+
+impl Report {
+    /// Translated part of the whole game.
+    pub fn coverage(&self) -> Coverage {
+        self.sections.iter().fold(Coverage::default(), |sum, (_, part)| Coverage {
+            translated: sum.translated + part.translated,
+            total: sum.total + part.total,
+        })
+    }
+
+    pub(crate) fn add(&mut self, file: &str, line: usize, kind: ProblemKind) {
+        self.problems.push(Problem { file: file.to_owned(), line, kind });
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Problem {
+    /// Path from the folder of the translation.
+    pub file: String,
+    /// Line in the file, or 0 when the problem is the file itself.
+    pub line: usize,
+    pub kind: ProblemKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProblemKind {
+    /// The text file is not in UTF-8.
+    NotUtf8,
+    /// The text file cannot be read from this line on.
+    Syntax(po::Mistake),
+    /// The game has no text file, picture or archive of this name.
+    UnknownFile,
+    /// The game does not have this text.
+    UnknownText,
+    /// `{` without `}`.
+    OpenBrace,
+    UnknownTag(String),
+    /// A tag that is not closed, or not in the right order.
+    UnpairedTag(String),
+    /// The links must be as many as in the official text.
+    Links(usize),
+    /// A message board only has room for a number of lines.
+    BoardTooLong {
+        lines: usize,
+        room: usize,
+    },
+    /// The dialogue does not fit in its box.
+    DialogueTooLong {
+        lines: usize,
+        room: usize,
+    },
+    /// A page of the glossary, longer than the longest official one by this percentage.
+    PageTooLong(u32),
+    /// Neither the game nor the translation has this character.
+    MissingCharacter(char),
+    BadPicture(String),
+    /// Size of the official picture, then of the translated one.
+    PictureSize((usize, usize), (usize, usize)),
+    BadFont,
+}
+
+impl ProblemKind {
+    /// Whether the game keeps the official text or picture.
+    pub fn is_ignored(&self) -> bool {
+        !matches!(self, Self::DialogueTooLong { .. } | Self::PageTooLong(_) | Self::MissingCharacter(_))
+    }
+}

@@ -23,11 +23,20 @@ impl Entry {
     }
 }
 
-#[derive(Debug, PartialEq, Eq, thiserror::Error)]
-#[error("line {line}: {reason}")]
+#[derive(Debug, PartialEq, Eq)]
 pub struct SyntaxError {
     pub line: usize,
-    pub reason: &'static str,
+    pub mistake: Mistake,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mistake {
+    /// A line that starts with something else than `msgid`, `msgstr`, `msgctxt`, `#` or a quote.
+    Keyword,
+    /// A quote is missing, or a `"` or `\` inside the text has no `\` before it.
+    Quotes,
+    /// A quoted line that does not belong to any entry.
+    Orphan,
 }
 
 /// Reads the entries of a PO file. The header and the obsolete entries are left out.
@@ -46,7 +55,7 @@ pub fn parse(text: &str) -> Result<Vec<Entry>, SyntaxError> {
     let mut entry = Entry::default();
     let mut field = Field::None;
     for (number, line) in text.trim_start_matches('\u{FEFF}').lines().enumerate() {
-        let error = |reason| SyntaxError { line: number + 1, reason };
+        let error = |mistake| SyntaxError { line: number + 1, mistake };
         let line = line.trim();
         let starts_entry = line.starts_with('#') || line.starts_with("msgctxt") || line.starts_with("msgid ");
         if starts_entry && matches!(field, Field::Translation | Field::Ignored) {
@@ -65,9 +74,9 @@ pub fn parse(text: &str) -> Result<Vec<Entry>, SyntaxError> {
             continue;
         }
 
-        let (keyword, quoted) = line.split_at(line.find('"').ok_or_else(|| error("text without quotes"))?);
+        let (keyword, quoted) = line.split_at(line.find('"').ok_or_else(|| error(Mistake::Quotes))?);
         match keyword.trim() {
-            "" if field == Field::None => return Err(error("text outside of an entry")),
+            "" if field == Field::None => return Err(error(Mistake::Orphan)),
             "" => {}
             "msgctxt" => {
                 field = Field::Context;
@@ -79,9 +88,9 @@ pub fn parse(text: &str) -> Result<Vec<Entry>, SyntaxError> {
             }
             "msgstr" => field = Field::Translation,
             keyword if keyword.starts_with("msgstr[") || keyword == "msgid_plural" => field = Field::Ignored,
-            _ => return Err(error("unknown keyword")),
+            _ => return Err(error(Mistake::Keyword)),
         }
-        let text = unquote(quoted).ok_or_else(|| error("badly quoted text"))?;
+        let text = unquote(quoted).ok_or_else(|| error(Mistake::Quotes))?;
         match field {
             Field::Context => entry.context.get_or_insert_default().push_str(&text),
             Field::Source => entry.source.push_str(&text),
@@ -207,12 +216,12 @@ mod tests {
 
     #[test]
     fn says_where_the_mistake_is() {
-        let line = |text| parse(text).unwrap_err().line;
-        assert_eq!(line("msgid \"a\"\nmsgstr \"b"), 2);
-        assert_eq!(line("msgid \"a\"\nmsgstr \"b \" c\""), 2);
-        assert_eq!(line("msgid \"a\"\n\nmsgtext \"b\""), 3);
-        assert_eq!(line("msgid \"a\"\nmsgstr b"), 2);
-        assert_eq!(line("\"a\""), 1);
-        assert_eq!(line("msgid \"a\\x\""), 1);
+        let error = |text| parse(text).map_err(|error| (error.line, error.mistake)).unwrap_err();
+        assert_eq!(error("msgid \"a\"\nmsgstr \"b"), (2, Mistake::Quotes));
+        assert_eq!(error("msgid \"a\"\nmsgstr \"b \" c\""), (2, Mistake::Quotes));
+        assert_eq!(error("msgid \"a\"\n\nmsgtext \"b\""), (3, Mistake::Keyword));
+        assert_eq!(error("msgid \"a\"\nmsgstr b"), (2, Mistake::Quotes));
+        assert_eq!(error("\"a\""), (1, Mistake::Orphan));
+        assert_eq!(error("msgid \"a\\x\""), (1, Mistake::Quotes));
     }
 }

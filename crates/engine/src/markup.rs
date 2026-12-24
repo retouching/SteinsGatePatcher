@@ -39,12 +39,13 @@ pub enum Piece {
     ColorEnd,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MarkupError {
-    #[error("`{{` without a matching `}}`")]
-    Unclosed,
-    #[error("unknown tag {{{0}}}")]
+    /// `{` without `}`.
+    OpenBrace,
     UnknownTag(String),
+    /// A tag that is not closed, or not in the right order.
+    UnpairedTag(String),
 }
 
 impl<'a> Message<'a> {
@@ -97,6 +98,12 @@ impl<'a> Message<'a> {
             .or_else(|| charset::style_of(speaker.iter().flatten().copied()))
             .unwrap_or(fallback);
         Self { speaker, line, prefix, body: body[..end].to_vec(), suffix: body[end..].to_vec(), base_color, style }
+    }
+
+    /// Whether the text has a place of its own on the screen, instead of the dialogue box.
+    pub fn is_placed(&self) -> bool {
+        let places = |token: &Token| matches!(token, Token::Code(code::CENTER | code::TOP | code::LEFT, _));
+        [&self.prefix, &self.body, &self.suffix].into_iter().flatten().any(places)
     }
 
     /// Glyphs of the text, without the speaker.
@@ -271,6 +278,8 @@ fn push_tokens(out: &mut Vec<u8>, tokens: &[Token]) {
 /// Reads a translated text.
 pub fn parse(text: &str, style: Style) -> Result<Vec<Piece>, MarkupError> {
     let mut pieces = Vec::with_capacity(text.len());
+    // The game has no nested colours or links.
+    let (mut color, mut link) = (None, None);
     let mut rest = text;
     while let Some(c) = rest.chars().next() {
         rest = &rest[c.len_utf8()..];
@@ -282,8 +291,23 @@ pub fn parse(text: &str, style: Style) -> Result<Vec<Piece>, MarkupError> {
                 pieces.push(Piece::Char('{'));
             }
             '{' => {
-                let (tag, after) = rest.split_once('}').ok_or(MarkupError::Unclosed)?;
-                pieces.push(parse_tag(tag.trim()).ok_or_else(|| MarkupError::UnknownTag(tag.to_owned()))?);
+                let (tag, after) = rest.split_once('}').ok_or(MarkupError::OpenBrace)?;
+                let piece = parse_tag(tag.trim()).ok_or_else(|| MarkupError::UnknownTag(tag.to_owned()))?;
+                let (name, _) = tag.trim().split_once(' ').unwrap_or((tag.trim(), ""));
+                let open = if name.ends_with("link") { &mut link } else { &mut color };
+                let paired = match &piece {
+                    Piece::ColorEnd => open.take() == name.strip_prefix('/'),
+                    Piece::Code(bytes) => match bytes[0] {
+                        code::LINK_END => open.take() == Some("link"),
+                        code::LINK | code::COLOR if name != "code" => open.replace(name).is_none(),
+                        _ => true,
+                    },
+                    _ => true,
+                };
+                if !paired {
+                    return Err(MarkupError::UnpairedTag(tag.to_owned()));
+                }
+                pieces.push(piece);
                 rest = after;
             }
             ',' if style == Style::Fixed && !rest.starts_with(|next: char| next.is_ascii_digit()) => {
@@ -293,7 +317,10 @@ pub fn parse(text: &str, style: Style) -> Result<Vec<Piece>, MarkupError> {
             _ => pieces.push(Piece::Char(c)),
         }
     }
-    Ok(pieces)
+    match color.or(link) {
+        Some(tag) => Err(MarkupError::UnpairedTag(tag.to_owned())),
+        None => Ok(pieces),
+    }
 }
 
 fn parse_tag(tag: &str) -> Option<Piece> {
@@ -341,7 +368,7 @@ fn raw_code(hex: &str) -> Option<Vec<u8>> {
     matches!(tokens[..], [Token::Code(_, arguments)] if arguments.len() + 1 == bytes.len()).then_some(bytes)
 }
 
-/// Number of links in a text. The game expects the same number in a reply to a mail.
+/// Number of links in a text. The game counts them to know which one the player chose.
 pub fn links(pieces: &[Piece]) -> usize {
     pieces.iter().filter(|piece| matches!(piece, Piece::Code(bytes) if bytes[0] == code::LINK)).count()
 }
@@ -436,7 +463,19 @@ mod tests {
     #[test]
     fn reports_bad_tags() {
         let parse = |text| parse(text, Style::Proportional);
-        assert_eq!(parse("a {tip"), Err(MarkupError::Unclosed));
+        assert_eq!(parse("a {tip"), Err(MarkupError::OpenBrace));
+        for (text, tag) in [
+            ("a {tip}b", "tip"),
+            ("a{/tip}", "/tip"),
+            ("{tip}a{/em}", "/em"),
+            ("{tip}a{em}b{/em}", "em"),
+            ("{link}a", "link"),
+            ("{/link}a{link}", "/link"),
+            ("{color 3}a", "color"),
+        ] {
+            assert_eq!(parse(text), Err(MarkupError::UnpairedTag(tag.into())), "{text}");
+        }
+        assert!(parse("{color 3}{link}a{/link}{/color}{tip}b{/tip}").is_ok());
         assert_eq!(parse("{bold}a"), Err(MarkupError::UnknownTag("bold".into())));
         assert_eq!(parse("{left x}"), Err(MarkupError::UnknownTag("left x".into())));
         assert_eq!(parse("{code 03ff}"), Err(MarkupError::UnknownTag("code 03ff".into())));

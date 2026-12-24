@@ -11,6 +11,9 @@ use crate::error::{Error, Result};
 pub const CELL: usize = 48;
 /// Glyphs per row of a font sheet.
 const COLUMNS: usize = 64;
+/// Size of a font sheet, in pixels.
+const WIDTH: usize = COLUMNS * CELL;
+const HEIGHT: usize = charset::GLYPHS as usize / COLUMNS * CELL;
 /// Pixels per unit of `charset::width`.
 pub const UNIT: f32 = CELL as f32 / charset::FULL_WIDTH as f32;
 
@@ -23,48 +26,49 @@ const DOT_ROWS: usize = 13;
 /// Thickness of the accents, close to the thin strokes of the letters.
 const PEN: f32 = 4.2;
 
-/// A sheet of the game font: white glyphs, drawn with the alpha channel.
+/// A sheet of the game font: white glyphs, of which only the opacity matters.
 pub struct Sheet {
-    width: usize,
-    height: usize,
-    pixels: Vec<u8>,
+    alpha: Vec<u8>,
 }
 
 impl Sheet {
     pub fn decode(name: &str, png: &[u8]) -> Result<Self> {
         let image = crate::image::decode_png(png).map_err(|reason| Error::game_file(name, reason))?;
-        let expected = (COLUMNS * CELL, usize::from(charset::GLYPHS) / COLUMNS * CELL);
-        if (image.width, image.height) != expected {
+        if (image.width, image.height) != (WIDTH, HEIGHT) {
             return Err(Error::game_file(name, "unexpected font size"));
         }
-        Ok(Self { width: image.width, height: image.height, pixels: image.pixels })
+        Ok(Self { alpha: image.pixels.as_chunks().0.iter().map(|&[_, _, _, alpha]| alpha).collect() })
+    }
+
+    #[cfg(test)]
+    pub fn blank() -> Self {
+        Self { alpha: vec![0; WIDTH * HEIGHT] }
     }
 
     pub fn encode(&self) -> Vec<u8> {
-        crate::image::encode_png(self.width, self.height, &self.pixels)
+        let pixels: Vec<u8> = self.alpha.iter().flat_map(|&alpha| [255, 255, 255, alpha]).collect();
+        crate::image::encode_png(WIDTH, HEIGHT, &pixels)
     }
 
     pub fn cell(&self, glyph: u16) -> Cell {
         let mut cell = Cell::empty();
-        for (y, row) in cell.alpha.chunks_exact_mut(CELL).enumerate() {
-            let start = self.offset(glyph, y);
-            row.iter_mut().zip(self.pixels[start..].chunks_exact(4)).for_each(|(alpha, pixel)| *alpha = pixel[3]);
+        for (y, row) in cell.rows_mut().enumerate() {
+            row.copy_from_slice(&self.alpha[offset(glyph, y)..][..CELL]);
         }
         cell
     }
 
     pub fn set_cell(&mut self, glyph: u16, cell: &Cell) {
-        for (y, row) in cell.alpha.chunks_exact(CELL).enumerate() {
-            let start = self.offset(glyph, y);
-            let pixels = self.pixels[start..].chunks_exact_mut(4);
-            row.iter().zip(pixels).for_each(|(&alpha, pixel)| pixel.copy_from_slice(&[255, 255, 255, alpha]));
+        for (y, row) in cell.rows().enumerate() {
+            self.alpha[offset(glyph, y)..][..CELL].copy_from_slice(row);
         }
     }
+}
 
-    fn offset(&self, glyph: u16, y: usize) -> usize {
-        let (row, column) = (usize::from(glyph) / COLUMNS, usize::from(glyph) % COLUMNS);
-        ((row * CELL + y) * self.width + column * CELL) * 4
-    }
+/// Position of a row of a glyph in the sheet.
+fn offset(glyph: u16, y: usize) -> usize {
+    let (row, column) = (usize::from(glyph) / COLUMNS, usize::from(glyph) % COLUMNS);
+    (row * CELL + y) * WIDTH + column * CELL
 }
 
 /// The opacity of the pixels of one glyph.
@@ -94,6 +98,14 @@ impl Cell {
         &self.alpha
     }
 
+    fn rows(&self) -> impl Iterator<Item = &[u8; CELL]> {
+        self.alpha.as_chunks().0.iter()
+    }
+
+    fn rows_mut(&mut self) -> impl Iterator<Item = &mut [u8; CELL]> {
+        self.alpha.as_chunks_mut().0.iter_mut()
+    }
+
     fn bounds(&self) -> Option<Bounds> {
         let inked = |x: usize, y: usize| self.alpha[y * CELL + x] > 80;
         let mut columns = (0..CELL).filter(|&x| (0..CELL).any(|y| inked(x, y)));
@@ -110,7 +122,7 @@ impl Cell {
     /// The glyph with every row resampled: the pixel `x` covers `from(x)..from(x + 1)`.
     fn resample_rows(&self, from: impl Fn(f32) -> f32) -> Self {
         let mut out = Self::empty();
-        for (source, target) in self.alpha.chunks_exact(CELL).zip(out.alpha.chunks_exact_mut(CELL)) {
+        for (source, target) in self.rows().zip(out.rows_mut()) {
             for (x, alpha) in target.iter_mut().enumerate() {
                 *alpha = average(source, from(x as f32), from(x as f32 + 1.0));
             }
@@ -144,7 +156,7 @@ impl Cell {
 
     fn cut_after(&self, x: f32) -> Self {
         let mut out = self.clone();
-        out.alpha.chunks_exact_mut(CELL).for_each(|row| row[x.round() as usize..].fill(0));
+        out.rows_mut().for_each(|row| row[x.round() as usize..].fill(0));
         out
     }
 
@@ -689,8 +701,7 @@ mod tests {
 
     /// A sheet where every glyph is a plain block, as tall as a letter.
     fn sheet() -> Sheet {
-        let (width, height) = (COLUMNS * CELL, usize::from(charset::GLYPHS) / COLUMNS * CELL);
-        let mut sheet = Sheet { width, height, pixels: vec![0; width * height * 4] };
+        let mut sheet = Sheet::blank();
         for c in ('a'..='z').chain('A'..='Z') {
             let glyph = charset::glyph(c, Style::Proportional).unwrap();
             let top = if c.is_uppercase() || "bdfhklt".contains(c) { 5.0 } else { 15.0 };

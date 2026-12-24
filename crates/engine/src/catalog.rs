@@ -95,19 +95,22 @@ const CHAPTERS: [&str; 12] = [
     "11-open-the-steins-gate",
 ];
 
+const SYSTEM: &str = "_SYSTEM";
 const TIPS: &str = "_TIPS";
 const MAILS: &str = "_MAIL";
 const BOARDS: &str = "_ATCH";
 
 /// Strings shown by the menus. The music credits of `_SYSTEM` are left out.
-const INTERFACE: [(&str, &[RangeInclusive<usize>]); 7] = [
-    ("_SYSTEM", &[5..=25, 108..=150]),
-    ("_STARTUP_WIN", &[0..=usize::MAX]),
-    ("MACROSYS", &[0..=usize::MAX]),
-    ("MACROSYS2", &[0..=usize::MAX]),
-    ("CLRFLG", &[0..=usize::MAX]),
-    (TIPS, &[0..=19, 29..=31]),
-    (MAILS, &[0..=108]),
+const INTERFACE: [(&str, RangeInclusive<usize>); 9] = [
+    (SYSTEM, 5..=25),
+    (SYSTEM, 108..=150),
+    ("_STARTUP_WIN", 0..=usize::MAX),
+    ("MACROSYS", 0..=usize::MAX),
+    ("MACROSYS2", 0..=usize::MAX),
+    ("CLRFLG", 0..=usize::MAX),
+    (TIPS, 0..=19),
+    (TIPS, 29..=31),
+    (MAILS, 0..=108),
 ];
 
 /// Label of `_TIPS` that lists the glossary: `1, category, title, reading, sort key, pages…`, up to 255.
@@ -158,6 +161,12 @@ impl Catalog {
         }
         files.push(TextFile { path: "interface".into(), section: Section::Interface, units: texts.interface()? });
         Ok(Self { scripts, files })
+    }
+
+    /// Strings that list the characters that cannot start a line, and those that cannot end one.
+    pub fn line_rules(&self) -> [Option<StringId>; 2] {
+        let script = Texts { scripts: &self.scripts }.find(SYSTEM).filter(|&script| self.scripts[script].len() > 1);
+        [0, 1].map(|index| script.map(|script| StringId { script, index }))
     }
 }
 
@@ -251,8 +260,7 @@ impl<'a> Texts<'a> {
         let words = self.scripts[script].label_words(MAILS_LABEL)?;
         let id = |index: u16| StringId { script, index: index.into() };
         let mut units = Units::default();
-        for (number, mail) in words.chunks_exact(MAIL_FIELDS).enumerate() {
-            let &[.., subject, contact, text] = mail else { continue };
+        for (number, &[.., subject, contact, text]) in words.as_chunks::<MAIL_FIELDS>().0.iter().enumerate() {
             if usize::from(subject.max(contact).max(text)) >= self.scripts[script].len() {
                 break;
             }
@@ -322,10 +330,10 @@ impl<'a> Texts<'a> {
 
     fn interface(&self) -> Result<Vec<Unit>> {
         let mut units = Units::default();
-        for (stem, ranges) in INTERFACE {
+        for (stem, range) in INTERFACE {
             let Some(script) = self.find(stem) else { continue };
             let count = self.scripts[script].len();
-            for index in ranges.iter().flat_map(|range| *range.start()..count.min(range.end().saturating_add(1))) {
+            for index in *range.start()..count.min(range.end().saturating_add(1)) {
                 let message = self.message(script, index)?;
                 let text = message.text();
                 // Phone numbers are written `080X417X806`.

@@ -54,7 +54,9 @@ impl Archive {
         file.read_exact(&mut head[HEADER..]).map_err(|_| bad("entry table cut short"))?;
 
         let entries = head[HEADER..]
-            .chunks_exact(ENTRY)
+            .as_chunks::<ENTRY>()
+            .0
+            .iter()
             .map(|raw| {
                 let name = raw[0x20..].split(|&b| b == 0).next().unwrap_or_default();
                 let entry = Entry {
@@ -84,8 +86,13 @@ impl Archive {
     }
 
     pub fn read(&mut self, index: usize) -> Result<Vec<u8>> {
+        self.read_start(index, u64::MAX)
+    }
+
+    /// Reads the first bytes of an entry.
+    pub fn read_start(&mut self, index: usize, length: u64) -> Result<Vec<u8>> {
         let Entry { offset, size, .. } = self.entries[index];
-        let mut data = vec![0; size as usize];
+        let mut data = vec![0; size.min(length) as usize];
         self.file.seek(SeekFrom::Start(offset)).at(&self.path)?;
         self.file.read_exact(&mut data).at(&self.path)?;
         Ok(data)

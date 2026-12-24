@@ -19,6 +19,9 @@ const SPARE_WIDE: [RangeInclusive<u16>; 3] = [280..=350, 477..=624, 663..=charse
 /// Characters from this width on go straight to the wide glyphs.
 const WIDE: f32 = 29.0;
 
+/// How often the texts use each character that the font lacks.
+pub type Counts = BTreeMap<(Style, char), u32>;
+
 /// Where every character of the translation is in the font.
 #[derive(Default)]
 pub struct Glyphs {
@@ -39,12 +42,7 @@ struct Need {
 impl Glyphs {
     /// `counts` tells how often each character appears, and `used` holds the glyphs that must not
     /// change because a text still needs them.
-    pub fn plan(
-        counts: &BTreeMap<(Style, char), u32>,
-        used: &HashSet<u16>,
-        sheet: &Sheet,
-        font: Option<&FontFile>,
-    ) -> Self {
+    pub fn plan(counts: &Counts, used: &HashSet<u16>, sheet: &Sheet, font: Option<&FontFile>) -> Self {
         let mut plan = Self::default();
         let mut narrow = Vec::new();
         let mut wide = SPARE_WIDE.into_iter().flatten().filter(|glyph| !used.contains(glyph));
@@ -93,6 +91,12 @@ impl Glyphs {
     pub fn of(&self, c: char, style: Style) -> u16 {
         let known = |c: char| charset::glyph(c, style).or_else(|| self.slots.get(&(style, c)).copied());
         known(c).or_else(|| c.nfkd().next().and_then(known)).or_else(|| known('?')).unwrap_or_default()
+    }
+
+    /// The new character of a glyph.
+    #[cfg(test)]
+    pub fn character(&self, glyph: u16) -> Option<char> {
+        self.drawings.iter().find(|(slot, ..)| *slot == glyph).map(|&(_, c, _)| c)
     }
 
     /// Draws the new glyphs. `centred` is for the sheet that centres them in their cell.
