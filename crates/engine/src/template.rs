@@ -23,6 +23,15 @@ pub fn create(game: &Game, folder: &Path, info: &Info, all_pictures: bool, progr
     if fs::read_dir(folder).is_ok_and(|mut files| files.next().is_some()) {
         return Err(Error::FolderNotEmpty(folder.to_owned()));
     }
+    let result = fill(game, folder, info, all_pictures, progress);
+    if result.is_err() {
+        // The folder was empty: all it holds was written just now, and is of no use.
+        let _ = fs::remove_dir_all(folder);
+    }
+    result
+}
+
+fn fill(game: &Game, folder: &Path, info: &Info, all_pictures: bool, progress: &Progress) -> Result<()> {
     progress.stage(0.0, 0.1, 1);
     let catalog = Catalog::read(&mut Archive::open(&official(game, SCRIPTS)?)?)?;
     write(folder, MANIFEST, info.to_toml().as_bytes())?;
