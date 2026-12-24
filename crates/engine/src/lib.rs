@@ -1,8 +1,13 @@
 //! Reads the STEINS;GATE files, builds and installs translations.
 
+#![allow(dead_code)] // TEMPORARY
+
 mod catalog;
 mod charset;
+mod drawing;
 mod error;
+mod glyphs;
+mod image;
 mod markup;
 mod mpk;
 mod po;

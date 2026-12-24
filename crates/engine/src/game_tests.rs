@@ -5,7 +5,8 @@
 use std::path::PathBuf;
 
 use crate::catalog::{self, Catalog, Target};
-use crate::charset;
+use crate::charset::{self, Style};
+use crate::drawing::{CELL, Cell, Composer, Drawn, Sheet};
 use crate::markup;
 use crate::mpk::Archive;
 
@@ -77,4 +78,61 @@ fn catalog_covers_the_game() {
     }
     assert_eq!(units("names").len(), 68);
     assert_eq!(units("tips").iter().filter(|unit| matches!(unit.target, Target::Title { .. })).count(), 189);
+}
+
+/// Writes a picture of the drawn letters next to those of the game, to judge them by eye.
+#[test]
+#[ignore = "needs the game"]
+fn preview_of_the_drawn_letters() {
+    const LINES: [&str; 12] = [
+        "Où êtes-vous allé ? L’été dernier, à Noël…",
+        "« Ça m’étonne, naïf Œdipe » ‹œuvre› à côté",
+        "ÉÈÊËÀÂÄÇÎÏÔÖÙÛÜŸŒ éèêëàâäçîïôöùûüÿœ",
+        "¿Dónde está el niño? ¡Aquí! ÁÍÓÚÑ áíóúñü",
+        "Größe „Straße“ äöüß ÄÖÜ Þór, það, æØøå Å",
+        "Zażółć gęślą jaźń ĄĆĘŁŃÓŚŹŻ",
+        "Příliš žluťoučký kůň ďábelské ČŘŠŽĎŤŇŮ ľĺŕ",
+        "Türkçe ığdır İĞŞ ğış Română ăâîșț",
+        "Đường Việt Nam ế ề ể ễ ộ ở ữ ự ẳ ẵ ỷ Ố",
+        "Ħamrun ġħ āēīōū ģķļņ €50 đŧ",
+        "Ação não põe ÃÕ ãõ avó avô",
+        "Őszi tűző ŐŰ őű",
+    ];
+    let sheet = Sheet::decode("FONT.PNG", &archive("system.mpk").read_named("FONT.PNG").unwrap()).unwrap();
+    let width = 1500;
+    let mut pixels = vec![0; width * LINES.len() * 2 * 60 * 4];
+    for (row, (line, style)) in
+        LINES.iter().flat_map(|line| [(line, Style::Proportional), (line, Style::Fixed)]).enumerate()
+    {
+        let composer = Composer { sheet: &sheet, style };
+        let mut x = 8.0;
+        for c in line.chars() {
+            let (cell, advance) = match charset::glyph(c, style) {
+                Some(glyph) => (sheet.cell(glyph), charset::width(glyph) as f32 * 1.5),
+                None => {
+                    let drawn: Drawn = composer.draw(c).unwrap_or_else(|| panic!("{c} is not drawn"));
+                    (drawn.natural(), drawn.width() * 1.5)
+                }
+            };
+            paste(&mut pixels, width, (x as usize, row * 60 + 6), &cell);
+            x += advance;
+        }
+    }
+    pixels.chunks_exact_mut(4).for_each(|pixel| {
+        pixel[3] = 255;
+        pixel[2] = pixel[2].max(24);
+    });
+    let path = std::env::temp_dir().join("sgp-letters.png");
+    std::fs::write(&path, crate::image::encode_png(width, pixels.len() / width / 4, &pixels)).unwrap();
+    println!("{}", path.display());
+}
+
+fn paste(pixels: &mut [u8], width: usize, (left, top): (usize, usize), cell: &Cell) {
+    for (index, &alpha) in cell.alpha().iter().enumerate() {
+        let (x, y) = (left + index % CELL, top + index / CELL);
+        if x < width {
+            let at = (y * width + x) * 4;
+            pixels[at..at + 3].iter_mut().for_each(|channel| *channel = (*channel).max(alpha));
+        }
+    }
 }
