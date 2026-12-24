@@ -20,10 +20,13 @@ use crate::app::App;
 use crate::config::{Config, Lock};
 use crate::language::Language;
 
+const ICON: &[u8] = include_bytes!("../assets/icon/icon.png");
+
 fn main() -> eframe::Result {
     let viewport = ViewportBuilder::default()
         .with_title("SteinsGatePatcher")
         .with_app_id("steins-gate-patcher")
+        .with_icon(eframe::icon_data::from_png_bytes(ICON).unwrap_or_default())
         .with_inner_size([980.0, 720.0])
         .with_min_inner_size([760.0, 560.0]);
     let options = eframe::NativeOptions { viewport, system_font_fallback: false, ..Default::default() };
