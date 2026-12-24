@@ -104,6 +104,17 @@ pub fn install(ctx: &Context) {
     });
 }
 
+/// Without these colors, the title bar can be as light as its buttons.
+#[cfg(windows)]
+pub fn paint_title_bar(window: &winit::window::Window) {
+    use winit::platform::windows::{Color, WindowExtWindows};
+
+    let color = |color: Color32| Color::from_rgb(color.r(), color.g(), color.b());
+    window.set_title_background_color(Some(color(WALL_TOP)));
+    window.set_title_text_color(color(TEXT));
+    window.set_border_color(Some(color(CASE_EDGE)));
+}
+
 fn fonts() -> FontDefinitions {
     let mut fonts = FontDefinitions::empty();
     for (name, data) in [

@@ -25,6 +25,9 @@ toml = "1.2.3"
 # Only for its features: a title bar on the desktops that draw none, and no hard link to libwayland.
 winit = { version = "0.30.13", default-features = false, features = ["wayland-csd-adwaita", "wayland-dlopen"] }
 
+[target.'cfg(windows)'.dependencies]
+winit = { version = "0.30.13", default-features = false }
+
 [dev-dependencies]
 egui_kittest = { version = "0.38.1", features = ["wgpu"] }
 sgp-engine = { path = "../engine", features = ["testing"] }
