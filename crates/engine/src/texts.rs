@@ -674,7 +674,7 @@ mod tests {
                     .collect()
             };
             let body: Vec<_> = message.glyphs().collect();
-            let name = message.speaker.as_ref().map(|name| format!("{}: ", read(name))).unwrap_or_default();
+            let name = message.speaker.as_ref().map_or_default(|name| format!("{}: ", read(name)));
             name + &read(&body)
         }
     }

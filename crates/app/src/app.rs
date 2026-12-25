@@ -681,7 +681,7 @@ impl App {
         if let Some(choice) = self.choice.take()
             && self.chooser.is_none()
         {
-            let file = self.studio.as_ref().map(|studio| studio.project.file_name()).unwrap_or_default();
+            let file = self.studio.as_ref().map_or_default(|studio| studio.project.file_name());
             self.chooser = Some(Chooser::open(choice, self.language.choice(choice), &file, ctx, window));
         }
     }

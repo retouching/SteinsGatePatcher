@@ -425,7 +425,7 @@ fn show_unsaved(ui: &Ui, t: Language, studio: &mut Studio, actions: &mut Vec<Act
     let (title, reason, lost) = match (&studio.unsaved, &studio.message) {
         (None, Some(Message::NotPutBack(_, error))) => (t.not_put_back(), t.error_in_the_studio(error), None),
         (unsaved, _) => {
-            let reason = unsaved.as_ref().map(|error| t.error_in_the_studio(error)).unwrap_or_default();
+            let reason = unsaved.as_ref().map_or_default(|error| t.error_in_the_studio(error));
             let mut lost = t.would_be_lost(studio.project.changes(), studio.has_unsaved_notes());
             if studio.holds_a_picture() {
                 lost += &format!("\n{}.", t.not_put_back());

@@ -321,7 +321,7 @@ impl View<'_> {
         let (line, original) = (self.studio.project.line(place), self.studio.project.original(place));
         let (mut text, is_draft, is_wrong) = (line.translation.clone(), line.is_draft, line.problem.is_some());
         // Someone who listens to the window hears all that is around the field.
-        let problem = line.problem.as_ref().map(|problem| self.t.problem(problem)).unwrap_or_default();
+        let problem = line.problem.as_ref().map_or_default(|problem| self.t.problem(problem));
         let about = [&problem, original.speaker.unwrap_or_default(), original.text];
         let about = about.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ");
         let language = language::own_name(&self.studio.project.info().language).to_owned();

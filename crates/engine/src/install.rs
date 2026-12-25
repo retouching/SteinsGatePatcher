@@ -210,7 +210,7 @@ impl<'a> Workspace<'a> {
             let permissions = fs::metadata(&current).at(&current)?.permissions();
             fs::set_permissions(&path, permissions).at(&path)?;
             let metadata = fs::metadata(&path).at(&path)?;
-            let mut hashes = self.written(name).map(|written| written.hashes.clone()).unwrap_or_default();
+            let mut hashes = self.written(name).map_or_default(|written| written.hashes.clone());
             hashes.push(hash(&path)?);
             hashes.dedup();
             written.push(Written {
