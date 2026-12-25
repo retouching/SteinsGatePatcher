@@ -95,10 +95,7 @@ fn takes_the_folder_of_the_game() {
     config.language = Some(Language::English);
     let mut window = open(App::new(config), USUAL, true);
     settle(&mut window);
-    if window.state().game().is_some() {
-        // The computer that runs this test has the real one.
-        return;
-    }
+    assert!(window.state().game().is_none(), "the tests never touch the game of this computer");
     let nothing = bench.folder.path.join("nothing");
     std::fs::create_dir(&nothing).unwrap();
     drop_on(&mut window, &nothing);

@@ -74,7 +74,9 @@ impl Config {
 
     /// The game that the player chose, or the one of the Steam libraries.
     pub fn find_game(&self) -> Option<Game> {
-        self.game.as_deref().and_then(|folder| Game::open(folder).ok()).or_else(Game::find)
+        let chosen = self.game.as_deref().and_then(|folder| Game::open(folder).ok());
+        // The tests never touch the game of the computer that runs them.
+        if cfg!(test) { chosen } else { chosen.or_else(Game::find) }
     }
 
     /// The folder of a new draft, which does not exist yet.

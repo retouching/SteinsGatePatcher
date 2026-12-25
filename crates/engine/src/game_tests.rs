@@ -1,6 +1,6 @@
 //! Checks against the installed game, which cannot be shipped with the tests.
 //! Run them with `cargo test -p sgp-engine -- --ignored`. `STEINSGATE_DIR` overrides the folder.
-//! They never write to the game folder.
+//! They never write to the game folder, and read the official files even when a translation is installed.
 
 use std::io::Cursor;
 use std::path::PathBuf;
@@ -12,6 +12,7 @@ use crate::drawing::{CELL, Cell, Composer, Drawn, Fonts, Sheet};
 use crate::format;
 use crate::glyphs::Glyphs;
 use crate::image::Image;
+use crate::install::official;
 use crate::letters::{BOX_PICTURE, Letters};
 use crate::markup::{self, Piece};
 use crate::mpk::Archive;
@@ -22,13 +23,19 @@ use crate::screen::{Preview, Screen, Shown};
 use crate::testing::{Folder, strings};
 use crate::{Game, Info, Progress, State};
 
-fn game_folder() -> PathBuf {
-    let folder = std::env::var_os("STEINSGATE_DIR").map(PathBuf::from);
-    folder.unwrap_or_else(|| Game::find().expect("the game is not installed").root().to_owned())
+fn the_game() -> Game {
+    match std::env::var_os("STEINSGATE_DIR") {
+        Some(folder) => Game::open(folder.as_ref()).unwrap(),
+        None => Game::find().expect("the game is not installed"),
+    }
+}
+
+fn official_file(name: &str) -> PathBuf {
+    official(&the_game(), name).unwrap()
 }
 
 fn archive(name: &str) -> Archive {
-    Archive::open(&game_folder().join("USRDIR").join(name)).unwrap()
+    Archive::open(&official_file(name)).unwrap()
 }
 
 /// All the letters of a font.
@@ -37,13 +44,13 @@ fn sheet(system: &mut Archive) -> Sheet {
 }
 
 fn catalog_of_the_game() -> crate::Result<Catalog> {
-    Catalog::read(&Game::open(&game_folder())?)
+    Catalog::read(&the_game())
 }
 
 #[test]
 #[ignore = "needs the game"]
 fn scripts_and_archives_survive_a_round_trip() {
-    let mut archive = archive("script.mpk");
+    let mut archive = archive("script");
     for index in 0..archive.entries().len() {
         let data = archive.read(index).unwrap();
         let script = crate::sc3::Script::parse(&archive.entries()[index].name.clone(), data.clone()).unwrap();
@@ -103,7 +110,7 @@ fn catalog_covers_the_game() {
 #[ignore = "needs the game"]
 fn every_text_of_a_scene_has_its_picture() {
     let catalog = catalog_of_the_game().unwrap();
-    let pictures = [archive("bg.mpk"), archive("chara.mpk")].map(|archive| archive.entries().len());
+    let pictures = [archive("bg"), archive("chara")].map(|archive| archive.entries().len());
     let (mut total, mut empty, mut characters) = (0, 0, 0);
     for script in catalog.scripts.iter().filter(|script| script.name.starts_with("SG")) {
         let shots = scene::read(script);
@@ -133,8 +140,8 @@ fn every_text_of_a_scene_has_its_picture() {
 #[ignore = "pictures to look at"]
 fn pictures_of_the_scenes() {
     let catalog = catalog_of_the_game().unwrap();
-    let mut screen = Screen::new(&Game::open(&game_folder()).unwrap());
-    let letters = Letters::new(sheet(&mut archive("system.mpk")), None, Glyphs::default());
+    let mut screen = Screen::new(&the_game());
+    let letters = Letters::new(sheet(&mut archive("system")), None, Glyphs::default());
     let dialogue_box = Shown { name: BOX_PICTURE.into(), ..Shown::default() };
     let folder = std::env::var_os("SGP_PICTURES").map_or_else(std::env::temp_dir, PathBuf::from);
     let wanted = std::env::var("SGP_ONLY").unwrap_or_else(|_| "SG01_13:10".into());
@@ -160,7 +167,7 @@ fn project(folder: &Folder) -> Project {
     folder.write("patch.toml", info.to_toml());
     let source = std::env::var_os("SGP_TRANSLATION").map(PathBuf::from);
     let folder = source.unwrap_or_else(|| folder.path.clone());
-    Project::open(&Game::open(&game_folder()).unwrap(), &folder, &Progress::default()).unwrap()
+    Project::open(&the_game(), &folder, &Progress::default()).unwrap()
 }
 
 #[test]
@@ -183,7 +190,7 @@ fn pictures_of_the_menus() {
     const ENOUGH: usize = 24;
     let temporary = Folder::temporary();
     let mut project = project(&temporary);
-    let mut screen = Screen::new(&Game::open(&game_folder()).unwrap());
+    let mut screen = Screen::new(&the_game());
     let folder = std::env::var_os("SGP_PICTURES").map_or_else(std::env::temp_dir, PathBuf::from);
     let wanted = std::env::var("SGP_ONLY").unwrap_or_default();
     let is_translated = std::env::var_os("SGP_TRANSLATION").is_some();
@@ -224,7 +231,7 @@ fn preview_of_the_drawn_letters() {
         "Ação não põe ÃÕ ãõ avó avô",
         "Őszi tűző ŐŰ őű",
     ];
-    let sheet = sheet(&mut archive("system.mpk"));
+    let sheet = sheet(&mut archive("system"));
     let width = 1500;
     let mut pixels = vec![0; width * LINES.len() * 2 * 60 * 4];
     for (row, (line, style)) in
@@ -265,12 +272,11 @@ fn a_full_translation_installs_and_restores() {
     let root = folder.path.join("STEINS;GATE");
     std::fs::create_dir_all(root.join("USRDIR")).unwrap();
     for name in ["script", "system", "manual"] {
-        let file = format!("USRDIR/{name}.mpk");
-        std::fs::copy(game_folder().join(&file), root.join(&file)).unwrap();
+        std::fs::copy(official_file(name), root.join(format!("USRDIR/{name}.mpk"))).unwrap();
     }
     let game = Game::open(&root).unwrap();
-    let official = |name: &str| std::fs::read(game_folder().join("USRDIR").join(name)).unwrap();
-    let current = |name: &str| std::fs::read(root.join("USRDIR").join(name)).unwrap();
+    let official = |name: &str| std::fs::read(official_file(name)).unwrap();
+    let current = |name: &str| std::fs::read(root.join(format!("USRDIR/{name}.mpk"))).unwrap();
     let timer = |name: &str, start: std::time::Instant| println!("{name}: {:?}", start.elapsed());
 
     let info = Info { name: "Accents".into(), language: "fr".into(), version: "1".into(), ..Info::default() };
@@ -291,7 +297,7 @@ fn a_full_translation_installs_and_restores() {
         std::fs::write(&path, crate::po::write("fr", entries)).unwrap();
     }
     let picture = "system/TITLE_CHIP.png";
-    let mut title = format::decode(&archive("system.mpk").read_named("TITLE_CHIP.DDS").unwrap()).unwrap();
+    let mut title = format::decode(&archive("system").read_named("TITLE_CHIP.DDS").unwrap()).unwrap();
     title.pixels.as_chunks_mut::<4>().0.iter_mut().for_each(|pixel| pixel.swap(0, 2));
     std::fs::create_dir_all(translation.join("images/system")).unwrap();
     std::fs::write(translation.join("images").join(picture), title.to_png()).unwrap();
@@ -315,9 +321,9 @@ fn a_full_translation_installs_and_restores() {
     timer("install", start);
     let State::Translated(installed) = crate::state(&game).unwrap() else { panic!("not installed") };
     assert_eq!(installed.translation, info);
-    assert!(current("script.mpk") != official("script.mpk") && current("system.mpk") != official("system.mpk"));
-    println!("script.mpk: {} bytes", current("script.mpk").len());
-    compare_strings(&mut archive("script.mpk"), &mut Archive::open(&root.join("USRDIR/script.mpk")).unwrap());
+    assert!(current("script") != official("script") && current("system") != official("system"));
+    println!("script.mpk: {} bytes", current("script").len());
+    compare_strings(&mut archive("script"), &mut Archive::open(&root.join("USRDIR/script.mpk")).unwrap());
     draw_dialogues(&root.join("USRDIR"));
 
     let start = std::time::Instant::now();
@@ -327,7 +333,7 @@ fn a_full_translation_installs_and_restores() {
     crate::restore(&game).unwrap();
     timer("restore", start);
     assert_eq!(crate::state(&game).unwrap(), State::Original);
-    for name in ["script.mpk", "system.mpk", "manual.mpk"] {
+    for name in ["script", "system", "manual"] {
         assert!(current(name) == official(name), "{name}");
     }
     assert!(!root.join("SteinsGatePatcher").exists());
@@ -337,7 +343,7 @@ fn a_full_translation_installs_and_restores() {
 #[test]
 #[ignore = "needs the game"]
 fn a_full_translation_opens_in_the_studio() {
-    let game = Game::open(&game_folder()).unwrap();
+    let game = the_game();
     let folder = Folder::temporary();
     let translation = folder.path.join("fr");
     let info = Info { name: "Accents".into(), language: "fr".into(), version: "1".into(), ..Info::default() };
@@ -394,7 +400,7 @@ fn a_full_translation_opens_in_the_studio() {
 #[test]
 #[ignore = "needs the game"]
 fn the_example_fits_the_game() {
-    let game = Game::open(&game_folder()).unwrap();
+    let game = the_game();
     let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/example");
     let (location, _) = crate::find_translations(&folder).unwrap().remove(0);
     let report = crate::check(&game, &location, &Progress::default()).unwrap();
@@ -489,7 +495,7 @@ fn pictures_with_words() {
     let only = std::env::var("SGP_ONLY").unwrap_or_default();
     let french: std::collections::HashMap<&str, &str> = FRENCH.into_iter().collect();
     for picture in captions::TABLE.pictures.iter().filter(|picture| only.is_empty() || only.contains(&picture.name)) {
-        let mut archive = archive(&format!("{}.mpk", picture.archive()));
+        let mut archive = archive(picture.archive());
         let Some(entry) = picture.find_in(&archive) else { continue };
         assert!(picture.is(&mut archive, entry).unwrap(), "{} is not the picture of the table", picture.name);
         let data = archive.read(entry).unwrap();
