@@ -100,6 +100,11 @@ impl Location {
         Self { path, inside: None }
     }
 
+    /// Whether it is a folder, whose files can be changed.
+    pub fn is_folder(&self) -> bool {
+        self.inside.is_none()
+    }
+
     /// Name of the file or folder, for the translations that have no readable `patch.toml`.
     pub fn name(&self) -> String {
         self.path.file_name().unwrap_or(self.path.as_os_str()).to_string_lossy().into_owned()

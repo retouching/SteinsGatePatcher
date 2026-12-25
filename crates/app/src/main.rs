@@ -4,15 +4,18 @@
 
 mod app;
 mod config;
+mod dialogs;
 mod language;
 mod meter;
 mod nixie;
+mod studio;
 mod system;
 mod task;
 #[cfg(test)]
 mod tests;
 mod theme;
 mod view;
+mod widgets;
 
 use eframe::egui::{Context, Event, Ui, ViewportBuilder};
 

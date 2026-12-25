@@ -4,11 +4,13 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{Context, Event, Key, ViewportCommand};
-use sgp_engine::{Error, Game, Info, Location, Report, State, find_translations};
+use sgp_engine::{Error, Game, Info, Location, Project, Report, State, find_translations};
 
 use crate::config::Config;
+use crate::dialogs::{Dialog, Form};
 use crate::language::Language;
 use crate::meter::{Meter, Reading};
+use crate::studio::{Message, Studio, Tab};
 use crate::system::{self, Choice, Chooser};
 use crate::task::{Found, Job, Outcome, Task};
 
@@ -21,14 +23,29 @@ pub enum Action {
     /// Stops the work in progress.
     Cancel,
     Choose(Choice),
-    /// Opens or closes the list of problems.
-    Review(bool),
+    /// Opens the list of problems.
+    Review,
     Forget(PathBuf),
     Open(PathBuf),
     Copy(String),
     Speak(Language),
     /// Closes the message.
     Dismiss,
+    /// Opens a translation in the studio.
+    Edit(PathBuf),
+    /// Asks what a new translation is, then where it goes.
+    New,
+    Create(Info),
+    /// Goes from the studio back to the translations.
+    Leave,
+    /// Installs the translation of the studio.
+    InstallProject,
+    /// Opens the details of the translation of the studio, its notes, or how an agent can use it.
+    Details,
+    Notes,
+    Agent,
+    SetDetails(Info),
+    SetNotes(String),
 }
 
 /// A message about the last thing that was done.
@@ -45,10 +62,13 @@ pub struct App {
     pub meter: Meter,
     /// Nothing until the computer has been looked at.
     pub found: Option<Found>,
+    /// The translation that was opened last.
+    pub studio: Option<Studio>,
+    /// The studio is in front of the translations.
+    pub is_in_studio: bool,
     pub selected: Option<Location>,
     pub notice: Option<Notice>,
-    /// The list of problems is open.
-    pub is_reviewing: bool,
+    pub dialog: Option<Dialog>,
     /// What the checks said.
     pub reports: HashMap<Location, Result<Report, Error>>,
     /// The translation whose report is up to date.
@@ -62,8 +82,12 @@ pub struct App {
     pub asked: Option<Job>,
     chooser: Option<Chooser>,
     choice: Option<Choice>,
+    /// A new translation, until its folder is chosen.
+    draft: Option<Info>,
     /// The player closed the window during the work.
     closing: bool,
+    /// The window stayed open because some texts could not be saved.
+    is_warned: bool,
 }
 
 impl App {
@@ -73,9 +97,11 @@ impl App {
             config,
             meter: Meter::new(),
             found: None,
+            studio: None,
+            is_in_studio: false,
             selected: None,
             notice: None,
-            is_reviewing: false,
+            dialog: None,
             reports: HashMap::new(),
             checked: None,
             added: None,
@@ -84,7 +110,9 @@ impl App {
             asked: None,
             chooser: None,
             choice: None,
+            draft: None,
             closing: false,
+            is_warned: false,
         }
     }
 
@@ -116,7 +144,15 @@ impl App {
         running.or_else(|| self.asked.as_ref().map(|job| (job, 0.0)))
     }
 
+    /// The studio, when it is in front.
+    pub fn open_studio(&mut self) -> Option<&mut Studio> {
+        self.studio.as_mut().filter(|_| self.is_in_studio)
+    }
+
     pub fn reading(&self) -> Reading {
+        if let Some(studio) = self.studio.as_ref().filter(|_| self.is_in_studio) {
+            return Reading::Value(studio.share());
+        }
         if self.game().is_none() {
             return Reading::Standby;
         }
@@ -133,7 +169,10 @@ impl App {
     pub fn update(&mut self, ctx: &Context) {
         if let Some(outcome) = self.task.as_ref().and_then(Task::outcome) {
             self.task = None;
-            self.finish(outcome);
+            self.finish(ctx, outcome);
+        }
+        if let Some(studio) = self.open_studio() {
+            studio.update(ctx);
         }
         if let Some((choice, path)) =
             self.chooser.as_ref().and_then(|chooser| Some((chooser.choice, chooser.answer()?)))
@@ -150,17 +189,33 @@ impl App {
         });
         self.stale |= back;
         for path in dropped {
-            self.drop_file(path);
+            match self.open_studio() {
+                None => self.drop_file(path),
+                Some(studio) if studio.tab == Tab::Pictures => studio.replace_picture(&path),
+                Some(_) => {}
+            }
         }
-        if close && self.work().is_some() {
+        if close && !self.saves_the_texts() {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            self.is_in_studio = true;
+        } else if close && self.work().is_some() {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.closing = true;
             self.act(ctx, Action::Cancel);
+        } else if close {
+            self.remember_place();
         } else if self.closing && self.work().is_none() {
             self.closing = false;
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
         self.start_next(ctx);
+    }
+
+    /// Saves the texts before the window closes. A second try closes it whatever happens.
+    fn saves_the_texts(&mut self) -> bool {
+        let Some(studio) = self.studio.as_mut().filter(|studio| !studio.is_saved()) else { return true };
+        studio.save();
+        studio.is_saved() || std::mem::replace(&mut self.is_warned, true)
     }
 
     /// Starts what comes next: first what the player asked for.
@@ -170,7 +225,10 @@ impl App {
         }
         let job = if let Some(job) = self.asked.take() {
             job
+        } else if self.is_in_studio {
+            return;
         } else if std::mem::take(&mut self.stale) {
+            self.config.renew();
             Job::Look
         } else if let (Some(game), Some((translation, _))) = (self.game(), self.to_check()) {
             Job::Check(game.clone(), translation.clone())
@@ -192,9 +250,12 @@ impl App {
         Some((location, info.as_ref().ok()?))
     }
 
-    fn finish(&mut self, Outcome { job, result, found }: Outcome) {
+    fn finish(&mut self, ctx: &Context, Outcome { job, result, found, project }: Outcome) {
         if let Some(found) = found {
             self.show_found(found);
+        }
+        if let (Some(project), Job::Create(game, ..) | Job::Edit(game, _)) = (project, &job) {
+            self.open_project(ctx, game, project);
         }
         if let Job::Check(_, translation) = &job
             && !matches!(result, Some(Err(Error::Cancelled)))
@@ -212,7 +273,25 @@ impl App {
                 self.reports.insert(translation, Ok(report));
                 self.notice = Some(Notice::Installed);
             }
-            (Job::Look | Job::Restore(_), Some(Ok(_))) => {}
+            (Job::Create(_, folder, _), Some(Ok(_))) => self.add(folder),
+            (Job::Look | Job::Restore(_) | Job::Edit(..), Some(Ok(_))) => {}
+        }
+    }
+
+    fn open_project(&mut self, ctx: &Context, game: &Game, project: Project) {
+        let mut studio = Studio::new(ctx, game, project, self.config.turns());
+        if let Some((file, line)) = self.config.last(studio.folder()) {
+            studio.go_back_to(file, line);
+        }
+        self.studio = Some(studio);
+        self.is_in_studio = true;
+    }
+
+    /// The studio opens again on the same text the next time.
+    fn remember_place(&mut self) {
+        if let Some(studio) = &self.studio {
+            let (file, line) = studio.bookmark();
+            self.config.set_last(studio.folder(), file, line);
         }
     }
 
@@ -238,13 +317,23 @@ impl App {
         self.found = Some(found);
     }
 
-    fn chosen(&mut self, choice: Choice, path: PathBuf) {
+    /// Uses what the player chose.
+    pub fn chosen(&mut self, choice: Choice, path: PathBuf) {
         match choice {
             Choice::Game => match Game::open(&path) {
                 Ok(game) => self.set_game(&game),
                 Err(error) => self.notice = Some(Notice::Failed(error)),
             },
             Choice::TranslationZip | Choice::TranslationFolder => self.drop_file(path),
+            Choice::NewTranslation => {
+                if let (Some(game), Some(info)) = (self.game().cloned(), self.draft.take()) {
+                    self.ask(Job::Create(game, new_folder(&path, &info), info));
+                }
+            }
+            Choice::Export | Choice::Picture => {
+                let Some(studio) = &mut self.studio else { return };
+                if choice == Choice::Export { studio.export(&path) } else { studio.replace_picture(&path) }
+            }
         }
     }
 
@@ -258,17 +347,13 @@ impl App {
     }
 
     fn set_game(&mut self, game: &Game) {
-        self.config.game = Some(game.root().to_owned());
-        self.config.save();
+        self.config.change(|config| config.game = Some(game.root().to_owned()));
         self.notice = None;
         self.stale = true;
     }
 
     fn add(&mut self, path: PathBuf) {
-        if !self.config.translations.contains(&path) {
-            self.config.translations.push(path.clone());
-            self.config.save();
-        }
+        self.config.add(&path);
         self.added = Some(path);
         self.notice = None;
         self.stale = true;
@@ -301,20 +386,70 @@ impl App {
                 }
             }
             Action::Choose(choice) => self.choice = Some(choice),
-            Action::Review(is_open) => self.is_reviewing = is_open,
+            Action::Review => self.dialog = Some(Dialog::Problems),
             Action::Forget(path) => {
-                self.config.translations.retain(|added| !path.starts_with(added));
-                self.config.save();
+                self.config.change(|config| config.translations.retain(|added| !path.starts_with(added)));
                 self.stale = true;
             }
             Action::Open(path) => system::open_folder(&path),
             Action::Copy(text) => ctx.copy_text(text),
             Action::Speak(language) => {
                 self.language = language;
-                self.config.language = Some(language);
-                self.config.save();
+                self.config.change(|config| config.language = Some(language));
             }
             Action::Dismiss => self.notice = None,
+            Action::New => self.dialog = Some(Dialog::New(Form { version: "0.1".into(), ..Form::default() })),
+            Action::Create(info) => {
+                self.draft = Some(info);
+                self.choice = Some(Choice::NewTranslation);
+            }
+            Action::Edit(folder) => {
+                let is_open = self.studio.as_ref().is_some_and(|studio| studio.folder() == folder);
+                if is_open {
+                    self.is_in_studio = true;
+                } else if let Some(game) = self.game().cloned() {
+                    self.ask(Job::Edit(game, folder));
+                }
+            }
+            Action::Leave => self.leave(),
+            Action::InstallProject => {
+                self.leave();
+                let project = self.studio.as_ref().filter(|studio| studio.is_saved()).map(|studio| &studio.project);
+                if let (Some(project), Some(game)) = (project, self.game()) {
+                    let (location, info) = (Location::new(project.folder().to_owned()), project.info().clone());
+                    let job = Job::Install(game.clone(), location.clone(), info);
+                    self.selected = Some(location);
+                    self.ask(job);
+                }
+            }
+            Action::Details | Action::Notes | Action::Agent | Action::SetDetails(_) | Action::SetNotes(_) => {
+                self.act_in_studio(action);
+            }
+        }
+    }
+
+    fn act_in_studio(&mut self, action: Action) {
+        let Some(studio) = &mut self.studio else { return };
+        match action {
+            Action::Details => self.dialog = Some(Dialog::Details(Form::of(studio.project.info()))),
+            Action::Notes => match studio.project.notes() {
+                Ok(notes) => self.dialog = Some(Dialog::Notes(notes)),
+                Err(error) => studio.message = Some(Message::Failed(error)),
+            },
+            Action::Agent => self.dialog = Some(Dialog::Agent),
+            Action::SetDetails(info) => studio.set_info(info),
+            Action::SetNotes(notes) => studio.set_notes(&notes),
+            _ => {}
+        }
+    }
+
+    /// Goes back to the translations, unless some texts could not be saved.
+    fn leave(&mut self) {
+        if let Some(studio) = self.open_studio() {
+            studio.save();
+            self.is_in_studio = !studio.is_saved();
+            self.stale = true;
+            self.remember_place();
         }
     }
 
@@ -334,9 +469,17 @@ impl App {
         if let Some(choice) = self.choice.take()
             && self.chooser.is_none()
         {
-            self.chooser = Some(Chooser::open(choice, self.language.choice(choice), ctx, window));
+            let file = self.studio.as_ref().map(Studio::file_name).unwrap_or_default();
+            self.chooser = Some(Chooser::open(choice, self.language.choice(choice), &file, ctx, window));
         }
     }
+}
+
+/// A folder that does not exist yet, for a new translation.
+fn new_folder(parent: &Path, info: &Info) -> PathBuf {
+    let name = format!("steins-gate-{}", info.language.to_lowercase());
+    let names = std::iter::once(name.clone()).chain((2..).map(|number| format!("{name}-{number}")));
+    names.map(|name| parent.join(name)).find(|folder| !folder.exists()).expect("there is always a free name")
 }
 
 /// Whether two translations are two versions of the same one.

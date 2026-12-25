@@ -3,16 +3,20 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use eframe::egui::{Key, UiBuilder, Vec2, vec2};
-use egui_kittest::kittest::Queryable;
+use eframe::egui::{Event, Key, Modifiers, Role, UiBuilder, Vec2, ViewportEvent, ViewportId, vec2};
+use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::wgpu::WgpuTestRenderer;
 use egui_kittest::{Harness, LazyRenderer};
 use sgp_engine::testing::{self, Folder};
-use sgp_engine::{Coverage, Error, Game, Info, Installed, Location, Problem, ProblemKind, Report, Section, State};
+use sgp_engine::{
+    Coverage, Error, Game, Info, Installed, Location, Place, Problem, ProblemKind, Report, Section, State,
+};
 
 use crate::app::{App, Notice};
 use crate::config::Config;
 use crate::language::Language;
+use crate::studio::Studio;
+use crate::system::Choice;
 use crate::task::{Found, Job};
 use crate::theme;
 
@@ -97,6 +101,130 @@ fn installs_and_restores_with_clicks() {
     assert_eq!(*window.state().state(), State::Original);
 }
 
+/// Types in the field that has the keyboard.
+fn write(window: &mut Harness<'_, App>, text: &str) {
+    window.event(Event::Text(text.into()));
+    window.run_steps(2);
+}
+
+fn click(window: &mut Harness<'_, App>, label: &str) {
+    window.get_by_label(label).click();
+    window.run_steps(4);
+}
+
+#[test]
+fn translates_in_the_studio() {
+    let bench = Bench::new();
+    let translation = testing::translation(&bench.folder, "Esperanto", SCENE);
+    let mut window = open(bench.app(Language::English, vec![translation.path]), USUAL, true);
+    settle(&mut window);
+    click(&mut window, "Edit");
+    wait_for_the_studio(&mut window);
+    let current = |window: &Harness<'_, App>| window.state().studio.as_ref().unwrap().current;
+    assert_eq!(current(&window), Place { file: 0, line: 1 }, "the first text without a translation");
+
+    write(&mut window, "J’ouvre la porte.");
+    window.get_by_label("Saving…");
+    window.key_press(Key::Enter);
+    window.run_steps(2);
+    assert_eq!(current(&window), Place { file: 0, line: 2 });
+    write(&mut window, "« Moi. »");
+    window.get_by_role_and_label(Role::CheckBox, "To review").click();
+    // The texts are saved after an instant without a change.
+    window.run_steps(12);
+    window.get_by_label("Saved");
+    let scene = || String::from_utf8(bench.folder.read("Esperanto/text/story/SG00_01.po")).unwrap();
+    assert!(scene().contains("msgstr \"J’ouvre la porte.\""));
+    assert!(scene().contains("#, fuzzy\nmsgctxt \"2\"\nmsgid \"“Me.”\"\nmsgstr \"« Moi. »\""));
+
+    // What another program writes shows in the list.
+    let other = scene().replace("Qui est là ?", "C’est qui ?");
+    std::thread::sleep(Duration::from_millis(20));
+    bench.folder.write("Esperanto/text/story/SG00_01.po", other);
+    window.run_steps(12);
+    window.get_by_label_contains("C’est qui ?");
+
+    window.key_press_modifiers(Modifiers::COMMAND, Key::ArrowUp);
+    window.run_steps(2);
+    assert_eq!(current(&window).line, 1);
+    click(&mut window, "Back to the translations");
+    settle(&mut window);
+    assert!(!window.state().is_in_studio);
+    click(&mut window, "Edit");
+    wait_for_the_studio(&mut window);
+    assert_eq!(current(&window).line, 1, "it opens where it was left");
+    click(&mut window, "Install");
+    settle(&mut window);
+    assert!(matches!(window.state().state(), State::Translated(_)));
+}
+
+#[test]
+fn creates_a_translation_and_shares_it() {
+    let bench = Bench::new();
+    let mut window = open(bench.app(Language::English, vec![]), USUAL, true);
+    settle(&mut window);
+    click(&mut window, "New translation…");
+    window.get_by_label("Name").click();
+    window.run_steps(3);
+    write(&mut window, "STEINS;GATE em português");
+    window.key_press(Key::Tab);
+    window.run_steps(2);
+    write(&mut window, "pt-BR");
+    click(&mut window, "Choose where to put it…");
+    let place = bench.folder.path.join("translations");
+    window.state_mut().chosen(Choice::NewTranslation, place.clone());
+    window.step();
+    wait_for_the_studio(&mut window);
+    let folder = place.join("steins-gate-pt-br");
+    assert!(folder.join("text/story/00-prologue/SG00_01.po").is_file());
+    assert!(window.get_by_label("Install").accesskit_node().is_disabled(), "there is nothing to install yet");
+
+    // A picture takes the place of one of the game.
+    click(&mut window, "Pictures");
+    wait_for_the_studio(&mut window);
+    click(&mut window, "SIGN Has words");
+    click(&mut window, "Save as a PNG");
+    window.get_by_label("SIGN.png is in the folder system.");
+    window.state_mut().chosen(Choice::Picture, folder.join("originals/system/SIGN.png"));
+    window.run_steps(4);
+    window.get_by_label("SIGN Replaced");
+    window.state_mut().chosen(Choice::Picture, bench.folder.path.join("missing.png"));
+    window.run_steps(4);
+    window.get_by_label_contains("missing.png");
+    click(&mut window, "Close");
+
+    let zip = bench.folder.path.join(window.state().studio.as_ref().unwrap().file_name());
+    assert!(zip.ends_with("steins-gate-pt-br-0.1.zip"));
+    window.state_mut().chosen(Choice::Export, zip.clone());
+    window.run_steps(4);
+    window.get_by_label_contains("steins-gate-pt-br-0.1.zip is in the folder");
+    let found = sgp_engine::find_translations(&zip).unwrap();
+    assert_eq!(found[0].1.as_ref().unwrap().name, "STEINS;GATE em português");
+
+    click(&mut window, "Back to the original");
+    window.get_by_label("SIGN Has words");
+    click(&mut window, "Back to the translations");
+    settle(&mut window);
+    window.get_by_label("STEINS;GATE em português, Português (Brasil) · 0.1");
+}
+
+#[test]
+fn closes_without_losing_a_text() {
+    let bench = Bench::new();
+    let translation = testing::translation(&bench.folder, "Esperanto", SCENE);
+    let mut window = open(bench.app(Language::English, vec![translation.path]), USUAL, true);
+    settle(&mut window);
+    click(&mut window, "Edit");
+    wait_for_the_studio(&mut window);
+    window.event(Event::Text("J’ouvre.".into()));
+    window.step();
+    let viewport = window.input_mut().viewports.entry(ViewportId::ROOT).or_default();
+    viewport.events.push(ViewportEvent::Close);
+    window.step();
+    let scene = String::from_utf8(bench.folder.read("Esperanto/text/story/SG00_01.po")).unwrap();
+    assert!(scene.contains("msgstr \"J’ouvre.\""));
+}
+
 /// What a window looks like in a given state.
 struct Picture {
     name: &'static str,
@@ -152,6 +280,16 @@ fn pictures() {
                 window.run_steps(3);
             },
         ),
+        Picture {
+            name: "small-menu-fr",
+            language: French,
+            size: vec2(760.0, 560.0),
+            set: |_| {},
+            play: |window| {
+                window.get_by_label("Plus").click();
+                window.run_steps(3);
+            },
+        },
         played(
             "problems-fr",
             |app| {
@@ -219,6 +357,142 @@ fn draw(bench: &Bench, picture: &Picture, folder: &Path) {
     window.run_steps(12);
     (picture.play)(&mut window);
     window.render().unwrap().save(folder.join(format!("{}.png", picture.name))).unwrap();
+}
+
+/// A picture of the studio: what to do before it is taken.
+struct Scene {
+    name: &'static str,
+    language: Language,
+    size: Vec2,
+    play: fn(&mut Harness<'_, App>),
+}
+
+/// Pictures of the studio with the installed game, for a copy of the translation in `$SGP_TRANSLATION`.
+#[test]
+#[ignore = "pictures to look at, reads the installed game"]
+fn pictures_of_the_studio() {
+    use Language::{English, French};
+    let Some(source) = std::env::var_os("SGP_TRANSLATION").map(PathBuf::from) else { return };
+    let game = Game::find().expect("the game is installed");
+    let folder = std::env::var_os("SGP_PICTURES").map_or_else(std::env::temp_dir, PathBuf::from);
+    let only = std::env::var("SGP_ONLY").unwrap_or_default();
+    let large = vec2(1280.0, 800.0);
+    let scene = |name, language, size, play| Scene { name, language, size, play };
+    let scenes = [
+        scene("studio-fr", French, large, |window| go_to(window, "SG00_01", 18)),
+        scene("studio-usual-fr", French, USUAL, |_| {}),
+        scene("studio-small-fr", French, vec2(760.0, 560.0), |_| {}),
+        scene("studio-large-en", English, vec2(1920.0, 1080.0), |_| {}),
+        scene("studio-problem-fr", French, large, |window| {
+            go_to(window, "SG00_01", 18);
+            let text = "« Quoi !? {tip}L’Organisation est déjà en mouvement !? »";
+            let studio = window.state_mut().studio.as_mut().unwrap();
+            studio.write(studio.current, text, true);
+        }),
+        scene("studio-files-fr", French, large, |window| {
+            window.get_by_label("SG00_01").click();
+        }),
+        scene("studio-search-fr", French, large, |window| {
+            let studio = window.state_mut().studio.as_mut().unwrap();
+            studio.words = "organisation".into();
+            studio.search();
+        }),
+        scene("studio-tips-fr", French, large, |window| go_to(window, "tips", 0)),
+        scene("studio-mails-fr", French, large, |window| go_to(window, "phone/mails", 0)),
+        scene("studio-words-fr", French, large, |window| go_to(window, "pictures", 0)),
+        scene("studio-pictures-fr", French, large, |window| window.get_by_label("Images").click()),
+        scene("studio-pictures-small-fr", French, vec2(760.0, 560.0), |window| window.get_by_label("Images").click()),
+        scene("studio-scenes-fr", French, large, |window| {
+            window.get_by_label("Images").click();
+            window.run_steps(3);
+            window.get_by_label("Toutes").click();
+        }),
+        scene("studio-share-fr", French, large, |window| window.get_by_label("Partager").click()),
+        scene("studio-details-fr", French, large, |window| {
+            window.get_by_label("Partager").click();
+            window.run_steps(3);
+            window.get_by_label("Fiche de la traduction…").click();
+        }),
+        scene("studio-notes-fr", French, large, |window| {
+            window.get_by_label("Partager").click();
+            window.run_steps(3);
+            window.get_by_label("Notes…").click();
+        }),
+        scene("studio-agent-fr", French, large, |window| {
+            window.get_by_label("Partager").click();
+            window.run_steps(3);
+            window.get_by_label("Traduire avec un agent…").click();
+        }),
+        scene("new-fr", French, USUAL, ask_for_a_new_translation),
+        scene("new-languages-fr", French, USUAL, |window| {
+            ask_for_a_new_translation(window);
+            window.run_steps(3);
+            window.get_by_label("Langues courantes").click();
+        }),
+    ];
+    for Scene { name, language, size, play } in scenes {
+        if !only.is_empty() && !only.split(',').any(|wanted| wanted == name) {
+            continue;
+        }
+        // What a scene writes is not for the next one.
+        let copy = Folder::temporary();
+        copy_folder(&source, &copy.path);
+        let mut config = Config::default();
+        config.language = Some(language);
+        config.game = Some(game.root().to_owned());
+        config.translations = vec![copy.path.clone()];
+        let mut window = open(App::new(config), size, true);
+        settle(&mut window);
+        window.get_by_label(language.edit()).click();
+        wait_for_the_studio(&mut window);
+        play(&mut window);
+        window.run_steps(4);
+        wait_for_the_studio(&mut window);
+        window.render().unwrap().save(folder.join(format!("{name}.png"))).unwrap();
+    }
+}
+
+fn ask_for_a_new_translation(window: &mut Harness<'_, App>) {
+    window.get_by_label("Retour aux traductions").click();
+    window.run_steps(30);
+    window.get_by_label("Ajouter").click();
+    window.run_steps(3);
+    window.get_by_label("Nouvelle traduction…").click();
+}
+
+/// Shows a text of a file.
+fn go_to(window: &mut Harness<'_, App>, file: &str, line: usize) {
+    let studio = window.state_mut().studio.as_mut().unwrap();
+    let file = studio.project.file(file).unwrap();
+    studio.open_file(file);
+    studio.select(Place { file, line });
+}
+
+/// Runs until the studio is open and has drawn everything.
+fn wait_for_the_studio(window: &mut Harness<'_, App>) {
+    for _ in 0..4000 {
+        window.step();
+        let app = window.state();
+        let is_drawn = app.studio.as_ref().is_some_and(Studio::is_drawn);
+        if app.meter.is_drawn() && is_drawn && app.work().is_none() {
+            window.run_steps(90);
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    panic!("the studio never opens");
+}
+
+fn copy_folder(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for file in std::fs::read_dir(from).unwrap().flatten() {
+        let target = to.join(file.file_name());
+        if file.path().is_dir() {
+            copy_folder(&file.path(), &target);
+        } else {
+            std::fs::copy(file.path(), target).unwrap();
+        }
+    }
 }
 
 fn place(path: &str) -> Location {

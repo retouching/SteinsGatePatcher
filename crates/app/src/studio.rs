@@ -1,0 +1,546 @@
+//! The studio: a translation open to be written, and what the game makes of it.
+
+mod gallery;
+mod pictures;
+mod texts;
+mod view;
+mod viewer;
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use eframe::egui::{Color32, Context, TextureHandle, TextureOptions};
+use sgp_engine::{Coverage, Error, Game, Info, Place, Preview, ProblemKind, Project, Result, Section};
+
+use self::gallery::{Gallery, Wanted as WantedPictures};
+pub use self::view::{BAR, GLASS, View};
+use self::viewer::{Drawn, Subject, Viewer};
+use crate::config::Turns;
+
+/// Time without a change before the texts are saved, in seconds.
+const PAUSE: f64 = 1.5;
+/// Time between two looks at the files: an agent or another editor may be writing in them.
+const LOOK: f64 = 1.5;
+
+/// What the studio works on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tab {
+    Texts,
+    Pictures,
+}
+
+/// The texts to list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Filter {
+    All,
+    ToDo,
+    ToReview,
+    Problems,
+}
+
+/// Files of the same chapter, or a file on its own.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Chapter {
+    /// Folder of the files, for the chapters of the story.
+    pub folder: Option<String>,
+    pub files: Vec<usize>,
+}
+
+/// How the last action went, when it does not show elsewhere.
+#[derive(Debug)]
+pub enum Message {
+    Failed(Error),
+    /// A picture cannot take the place of the one of the game.
+    Refused(ProblemKind),
+    /// A file was written.
+    Written(PathBuf),
+}
+
+pub struct Studio {
+    pub project: Project,
+    pub tab: Tab,
+    pub chapters: Vec<Chapter>,
+    /// The chapter whose files are listed.
+    pub open_chapter: Option<usize>,
+    /// The list of files is open.
+    pub is_choosing: bool,
+    pub filter: Filter,
+    /// What is looked for in the whole game.
+    pub words: String,
+    /// The texts of the list.
+    pub rows: Vec<Place>,
+    /// The text being translated.
+    pub current: Place,
+    /// The list has to show the current text.
+    pub is_away: bool,
+    /// The keyboard goes to the translation.
+    pub takes_focus: bool,
+    pub gallery: Gallery,
+    /// The screen shows the translation, and not the official text.
+    pub is_translated: bool,
+    /// The screen takes the whole window.
+    pub is_large: bool,
+    pub stage: Stage,
+    pub message: Option<Message>,
+    turns: Turns,
+    coverages: Vec<Coverage>,
+    /// Goes up with each change of the texts.
+    revision: u64,
+    now: f64,
+    /// When the last change that is not saved was made.
+    changed: Option<f64>,
+    looked: f64,
+}
+
+impl Studio {
+    pub fn new(ctx: &Context, game: &Game, project: Project, turns: Turns) -> Self {
+        let now = ctx.input(|input| input.time);
+        let mut studio = Self {
+            tab: Tab::Texts,
+            chapters: chapters(&project),
+            open_chapter: None,
+            is_choosing: false,
+            filter: Filter::All,
+            words: String::new(),
+            rows: Vec::new(),
+            current: Place { file: 0, line: 0 },
+            is_away: true,
+            takes_focus: true,
+            gallery: Gallery::default(),
+            is_translated: true,
+            is_large: false,
+            stage: Stage::new(ctx, game),
+            message: None,
+            turns,
+            coverages: (0..project.documents().len()).map(|file| project.coverage(file)).collect(),
+            project,
+            revision: 0,
+            now,
+            changed: None,
+            looked: now,
+        };
+        studio.current = studio.first_to_do();
+        studio.list();
+        studio
+    }
+
+    /// The first text without a translation, or the first of all.
+    fn first_to_do(&self) -> Place {
+        let mut files = self.project.documents().iter().enumerate();
+        let first = files.find_map(|(file, document)| {
+            let line = document.lines.iter().position(|line| line.translation.is_empty())?;
+            Some(Place { file, line })
+        });
+        first.unwrap_or(Place { file: 0, line: 0 })
+    }
+
+    /// What tells the current text the next time that the translation is open: its file and its number.
+    pub fn bookmark(&self) -> (&str, usize) {
+        (&self.project.documents()[self.current.file].name, self.current.line)
+    }
+
+    pub fn go_back_to(&mut self, file: &str, line: usize) {
+        if let Some(file) = self.project.file(file).filter(|&file| line < self.project.documents()[file].lines.len()) {
+            self.select(Place { file, line });
+        }
+    }
+
+    /// Translated part of the game, from 0 to 1.
+    pub fn share(&self) -> f64 {
+        self.sum(0..self.coverages.len()).share()
+    }
+
+    /// Whether there is something to install.
+    pub fn has_content(&self) -> bool {
+        self.share() > 0.0 || self.project.has_pictures()
+    }
+
+    pub fn coverage(&self, file: usize) -> Coverage {
+        self.coverages[file]
+    }
+
+    pub fn coverage_of(&self, chapter: &Chapter) -> Coverage {
+        self.sum(chapter.files.iter().copied())
+    }
+
+    fn sum(&self, files: impl IntoIterator<Item = usize>) -> Coverage {
+        files.into_iter().fold(Coverage::default(), |sum, file| Coverage {
+            translated: sum.translated + self.coverages[file].translated,
+            total: sum.total + self.coverages[file].total,
+        })
+    }
+
+    /// Follows the files and the drawings.
+    pub fn update(&mut self, ctx: &Context) {
+        self.now = ctx.input(|input| input.time);
+        for (name, result) in self.stage.receive() {
+            self.gallery.keep(ctx, name, result);
+        }
+        if self.changed.is_some_and(|changed| self.now >= changed + PAUSE) {
+            self.save();
+        }
+        if self.now >= self.looked + LOOK {
+            self.look();
+        }
+        let next = self.changed.map_or(f64::MAX, |changed| changed + PAUSE).min(self.looked + LOOK);
+        ctx.request_repaint_after(Duration::from_secs_f64((next - self.now).max(0.01)));
+    }
+
+    /// Reads what another program wrote.
+    fn look(&mut self) {
+        self.looked = self.now;
+        match self.project.refresh() {
+            Ok(true) => self.renew(),
+            Ok(false) => {}
+            Err(error) => self.message = Some(Message::Failed(error)),
+        }
+        // What could not be saved is tried again.
+        if self.changed.is_none() && self.project.is_changed() {
+            self.save();
+        }
+    }
+
+    /// Everything may have changed.
+    fn renew(&mut self) {
+        self.coverages = (0..self.coverages.len()).map(|file| self.project.coverage(file)).collect();
+        self.revision += 1;
+        self.list();
+        if let Err(error) = self.gallery.renew(&self.project) {
+            self.message = Some(Message::Failed(error));
+        }
+    }
+
+    pub fn is_saved(&self) -> bool {
+        !self.project.is_changed()
+    }
+
+    pub fn save(&mut self) {
+        self.changed = None;
+        if self.is_saved() {
+            return;
+        }
+        let _turn = self.turns.texts();
+        if let Err(error) = self.project.save() {
+            self.message = Some(Message::Failed(error));
+        }
+    }
+
+    pub fn open_tab(&mut self, tab: Tab) {
+        self.tab = tab;
+        self.is_away = true;
+        self.takes_focus = tab == Tab::Texts;
+        if tab == Tab::Pictures
+            && let Err(error) = self.gallery.open(&self.project)
+        {
+            self.message = Some(Message::Failed(error));
+        }
+    }
+
+    /// Lists the texts again.
+    fn list(&mut self) {
+        let is_wanted = |place: &Place| {
+            let line = self.project.line(*place);
+            match self.filter {
+                Filter::All => true,
+                Filter::ToDo => line.translation.is_empty(),
+                Filter::ToReview => line.is_draft,
+                Filter::Problems => line.problem.is_some(),
+            }
+        };
+        let rows = if self.is_searching() {
+            self.project.search(&self.words)
+        } else {
+            places(&self.project, self.current.file).collect()
+        };
+        self.rows = rows.into_iter().filter(is_wanted).collect();
+    }
+
+    pub fn is_searching(&self) -> bool {
+        !self.words.trim().is_empty()
+    }
+
+    /// Looks for the words written in the search field.
+    pub fn search(&mut self) {
+        self.is_choosing = false;
+        self.is_away = true;
+        self.list();
+    }
+
+    pub fn set_filter(&mut self, filter: Filter) {
+        self.filter = filter;
+        self.is_away = true;
+        self.list();
+    }
+
+    /// Lists the texts of a file, and starts with the first one to translate.
+    pub fn open_file(&mut self, file: usize) {
+        self.is_choosing = false;
+        self.words.clear();
+        let lines = &self.project.documents()[file].lines;
+        let line = lines.iter().position(|line| line.translation.is_empty()).unwrap_or(0);
+        self.select(Place { file, line });
+        self.list();
+    }
+
+    pub fn select(&mut self, place: Place) {
+        let is_elsewhere = place.file != self.current.file;
+        if is_elsewhere {
+            self.save();
+        }
+        self.current = place;
+        self.is_away = true;
+        self.takes_focus = true;
+        if is_elsewhere && !self.is_searching() {
+            self.list();
+        }
+    }
+
+    /// Goes to the next text of the list, or to the previous one. After the last one comes the next file.
+    pub fn step(&mut self, is_forward: bool) {
+        let is_next = |place: &&Place| if is_forward { **place > self.current } else { **place < self.current };
+        let next = if is_forward { self.rows.iter().find(is_next) } else { self.rows.iter().rfind(is_next) };
+        if let Some(&next) = next {
+            self.select(next);
+        } else if !self.is_searching() {
+            let file = self.current.file;
+            let next = if is_forward { file.checked_add(1) } else { file.checked_sub(1) };
+            if let Some(file) = next.filter(|&file| file < self.coverages.len()) {
+                let line = if is_forward { 0 } else { self.project.documents()[file].lines.len() - 1 };
+                self.select(Place { file, line });
+            }
+        }
+    }
+
+    /// Changes a translation.
+    pub fn write(&mut self, place: Place, translation: &str, is_draft: bool) {
+        if let Err(error) = self.project.write(place, translation, is_draft) {
+            self.message = Some(Message::Failed(error));
+        }
+        self.coverages[place.file] = self.project.coverage(place.file);
+        self.revision += 1;
+        self.changed = Some(self.now);
+    }
+
+    /// The current text is good: on to the next one.
+    pub fn finish(&mut self) {
+        let line = self.project.line(self.current);
+        if line.is_draft {
+            let translation = line.translation.clone();
+            self.write(self.current, &translation, false);
+        }
+        self.step(true);
+    }
+
+    /// Asks for what the screen has to show, as large as its place on the window.
+    fn show_on_screen(&mut self, room: (usize, usize)) {
+        let subject = match (self.tab, self.gallery.current()) {
+            (Tab::Texts, _) => Shown::Text(self.current),
+            (Tab::Pictures, Some(picture)) => Shown::Picture(picture.name.clone()),
+            (Tab::Pictures, None) => return,
+        };
+        let (is_translated, revision) = (self.is_translated, self.revision);
+        let project = &mut self.project;
+        self.stage.show(&Wanted { subject, is_translated, revision, room }, |subject| match subject {
+            Shown::Text(place) => project.preview(*place, is_translated),
+            Shown::Picture(name) => Ok(project.preview_of(name, is_translated)),
+        });
+    }
+
+    /// Asks for the thumbnail of a picture, once.
+    fn ask_for_thumbnail(&self, name: &str, room: (usize, usize)) {
+        if !self.stage.viewer.is_waiting_for(name) {
+            self.stage.viewer.draw(Subject::Thumbnail(name.to_owned()), self.project.preview_of(name, true), room);
+        }
+    }
+
+    /// Puts a PNG file in the place of the selected picture.
+    pub fn replace_picture(&mut self, file: &Path) {
+        let Some(name) = self.gallery.current().map(|picture| picture.name.clone()) else { return };
+        self.save();
+        let turn = self.turns.texts();
+        self.message = match self.project.import_picture(&name, file) {
+            Ok(Ok(())) => None,
+            Ok(Err(problem)) => Some(Message::Refused(problem)),
+            Err(error) => Some(Message::Failed(error)),
+        };
+        drop(turn);
+        self.gallery.forget(&name);
+        self.renew();
+    }
+
+    /// Goes back to the picture of the game.
+    pub fn remove_picture(&mut self) {
+        let Some(name) = self.gallery.current().map(|picture| picture.name.clone()) else { return };
+        let turn = self.turns.texts();
+        self.message = self.project.remove_picture(&name).err().map(Message::Failed);
+        drop(turn);
+        self.gallery.forget(&name);
+        self.renew();
+    }
+
+    /// Saves the selected picture as a model to draw another one from.
+    pub fn export_picture(&mut self) {
+        let Some(picture) = self.gallery.current() else { return };
+        self.message = Some(match self.project.export_picture(&picture.name, self.is_translated) {
+            Ok(path) => Message::Written(path),
+            Err(error) => Message::Failed(error),
+        });
+    }
+
+    /// Puts the translation in a `.zip` file for the players.
+    pub fn export(&mut self, file: &Path) {
+        self.save();
+        if self.is_saved() {
+            self.message = Some(match self.project.pack(file) {
+                Ok(()) => Message::Written(file.to_owned()),
+                Err(error) => Message::Failed(error),
+            });
+        }
+    }
+
+    pub fn set_info(&mut self, info: Info) {
+        let _turn = self.turns.texts();
+        self.message = self.project.set_info(info).err().map(Message::Failed);
+    }
+
+    pub fn set_notes(&mut self, notes: &str) {
+        let _turn = self.turns.texts();
+        self.message = self.project.set_notes(notes).err().map(Message::Failed);
+    }
+
+    pub fn folder(&self) -> &Path {
+        self.project.folder()
+    }
+
+    /// Name of the `.zip` file for the players.
+    pub fn file_name(&self) -> String {
+        let folder = self.folder().file_name().unwrap_or_default().to_string_lossy();
+        let version = self.project.info().version.replace(['/', '\\', ':'], "-");
+        format!("{folder}-{version}.zip")
+    }
+
+    /// Whether everything that was asked for is on the screen.
+    #[cfg(test)]
+    pub fn is_drawn(&self) -> bool {
+        self.stage.drawn == self.stage.asked && self.stage.asked > 0 && !self.stage.viewer.is_busy()
+    }
+}
+
+/// What the screen shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Shown {
+    Text(Place),
+    Picture(String),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Wanted {
+    subject: Shown,
+    is_translated: bool,
+    /// The state of the texts.
+    revision: u64,
+    room: (usize, usize),
+}
+
+/// The simulated screen of the game.
+pub struct Stage {
+    ctx: Context,
+    game: Game,
+    viewer: Viewer,
+    wanted: Option<Wanted>,
+    /// Number of the last request, then of the last picture.
+    asked: u64,
+    drawn: u64,
+    /// What is on the screen, and the color of its light.
+    picture: Option<(TextureHandle, Color32)>,
+    failure: Option<Error>,
+}
+
+impl Stage {
+    fn new(ctx: &Context, game: &Game) -> Self {
+        Self {
+            ctx: ctx.clone(),
+            game: game.clone(),
+            viewer: Viewer::start(ctx, game),
+            wanted: None,
+            asked: 0,
+            drawn: 0,
+            picture: None,
+            failure: None,
+        }
+    }
+
+    /// Asks for a picture, unless it is the one that was asked for last.
+    fn show(&mut self, wanted: &Wanted, preview: impl FnOnce(&Shown) -> Result<Preview>) {
+        if self.wanted.as_ref() == Some(wanted) {
+            return;
+        }
+        self.wanted = Some(wanted.clone());
+        self.asked += 1;
+        match preview(&wanted.subject) {
+            Ok(preview) => self.viewer.draw(Subject::Screen(self.asked), preview, wanted.room),
+            Err(error) => {
+                self.failure = Some(error);
+                self.drawn = self.asked;
+            }
+        }
+    }
+
+    /// Takes what was drawn. The thumbnails are for someone else.
+    fn receive(&mut self) -> Vec<(String, Result<viewer::Lit>)> {
+        let Some(drawn) = self.viewer.drawn() else {
+            self.viewer = Viewer::start(&self.ctx, &self.game);
+            self.drawn = self.asked;
+            return Vec::new();
+        };
+        let mut thumbnails = Vec::new();
+        for Drawn { subject, result } in drawn {
+            let number = match subject {
+                Subject::Screen(number) => number,
+                Subject::Thumbnail(name) => {
+                    thumbnails.push((name, result));
+                    continue;
+                }
+            };
+            self.drawn = number;
+            match result {
+                Ok(lit) => {
+                    self.failure = None;
+                    if let Some((texture, light)) = &mut self.picture {
+                        texture.set(lit.image, TextureOptions::LINEAR);
+                        *light = lit.light;
+                    } else {
+                        let texture = self.ctx.load_texture("screen", lit.image, TextureOptions::LINEAR);
+                        self.picture = Some((texture, lit.light));
+                    }
+                }
+                Err(error) => self.failure = Some(error),
+            }
+        }
+        thumbnails
+    }
+}
+
+/// The texts of a file.
+fn places(project: &Project, file: usize) -> impl Iterator<Item = Place> + use<> {
+    (0..project.documents()[file].lines.len()).map(move |line| Place { file, line })
+}
+
+/// Groups the files the way they are listed.
+fn chapters(project: &Project) -> Vec<Chapter> {
+    let mut chapters: Vec<Chapter> = Vec::new();
+    for (file, document) in project.documents().iter().enumerate() {
+        let folder =
+            document.name.strip_prefix("story/").and_then(|path| path.split_once('/')).map(|(folder, _)| folder);
+        match chapters.last_mut() {
+            Some(chapter) if folder.is_some() && chapter.folder.as_deref() == folder => chapter.files.push(file),
+            _ => chapters.push(Chapter { folder: folder.map(str::to_owned), files: vec![file] }),
+        }
+    }
+    chapters
+}
+
+/// Whether the place of the texts of a section on the screen is known.
+fn has_scenes(section: Section) -> bool {
+    section == Section::Story
+}

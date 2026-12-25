@@ -79,6 +79,8 @@ impl Line {
 /// A file of texts, with its translation.
 #[derive(Debug)]
 pub struct Document {
+    /// Its usual place in the `text` folder, without the extension: `story/00-prologue/SG00_01`.
+    pub name: String,
     /// Path in the folder of the translation. The file may not exist yet.
     pub path: String,
     pub section: Section,
@@ -190,6 +192,17 @@ impl Project {
 
     pub fn documents(&self) -> &[Document] {
         &self.documents
+    }
+
+    /// The file that has a name, or whose name ends with it: `SG00_01`.
+    pub fn file(&self, name: &str) -> Option<usize> {
+        let name = name.trim_start_matches("text/").trim_end_matches(".po");
+        let is_same = |document: &Document| {
+            let known = document.name.as_str();
+            known.eq_ignore_ascii_case(name)
+                || known.rsplit('/').next().is_some_and(|end| end.eq_ignore_ascii_case(name))
+        };
+        self.documents.iter().position(is_same)
     }
 
     pub fn line(&self, place: Place) -> &Line {
@@ -470,6 +483,11 @@ impl Project {
         Ok(pictures)
     }
 
+    /// Whether some pictures take the place of those of the game.
+    pub fn has_pictures(&self) -> bool {
+        !self.others.pictures.is_empty()
+    }
+
     fn describe(&self, name: String, size: (usize, usize)) -> Picture {
         let own = self.others.pictures.iter().find(|own| own.key() == name).map(|own| own.path.as_str());
         let is_same = |path: &str| path.strip_prefix("images/").is_some_and(|path| is_png_of(path, &name));
@@ -498,21 +516,34 @@ impl Project {
         }
     }
 
+    /// The texts that are words of a picture.
+    pub fn words_in(&self, picture: &str) -> Vec<Place> {
+        let number = TABLE.pictures.iter().position(|known| known.name == picture);
+        number.map_or_else(Vec::new, |number| self.places_in(number).map(|(place, _)| place).collect())
+    }
+
+    /// The texts of a picture of the table, and which of its words they are.
+    fn places_in(&self, picture: usize) -> impl Iterator<Item = (Place, usize)> {
+        let files = self.catalog.files.iter().enumerate();
+        let units = files.flat_map(|(file, texts)| {
+            texts.units.iter().enumerate().map(move |(line, unit)| (Place { file, line }, &unit.target))
+        });
+        let words = units.filter_map(|(place, target)| match target {
+            Target::Words(words) => Some((place, words)),
+            _ => None,
+        });
+        words.flat_map(move |(place, words)| {
+            words.iter().filter(move |(known, _)| *known == picture).map(move |&(_, word)| (place, word))
+        })
+    }
+
     /// The translated words of a picture of the table.
     fn words(&self, picture: usize) -> BTreeMap<usize, String> {
-        let mut words = BTreeMap::new();
-        for (file, document) in self.catalog.files.iter().zip(&self.documents) {
-            for (unit, line) in file.units.iter().zip(&document.lines) {
-                let Target::Words(places) = &unit.target else { break };
-                let text = captions::tidy(&line.translation);
-                for &(_, number) in places.iter().filter(|(known, _)| *known == picture) {
-                    if !text.is_empty() && text != unit.source {
-                        words.insert(number, text.clone());
-                    }
-                }
-            }
-        }
-        words
+        let translated = self.places_in(picture).filter_map(|(place, word)| {
+            let text = captions::tidy(&self.line(place).translation);
+            (!text.is_empty() && text != self.unit(place).source).then_some((word, text))
+        });
+        translated.collect()
     }
 
     /// Saves a picture in the folder of the translation, as a model to draw another one from.
@@ -596,6 +627,7 @@ impl Others {
 impl Document {
     fn new(file: &TextFile) -> Self {
         Self {
+            name: file.path.clone(),
             path: format!("text/{}.po", file.path),
             section: file.section,
             lines: vec![Line::default(); file.units.len()],
@@ -956,6 +988,8 @@ mod tests {
         let is_on_the_sign = |place: &Place| project.original(*place).context == Some("Door");
         let words = project.search("OPEN").into_iter().find(is_on_the_sign).unwrap();
         let official = screen.draw(&project.preview(words, true).unwrap(), (320, 160)).unwrap();
+        assert_eq!(project.words_in("system/SIGN").len(), 2);
+        assert!(project.words_in("system/SIGN").contains(&words) && project.words_in("system/TITLE").is_empty());
         project.write(words, "OUVERT", false).unwrap();
         assert_ne!(screen.draw(&project.preview(words, true).unwrap(), (320, 160)).unwrap(), official);
         assert_eq!(screen.draw(&project.preview(words, false).unwrap(), (320, 160)).unwrap(), official);
@@ -973,6 +1007,7 @@ mod tests {
 
         project.import_picture("system/SIGN", &model).unwrap().unwrap();
         assert_eq!(picture(&project).own, Some(bench.folder.path.join("fr/images/system/SIGN.png")));
+        assert!(project.has_pictures());
         assert_eq!(project.coverage(words.file).translated, 4 + 6, "the picture has all its words");
         assert!(bench.open().line(words).problem.is_none());
 
@@ -984,6 +1019,7 @@ mod tests {
         assert_eq!(picture(&project).problem, None);
 
         project.remove_picture("system/SIGN").unwrap();
+        assert!(!project.has_pictures());
         assert_eq!(picture(&project), Picture { own: None, ..picture(&project) });
         assert!(!bench.folder.path.join("fr/images/system/SIGN.png").exists());
         assert_eq!(bench.folder.read("fr/images/fingerprints.toml").iter().filter(|&&byte| byte == b'=').count(), 0);

@@ -1,11 +1,11 @@
 //! Work done away from the window, one piece at a time.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use eframe::egui::Context;
-use sgp_engine::{self as engine, Error, Game, Info, Location, Progress, Report, State};
+use sgp_engine::{self as engine, Error, Game, Info, Location, Progress, Project, Report, State};
 
 use crate::config::Config;
 
@@ -16,6 +16,10 @@ pub enum Job {
     Check(Game, Location),
     Install(Game, Location, Info),
     Restore(Game),
+    /// Creates a translation in a new folder, then opens it.
+    Create(Game, PathBuf, Info),
+    /// Opens the translation of a folder.
+    Edit(Game, PathBuf),
 }
 
 /// What the computer holds.
@@ -33,9 +37,15 @@ pub struct Outcome {
     pub result: Option<Result<Report, Error>>,
     /// What the computer holds after the work, if it may have changed.
     pub found: Option<Found>,
+    /// The translation that was opened.
+    pub project: Option<Project>,
 }
 
-type Answer = (Result<Report, Error>, Option<Found>);
+struct Answer {
+    result: Result<Report, Error>,
+    found: Option<Found>,
+    project: Option<Project>,
+}
 
 pub struct Task {
     pub job: Job,
@@ -66,12 +76,12 @@ impl Task {
     }
 
     pub fn outcome(&self) -> Option<Outcome> {
-        let (result, found) = match self.answer.try_recv() {
-            Ok((result, found)) => (Some(result), found),
+        let job = self.job.clone();
+        Some(match self.answer.try_recv() {
+            Ok(Answer { result, found, project }) => Outcome { job, result: Some(result), found, project },
             Err(TryRecvError::Empty) => return None,
-            Err(TryRecvError::Disconnected) => (None, None),
-        };
-        Some(Outcome { job: self.job.clone(), result, found })
+            Err(TryRecvError::Disconnected) => Outcome { job, result: None, found: None, project: None },
+        })
     }
 }
 
@@ -84,9 +94,24 @@ impl Drop for Wake {
 }
 
 fn run(job: &Job, config: &Config, progress: &Progress) -> Answer {
+    let alone = |result| Answer { result, found: None, project: None };
+    let opened = |project: Result<Project, Error>| match project {
+        Ok(project) => Answer { result: Ok(Report::default()), found: None, project: Some(project) },
+        Err(error) => alone(Err(error)),
+    };
+    // An agent can be at work in the same folder.
+    let _turn = match config.turns().game(progress) {
+        Ok(turn) => turn,
+        Err(error) => return alone(Err(error)),
+    };
     let result = match job {
         Job::Look => Ok(Report::default()),
-        Job::Check(game, translation) => return (engine::check(game, translation, progress), None),
+        Job::Check(game, translation) => return alone(engine::check(game, translation, progress)),
+        Job::Create(game, folder, info) => {
+            let created = engine::create(game, folder, info);
+            return opened(created.and_then(|()| Project::open(game, folder, progress)));
+        }
+        Job::Edit(game, folder) => return opened(Project::open(game, folder, progress)),
         Job::Install(game, translation, info) => engine::install(game, translation, info, progress),
         Job::Restore(game) => engine::restore(game).map(|()| Report::default()),
     };
@@ -96,7 +121,7 @@ fn run(job: &Job, config: &Config, progress: &Progress) -> Answer {
         Ok(state) => (state, result),
         Err(error) => (State::Incomplete(None), result.and(Err(error))),
     };
-    (result, Some(Found { game, state, translations: translations(config) }))
+    Answer { result, found: Some(Found { game, state, translations: translations(config) }), project: None }
 }
 
 /// The translations added by the player, then those delivered next to the program.

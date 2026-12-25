@@ -14,8 +14,6 @@ const TUBES: usize = 8;
 /// Distance between two tubes, in widths of the glass.
 const PITCH: f32 = 1.3;
 const LARGEST: f32 = 124.0;
-/// Part of a socket that stands above the front of the case, in widths of the glass.
-const STAND: f32 = 0.34;
 
 /// Time a digit stays lit while the meter looks for its value.
 const FLICKER: f64 = 0.075;
@@ -78,21 +76,34 @@ impl Meter {
         Self { pictures: None, drawing: None, reading: Reading::Standby, previous: Reading::Standby, changed: f64::MIN }
     }
 
-    /// Height of the meter for a window of this width: the tubes and the top of the case.
-    pub fn height(width: f32, room: f32) -> f32 {
-        let glass = glass_width(width, room);
-        glass * (nixie::HEIGHT + STAND) + 30.0
+    /// Part of a socket that stands above the front of the case, in widths of the glass.
+    pub const STAND: f32 = 0.34;
+
+    /// Width of the glass of a tube, for a window of this width and a meter of this height.
+    pub fn glass(width: f32, height: f32) -> f32 {
+        let across = (width - 72.0) / (PITCH * (TUBES - 1) as f32 + 1.0);
+        let high = (height - 30.0) / (nixie::HEIGHT + Self::STAND);
+        across.min(high).clamp(40.0, LARGEST)
+    }
+
+    /// Height of the meter: the tubes and the top of the case.
+    pub fn height(glass: f32) -> f32 {
+        glass * (nixie::HEIGHT + Self::STAND) + 30.0
+    }
+
+    /// Width of all the tubes.
+    pub fn width(glass: f32) -> f32 {
+        (PITCH * (TUBES - 1) as f32 + 1.0) * glass
     }
 
     /// Draws the tubes standing on the case, whose front starts at the bottom of `rect`.
-    pub fn show(&mut self, painter: &Painter, rect: Rect, reading: Reading) {
+    pub fn show(&mut self, painter: &Painter, rect: Rect, glass: f32, reading: Reading) {
         let ctx = painter.ctx().clone();
         let now = ctx.input(|input| input.time);
         if reading != self.reading {
             self.previous = std::mem::replace(&mut self.reading, reading);
             self.changed = now;
         }
-        let glass = glass_width(rect.width(), rect.height());
         self.update_pictures(&ctx, glass * ctx.pixels_per_point());
         let Some(pictures) = &self.pictures else { return };
         if self.is_moving(now) {
@@ -104,7 +115,7 @@ impl Meter {
         let lit: [Lit; TUBES] = std::array::from_fn(|tube| self.lit(tube, now));
         let brightness = |lit: &Lit| lit.iter().flatten().map(|(_, light)| light).sum::<f32>().min(1.0);
         let total = lit.iter().map(brightness).sum::<f32>() / TUBES as f32;
-        let left = rect.center().x - (PITCH * (TUBES - 1) as f32 + 1.0) * glass / 2.0;
+        let left = rect.center().x - Self::width(glass) / 2.0;
         let bottom = rect.bottom() - 0.03 * glass;
         let top = bottom - (nixie::HEIGHT + 0.03) * glass;
         let image = |texture: &TextureHandle, rect: Rect, tint: Color32| {
@@ -120,7 +131,7 @@ impl Meter {
 
         // The wall catches the light, then the top of the case.
         light(pos2(rect.center().x, top + glass), vec2(glass * 15.0, glass * 5.0), 0.17 * total);
-        let plate = Rect::from_min_max(pos2(rect.left(), rect.bottom() - STAND * glass), rect.max);
+        let plate = Rect::from_min_max(pos2(rect.left(), rect.bottom() - Self::STAND * glass), rect.max);
         theme::vertical_gradient(painter, plate, theme::PLATE_BACK, theme::PLATE);
         painter.hline(plate.x_range(), plate.top(), (1.0, theme::PLATE_EDGE));
         let on_plate = painter.with_clip_rect(plate);
@@ -152,7 +163,7 @@ impl Meter {
     }
 
     /// Light that falls on the front of the case, from its top edge.
-    pub fn light_the_case(&self, painter: &Painter, edge: Rect) {
+    pub fn light_the_case(&self, painter: &Painter, edge: Rect, glass: f32) {
         let Some(pictures) = &self.pictures else { return };
         let now = painter.ctx().input(|input| input.time);
         let total = (0..TUBES).map(|tube| self.lit(tube, now).iter().flatten().map(|(_, light)| light).sum::<f32>());
@@ -163,8 +174,13 @@ impl Meter {
                 Rect::from_min_size(edge.min, vec2(edge.width(), height)).expand2(vec2(edge.width() * 0.05, 0.0));
             painter.image(pictures.light.id(), rect, uv, theme::GLOW.gamma_multiply(strength * total).additive());
         };
-        glow(120.0, 0.10);
+        glow(glass * 1.33, 0.10);
         glow(3.0, 0.55);
+    }
+
+    /// Whether the meter goes from a value to another one.
+    fn is_a_value(&self) -> bool {
+        matches!((self.previous, self.reading), (Reading::Value(_), Reading::Value(_)))
     }
 
     fn is_moving(&self, now: f64) -> bool {
@@ -195,6 +211,8 @@ impl Meter {
             (Some(nixie::POINT), _) | (_, Some(nixie::POINT)) => [Some((nixie::POINT, 1.0)), None],
             (_, Some(_)) if tube == 1 => [Some((nixie::POINT, 1.0)), None],
             (_, Some(symbol)) if self.reading != Reading::Running && settled >= 0.0 => [Some((symbol, 1.0)), None],
+            // Between two values, only the digits that change have to look for the new one.
+            (Some(old), Some(new)) if old == new && self.is_a_value() => [Some((new, 1.0)), None],
             _ => {
                 let turn = now / FLICKER + tube as f64 * 0.37;
                 let fresh = ((turn.fract() / 0.4) as f32).min(1.0);
@@ -247,12 +265,6 @@ impl Pictures {
     }
 }
 
-fn glass_width(width: f32, height: f32) -> f32 {
-    let across = (width - 72.0) / (PITCH * (TUBES - 1) as f32 + 1.0);
-    let high = (height - 30.0) / (nixie::HEIGHT + STAND);
-    across.min(high).clamp(40.0, LARGEST)
-}
-
 /// The decimal point is much smaller than a digit, and so is its light.
 fn strength_of(lit: &Lit) -> f32 {
     if matches!(lit[0], Some((nixie::POINT, _))) { 0.25 } else { 1.0 }
@@ -295,6 +307,7 @@ mod tests {
         assert!(meter.is_moving(10.5));
         assert!(!meter.is_moving(12.0));
         assert_eq!(meter.lit(2, 12.0), [Some((2, 1.0)), None]);
+        assert_eq!(meter.lit(0, 10.1), [Some((0, 1.0)), None], "this digit does not change");
         meter.reading = Reading::Running;
         assert!(meter.is_moving(1e6));
     }

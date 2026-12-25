@@ -1,0 +1,138 @@
+//! The pictures of the game, and those that take their place.
+
+use std::collections::HashMap;
+
+use eframe::egui::{Context, TextureHandle, TextureOptions};
+use sgp_engine::{Picture, Project, Result};
+
+use super::viewer::Lit;
+
+/// The pictures of the menus, then those of the scenes. The characters are made of pieces, and stay out.
+const ARCHIVES: [&str; 3] = ["system", "manual", "bg"];
+
+/// The pictures to list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wanted {
+    WithWords,
+    Replaced,
+    All,
+}
+
+pub struct Gallery {
+    /// Read when the list is first opened.
+    pictures: Vec<Picture>,
+    pub wanted: Wanted,
+    /// Part of the names to list.
+    pub words: String,
+    /// The pictures of the list.
+    pub rows: Vec<usize>,
+    selected: usize,
+    /// Nothing for the pictures that cannot be drawn.
+    thumbnails: HashMap<String, Option<TextureHandle>>,
+}
+
+impl Default for Gallery {
+    fn default() -> Self {
+        Self {
+            pictures: Vec::new(),
+            wanted: Wanted::WithWords,
+            words: String::new(),
+            rows: Vec::new(),
+            selected: 0,
+            thumbnails: HashMap::new(),
+        }
+    }
+}
+
+impl Gallery {
+    /// Reads the pictures, the first time.
+    pub fn open(&mut self, project: &Project) -> Result<()> {
+        if self.pictures.is_empty() {
+            self.read(project)?;
+            self.selected = self.rows.first().copied().unwrap_or(0);
+        }
+        Ok(())
+    }
+
+    fn read(&mut self, project: &Project) -> Result<()> {
+        self.pictures.clear();
+        for archive in ARCHIVES {
+            self.pictures.extend(project.pictures(archive)?);
+        }
+        self.list();
+        Ok(())
+    }
+
+    /// Reads the pictures again: other ones may have taken their place, and their words may have changed.
+    pub fn renew(&mut self, project: &Project) -> Result<()> {
+        if self.pictures.is_empty() {
+            return Ok(());
+        }
+        let changing: Vec<_> = self.pictures.iter().filter(|picture| can_change(picture)).cloned().collect();
+        self.read(project)?;
+        let has_changed = changing.iter().chain(self.pictures.iter().filter(|picture| can_change(picture)));
+        for picture in has_changed {
+            self.thumbnails.remove(&picture.name);
+        }
+        Ok(())
+    }
+
+    pub fn list(&mut self) {
+        let words = self.words.trim().to_lowercase();
+        let is_wanted = |picture: &Picture| {
+            let is_wanted = match self.wanted {
+                Wanted::All => true,
+                Wanted::WithWords => picture.has_words,
+                Wanted::Replaced => picture.own.is_some(),
+            };
+            is_wanted && picture.name.to_lowercase().contains(&words)
+        };
+        let pictures = self.pictures.iter().enumerate();
+        self.rows = pictures.filter(|(_, picture)| is_wanted(picture)).map(|(number, _)| number).collect();
+    }
+
+    pub fn picture(&self, number: usize) -> &Picture {
+        &self.pictures[number]
+    }
+
+    pub fn current(&self) -> Option<&Picture> {
+        self.pictures.get(self.selected)
+    }
+
+    pub fn is_selected(&self, number: usize) -> bool {
+        self.selected == number
+    }
+
+    pub fn select(&mut self, number: usize) {
+        self.selected = number;
+    }
+
+    /// Goes to the next picture of the list, or to the previous one.
+    pub fn step(&mut self, is_forward: bool) {
+        let at = self.rows.iter().position(|&number| number == self.selected);
+        let next = match at {
+            Some(at) if is_forward => at + 1,
+            Some(at) => at.wrapping_sub(1),
+            None => 0,
+        };
+        self.selected = self.rows.get(next).copied().unwrap_or(self.selected);
+    }
+
+    /// The thumbnail of a picture, once it is drawn.
+    pub fn thumbnail(&self, name: &str) -> Option<&Option<TextureHandle>> {
+        self.thumbnails.get(name)
+    }
+
+    pub fn forget(&mut self, name: &str) {
+        self.thumbnails.remove(name);
+    }
+
+    pub fn keep(&mut self, ctx: &Context, name: String, result: Result<Lit>) {
+        let texture = result.ok().map(|lit| ctx.load_texture(&name, lit.image, TextureOptions::LINEAR));
+        self.thumbnails.insert(name, texture);
+    }
+}
+
+fn can_change(picture: &Picture) -> bool {
+    picture.has_words || picture.own.is_some()
+}

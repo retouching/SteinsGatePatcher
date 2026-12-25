@@ -1,9 +1,12 @@
-//! What the window remembers from one launch to the next.
+//! What the program remembers from one launch to the next, and what its windows and its agents share.
 
+use std::collections::BTreeMap;
 use std::fs::{self, File, TryLockError};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+use sgp_engine::{Progress, Result};
 
 use crate::language::Language;
 
@@ -17,6 +20,8 @@ pub struct Config {
     pub game: Option<PathBuf>,
     /// Translations added by the player: folders and zip files.
     pub translations: Vec<PathBuf>,
+    /// The last text opened in the studio, for each translation: its file and its number.
+    last: BTreeMap<String, (String, usize)>,
     /// Where the settings are saved.
     #[serde(skip)]
     file: Option<PathBuf>,
@@ -30,13 +35,88 @@ impl Config {
         Self { file, ..toml::from_str(&text).unwrap_or_default() }
     }
 
+    /// Reads the settings again: an agent may have changed them.
+    pub fn renew(&mut self) {
+        if self.file.is_some() {
+            *self = Self::load();
+        }
+    }
+
+    /// Changes the settings, as they are now on the disk.
+    pub fn change(&mut self, change: impl FnOnce(&mut Self)) {
+        self.renew();
+        change(self);
+        self.save();
+    }
+
     /// Losing the settings is no reason to disturb the player: errors are left aside.
-    pub fn save(&self) {
+    fn save(&self) {
         let (Some(file), Ok(text)) = (&self.file, toml::to_string(self)) else { return };
         let draft = file.with_extension("tmp");
         if fs::write(&draft, text).is_ok() {
             let _ = fs::rename(draft, file);
         }
+    }
+
+    /// Adds a translation to the list of the player.
+    pub fn add(&mut self, path: &Path) {
+        if !self.translations.iter().any(|known| known == path) {
+            self.change(|config| config.translations.push(path.to_owned()));
+        }
+    }
+
+    /// The last text opened in the studio for a translation.
+    pub fn last(&self, folder: &Path) -> Option<(&str, usize)> {
+        self.last.get(&*folder.to_string_lossy()).map(|(file, line)| (file.as_str(), *line))
+    }
+
+    pub fn set_last(&mut self, folder: &Path, file: &str, line: usize) {
+        if self.last(folder) != Some((file, line)) {
+            let place = (file.to_owned(), line);
+            self.change(|config| _ = config.last.insert(folder.to_string_lossy().into_owned(), place));
+        }
+    }
+
+    pub fn turns(&self) -> Turns {
+        Turns { folder: self.file.as_ref().and_then(|file| file.parent()).map(Path::to_owned) }
+    }
+}
+
+/// Keeps the window and the agents from changing the same files together.
+#[derive(Debug, Clone, Default)]
+pub struct Turns {
+    /// Nothing for the tests, which are alone.
+    folder: Option<PathBuf>,
+}
+
+/// Held during some work. The other programs wait for its end.
+#[must_use]
+pub struct Turn {
+    _file: Option<File>,
+}
+
+impl Turns {
+    /// To look at the files of the game, or to change them.
+    pub fn game(&self, progress: &Progress) -> Result<Turn> {
+        self.wait("game.lock", || progress.check())
+    }
+
+    /// To write the texts of a translation. It takes an instant: a program that keeps its turn is stuck.
+    pub fn texts(&self) -> Turn {
+        let start = Instant::now();
+        let is_patient = || if start.elapsed() < Duration::from_secs(3) { Ok(()) } else { Err(()) };
+        self.wait("texts.lock", is_patient).unwrap_or(Turn { _file: None })
+    }
+
+    /// Waits until the other programs are done, or until `check` fails.
+    fn wait<E>(&self, name: &str, check: impl Fn() -> std::result::Result<(), E>) -> std::result::Result<Turn, E> {
+        // Without a place for the file, the work still has to be done.
+        let file = self.folder.as_ref().and_then(|folder| File::create(folder.join(name)).ok());
+        while let Some(Err(TryLockError::WouldBlock)) = file.as_ref().map(File::try_lock) {
+            check()?;
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        Ok(Turn { _file: file })
     }
 }
 
@@ -78,13 +158,35 @@ mod tests {
 
     #[test]
     fn keeps_every_setting() {
-        let config = Config {
+        let mut config = Config {
             language: Some(Language::French),
             game: Some("/games/STEINS;GATE".into()),
             translations: vec!["/home/me/fr.zip".into()],
-            file: None,
+            ..Config::default()
         };
-        assert_eq!(toml::from_str::<Config>(&toml::to_string(&config).unwrap()).unwrap(), config);
+        config.set_last(Path::new("/home/me/fr"), "tips", 12);
+        let read = toml::from_str::<Config>(&toml::to_string(&config).unwrap()).unwrap();
+        assert_eq!(read, config);
+        assert_eq!(read.last(Path::new("/home/me/fr")), Some(("tips", 12)));
         assert_eq!(toml::from_str::<Config>("translations = []").unwrap(), Config::default());
+    }
+
+    #[test]
+    fn each_program_waits_for_its_turn() {
+        let folder = sgp_engine::testing::Folder::temporary();
+        let turns = Turns { folder: Some(folder.path.clone()) };
+        let (progress, turn) = (Progress::default(), turns.game(&Progress::default()).unwrap());
+        progress.cancel();
+        assert!(turns.game(&progress).is_err(), "the player stopped waiting");
+        // The texts have their own turn.
+        drop(turns.texts());
+        let other = std::thread::spawn({
+            let turns = turns.clone();
+            move || turns.game(&Progress::default()).is_ok()
+        });
+        std::thread::sleep(Duration::from_millis(60));
+        assert!(!other.is_finished());
+        drop(turn);
+        assert!(other.join().unwrap());
     }
 }

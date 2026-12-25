@@ -73,8 +73,89 @@ texts! {
         "Utilisez l’autre fenêtre. Une fois qu’elle est fermée, celle-ci prend le relais.";
     open_folder: "Open the folder", "Ouvrir le dossier";
     forget: "Remove from the list", "Retirer de la liste";
+    more: "More", "Plus";
     pictures: "Pictures", "Images";
     copy_list: "Copy the list", "Copier la liste";
+    edit: "Edit", "Modifier";
+    edit_help: "Extract the .zip file first, then add its folder.",
+        "Décompressez d’abord le fichier .zip, puis ajoutez son dossier.";
+    new_translation: "New translation…", "Nouvelle traduction…";
+    opening: "Opening", "Ouverture";
+    studio: "Studio", "Studio";
+
+    leave: "Back to the translations", "Retour aux traductions";
+    saved: "Saved", "Enregistré";
+    saving: "Saving…", "Enregistrement…";
+    share: "Share", "Partager";
+    search: "Search the whole game", "Chercher dans tout le jeu";
+    clear: "Clear", "Effacer";
+    files: "All the texts", "Tous les textes";
+    all: "All", "Tout";
+    to_do: "To do", "À traduire";
+    to_review: "To review", "À revoir";
+    with_problems: "Problems", "Problèmes";
+    nothing_found: "No text has these words.", "Aucun texte ne contient ces mots.";
+    nothing_to_do: "Everything is translated here.", "Tout est traduit ici.";
+    nothing_to_review: "Nothing to review here.", "Rien à revoir ici.";
+    no_problem: "No problem here.", "Aucun problème ici.";
+    official: "Original", "Original";
+    translation: "Translation", "Traduction";
+    former: "The game used to say:", "Avant, le jeu disait :";
+    next: "Next", "Suivant";
+    next_help: "Enter. Shift + Enter breaks the line.", "Entrée. Maj + Entrée passe à la ligne.";
+    copy_original: "Copy the original", "Copier l’original";
+    insert_tag: "Insert this tag", "Insérer cette balise";
+    to_review_help: "The game keeps the original until you are done with this text.",
+        "Le jeu garde l’original tant que ce texte est à revoir.";
+    enlarge: "Enlarge the screen", "Agrandir l’écran";
+    reduce: "Reduce the screen", "Réduire l’écran";
+    texts: "Texts", "Textes";
+
+    search_picture: "Search a picture", "Chercher une image";
+    with_words: "With words", "Avec du texte";
+    replaced: "Replaced", "Remplacées";
+    all_pictures: "All", "Toutes";
+    no_picture: "No picture has this name.", "Aucune image n’a ce nom.";
+    nothing_replaced: "No picture is replaced yet.", "Aucune image n’est encore remplacée.";
+    has_words: "Has words", "Contient du texte";
+    is_replaced: "Replaced", "Remplacée";
+    to_look_at: "To look at", "À vérifier";
+    replaced_help: "Your picture takes the place of this one.", "Votre image prend la place de celle-ci.";
+    without_words: "This picture has no words to translate. You can put your own in its place.",
+        "Cette image n’a pas de texte à traduire. Vous pouvez mettre la vôtre à sa place.";
+    replace_picture: "Replace with a PNG…", "Remplacer par un PNG…";
+    save_picture: "Save as a PNG", "Enregistrer en PNG";
+    save_picture_help: "Goes in the “originals” folder of the translation, to draw over it.",
+        "Va dans le dossier « originals » de la traduction, pour dessiner par-dessus.";
+    restore_picture: "Back to the original", "Revenir à l’originale";
+
+    export_zip: "Export as a .zip…", "Exporter en .zip…";
+    details: "Details…", "Fiche de la traduction…";
+    details_title: "Details", "Fiche de la traduction";
+    notes: "Notes…", "Notes…";
+    notes_title: "Notes", "Notes";
+    notes_help: "Names, tone, words to keep the same. Players never see them, and agents read them first.",
+        "Noms, ton, mots à garder identiques. Les joueurs ne les voient pas, et les agents les lisent en premier.";
+    with_an_agent: "Translate with an agent…", "Traduire avec un agent…";
+    agent_title: "Translate with an agent", "Traduire avec un agent";
+    agent_help: "An agent such as Claude Code can use the studio by itself. It reads the scenes, writes the lines and looks at the screen to check them. What it writes shows here as it goes.",
+        "Un agent comme Claude Code peut se servir du studio tout seul. Il lit les scènes, écrit les répliques et regarde l’écran pour les vérifier. Ce qu’il écrit apparaît ici au fur et à mesure.";
+    for_claude_code: "Command for Claude Code", "Commande pour Claude Code";
+    for_other_agents: "Settings for the others (MCP)", "Réglages pour les autres (MCP)";
+    copy: "Copy", "Copier";
+    save: "Save", "Enregistrer";
+    new_title: "New translation", "Nouvelle traduction";
+    new_help: "The program puts every text of the game in a new folder, ready to translate.",
+        "Le programme met tous les textes du jeu dans un nouveau dossier, prêts à traduire.";
+    choose_place: "Choose where to put it…", "Choisir où la mettre…";
+    name_of_it: "Name", "Nom";
+    name_hint: "STEINS;GATE in Esperanto", "STEINS;GATE en espéranto";
+    language_of_it: "Language", "Langue";
+    common_languages: "Common languages", "Langues courantes";
+    version_of_it: "Version", "Version";
+    authors: "Authors", "Auteurs";
+    website: "Website", "Site web";
+    description: "Description", "Description";
     ignored: "Ignored: the original stays in the game", "Ignorés : l’original reste dans le jeu";
     to_check: "Installed, but worth a look", "Installés, mais à vérifier";
 }
@@ -108,6 +189,9 @@ impl Language {
             Choice::Game => self.choose_game(),
             Choice::TranslationZip => self.choose_zip(),
             Choice::TranslationFolder => self.choose_folder(),
+            Choice::NewTranslation => self.choose_place(),
+            Choice::Export => self.export_zip(),
+            Choice::Picture => self.replace_picture(),
         };
         button.trim_end_matches('…')
     }
@@ -159,6 +243,58 @@ impl Language {
             (English, _) => format!("{count} points to review"),
             (French, 1) => "1 point à revoir".into(),
             (French, _) => format!("{count} points à revoir"),
+        }
+    }
+
+    /// A file was written: only its name and its folder are of interest.
+    pub fn written(self, path: &Path) -> String {
+        let folder = path.parent().and_then(Path::file_name).unwrap_or_default().to_string_lossy();
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        match self {
+            English => format!("{name} is in the folder {folder}."),
+            French => format!("{name} est dans le dossier {folder}."),
+        }
+    }
+
+    pub fn texts_found(self, count: usize) -> String {
+        match (self, count) {
+            (English, 1) => "1 text found".into(),
+            (English, _) => format!("{count} texts found"),
+            (French, 0 | 1) => format!("{count} texte trouvé"),
+            (French, _) => format!("{count} textes trouvés"),
+        }
+    }
+
+    /// A file of texts. The scenes keep the name that the game gives them.
+    pub fn file(self, name: &str) -> String {
+        let known = match (name, self) {
+            ("names", English) => "Characters",
+            ("names", French) => "Personnages",
+            ("tips", English) => "Glossary",
+            ("tips", French) => "Glossaire",
+            ("phone/mails", _) => "Mails",
+            ("phone/boards", English) => "Message boards",
+            ("phone/boards", French) => "Forums",
+            ("interface", _) => "Interface",
+            ("pictures", English) => "Words in pictures",
+            ("pictures", French) => "Mots des images",
+            _ => name.rsplit('/').next().unwrap_or(name),
+        };
+        known.to_owned()
+    }
+
+    /// What tells a text from the others of its file: `98 title`, or the screen where a picture is.
+    pub fn context(self, context: &str) -> String {
+        let name = |name: &str| {
+            let known = CONTEXTS.iter().find(|(known, ..)| *known == name);
+            known.map_or(name, |&(_, english, french)| if self == English { english } else { french }).to_owned()
+        };
+        match (&context.split(' ').collect::<Vec<_>>()[..], self) {
+            (["page", page, "line", line], English) => format!("Page {page}, line {line}"),
+            (["page", page, "line", line], French) => format!("Page {page}, ligne {line}"),
+            ([number, word, page], _) if is_number(number) => format!("{} {number}, page {page}", name(word)),
+            ([number, word], _) if is_number(number) => format!("{} {number}", name(word)),
+            _ => name(context),
         }
     }
 
@@ -340,38 +476,86 @@ impl Language {
     }
 }
 
+/// The names that the files of texts use to tell their texts apart.
+const CONTEXTS: [(&str, &str, &str); 20] = [
+    ("category", "Category", "Catégorie"),
+    ("title", "Title", "Titre"),
+    ("reading", "Reading", "Prononciation"),
+    ("text", "Text", "Texte"),
+    ("subject", "Subject", "Objet"),
+    ("contact", "Contact", "Contact"),
+    ("Title screen", "Title screen", "Écran titre"),
+    ("Save screen", "Save screen", "Sauvegarde"),
+    ("Load screen", "Load screen", "Chargement"),
+    ("Quick load screen", "Quick load screen", "Chargement rapide"),
+    ("Menu and key guide", "Menu and key guide", "Menu et touches"),
+    ("Chapter list", "Chapter list", "Liste des chapitres"),
+    ("Picture gallery", "Picture gallery", "Galerie d’images"),
+    ("Movie gallery", "Movie gallery", "Galerie de vidéos"),
+    ("Music player", "Music player", "Musiques"),
+    ("Glossary", "Glossary", "Glossaire"),
+    ("Backlog", "Backlog", "Historique"),
+    ("Phone", "Phone", "Téléphone"),
+    ("Help, keyboard and mouse", "Help, keyboard and mouse", "Aide, clavier et souris"),
+    ("Help, controller", "Help, controller", "Aide, manette"),
+];
+
+/// The languages that most translations are in, in their own words. Arabic and Thai are not there: the
+/// game writes the letters one by one, from left to right.
+pub const COMMON: [(&str, &str); 24] = [
+    ("cs", "Čeština"),
+    ("de", "Deutsch"),
+    ("el", "Ελληνικά"),
+    ("en", "English"),
+    ("es", "Español"),
+    ("es-419", "Español (Latinoamérica)"),
+    ("fi", "Suomi"),
+    ("fr", "Français"),
+    ("hu", "Magyar"),
+    ("id", "Bahasa Indonesia"),
+    ("it", "Italiano"),
+    ("ja", "日本語"),
+    ("ko", "한국어"),
+    ("nl", "Nederlands"),
+    ("pl", "Polski"),
+    ("pt", "Português"),
+    ("pt-BR", "Português (Brasil)"),
+    ("ro", "Română"),
+    ("ru", "Русский"),
+    ("sv", "Svenska"),
+    ("tr", "Türkçe"),
+    ("uk", "Українська"),
+    ("vi", "Tiếng Việt"),
+    ("zh", "中文"),
+];
+
 /// A language in its own words, or its code if it is not a common one.
 pub fn own_name(code: &str) -> &str {
-    let common = [
-        ("ar", "العربية"),
-        ("cs", "Čeština"),
-        ("de", "Deutsch"),
-        ("el", "Ελληνικά"),
-        ("en", "English"),
-        ("es", "Español"),
-        ("es-419", "Español (Latinoamérica)"),
-        ("fi", "Suomi"),
-        ("fr", "Français"),
-        ("hu", "Magyar"),
-        ("id", "Bahasa Indonesia"),
-        ("it", "Italiano"),
-        ("ja", "日本語"),
-        ("ko", "한국어"),
-        ("nl", "Nederlands"),
-        ("pl", "Polski"),
-        ("pt", "Português"),
-        ("pt-br", "Português (Brasil)"),
-        ("ro", "Română"),
-        ("ru", "Русский"),
-        ("sv", "Svenska"),
-        ("th", "ไทย"),
-        ("tr", "Türkçe"),
-        ("uk", "Українська"),
-        ("vi", "Tiếng Việt"),
-        ("zh", "中文"),
-    ];
-    let wanted = code.replace('_', "-").to_lowercase();
-    common.into_iter().find(|(known, _)| *known == wanted).map_or(code, |(_, name)| name)
+    let wanted = code.replace('_', "-");
+    COMMON.into_iter().find(|(known, _)| known.eq_ignore_ascii_case(&wanted)).map_or(code, |(_, name)| name)
+}
+
+/// Title of a chapter, from the name of its folder: `01-time-travel-paranoia`.
+pub fn chapter(folder: &str) -> String {
+    let (number, words) = folder.split_once('-').unwrap_or(("", folder));
+    let word = |(at, word): (usize, &str)| {
+        let mut letters = word.chars();
+        match letters.next() {
+            Some(first) if at == 0 || !matches!(word, "in" | "the" | "of") => {
+                first.to_uppercase().chain(letters).collect()
+            }
+            _ => word.to_owned(),
+        }
+    };
+    let title = words.split('-').enumerate().map(word).collect::<Vec<_>>().join(" ");
+    match number.parse::<usize>() {
+        Ok(number) if number > 0 => format!("{number}. {title}"),
+        _ => title,
+    }
+}
+
+fn is_number(text: &str) -> bool {
+    text.parse::<u32>().is_ok()
 }
 
 /// File and line of a problem.
@@ -390,6 +574,23 @@ mod tests {
             ["0%", "<1%", "50%", "99%", "100%"]
         );
         assert_eq!(French.percent(0.57), "57\u{A0}%");
+    }
+
+    #[test]
+    fn chapters_have_their_title() {
+        assert_eq!(chapter("00-prologue"), "Prologue");
+        assert_eq!(chapter("01-time-travel-paranoia"), "1. Time Travel Paranoia");
+        assert_eq!(chapter("11-open-the-steins-gate"), "11. Open the Steins Gate");
+        assert_eq!(chapter("other"), "Other");
+    }
+
+    #[test]
+    fn contexts_are_words() {
+        let names = ["98 title", "98 text 2", "subject", "page 9 line 62", "Options", "Title screen"];
+        let french = names.map(|name| French.context(name));
+        assert_eq!(french, ["Titre 98", "Texte 98, page 2", "Objet", "Page 9, ligne 62", "Options", "Écran titre"]);
+        let english = names.map(|name| English.context(name));
+        assert_eq!(english, ["Title 98", "Text 98, page 2", "Subject", "Page 9, line 62", "Options", "Title screen"]);
     }
 
     #[test]

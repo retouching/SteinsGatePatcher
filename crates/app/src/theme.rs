@@ -183,6 +183,12 @@ pub fn button(ui: &mut Ui, kind: Kind, label: impl Into<RichText>) -> Response {
     response
 }
 
+/// Width that a button takes.
+pub fn button_width(ui: &Ui, label: &str) -> f32 {
+    let font = TextStyle::Button.resolve(ui.style());
+    ui.painter().layout_no_wrap(label.to_owned(), font, TEXT).size().x + 2.0 * ui.spacing().button_padding.x
+}
+
 /// Outline of the control that the keyboard is on.
 pub fn focus_ring(ui: &Ui, response: &Response, radius: u8) {
     if response.focused_via().is_some_and(|direction| direction != FocusDirection::None) {

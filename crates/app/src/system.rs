@@ -1,6 +1,7 @@
 //! What the window asks from the desktop: file choosers, file manager, drag and drop.
 
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::process::Command;
 use std::sync::mpsc::{Receiver, channel};
 
@@ -12,6 +13,12 @@ pub enum Choice {
     Game,
     TranslationZip,
     TranslationFolder,
+    /// The folder where a new translation goes.
+    NewTranslation,
+    /// The `.zip` file to write.
+    Export,
+    /// A PNG file for a picture of the game.
+    Picture,
 }
 
 /// An open file chooser. The window stays alive meanwhile.
@@ -21,7 +28,8 @@ pub struct Chooser {
 }
 
 impl Chooser {
-    pub fn open(choice: Choice, title: &str, ctx: &Context, window: Option<&eframe::Frame>) -> Self {
+    /// `name` is that of the file to write, if there is one.
+    pub fn open(choice: Choice, title: &str, name: &str, ctx: &Context, window: Option<&eframe::Frame>) -> Self {
         let mut dialog = rfd::AsyncFileDialog::new().set_title(title);
         if let Some(window) = window {
             dialog = dialog.set_parent(window);
@@ -33,13 +41,13 @@ impl Chooser {
             let _ = sender.send(path.map(|path| path.path().to_owned()));
             ctx.request_repaint();
         };
-        if choice == Choice::TranslationZip {
-            let path = dialog.add_filter("zip", &["zip"]).pick_file();
-            std::thread::spawn(move || answered(pollster::block_on(path)));
-        } else {
-            let path = dialog.pick_folder();
-            std::thread::spawn(move || answered(pollster::block_on(path)));
-        }
+        let path: Pin<Box<dyn Future<Output = Option<rfd::FileHandle>> + Send>> = match choice {
+            Choice::TranslationZip => Box::pin(dialog.add_filter("zip", &["zip"]).pick_file()),
+            Choice::Picture => Box::pin(dialog.add_filter("png", &["png"]).pick_file()),
+            Choice::Export => Box::pin(dialog.add_filter("zip", &["zip"]).set_file_name(name).save_file()),
+            Choice::Game | Choice::TranslationFolder | Choice::NewTranslation => Box::pin(dialog.pick_folder()),
+        };
+        std::thread::spawn(move || answered(pollster::block_on(path)));
         Self { choice, answer }
     }
 

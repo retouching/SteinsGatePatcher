@@ -3,18 +3,20 @@
 use std::path::Path;
 
 use eframe::egui::{
-    Align, Align2, Button, FontId, Frame, Id, Key, Label, LayerId, Layout, Modal, Order, Popup, Pos2, Rect, RectAlign,
-    Response, RichText, Role, ScrollArea, Sense, Shape, Stroke, StrokeKind, TextStyle, TextWrapMode, Ui, UiBuilder,
-    WidgetInfo, WidgetText, pos2, vec2,
+    Align, Align2, FontId, Frame, Id, Label, LayerId, Layout, Order, Popup, Rect, RectAlign, Response, RichText, Role,
+    ScrollArea, Sense, Stroke, StrokeKind, TextStyle, TextWrapMode, Ui, WidgetInfo, WidgetText, lerp, pos2, vec2,
 };
-use sgp_engine::{Info, Location, Problem, Report, State};
+use sgp_engine::{Info, Location, Report, State};
 
 use crate::app::{Action, App, Notice, is_same};
+use crate::dialogs;
 use crate::language::{self, Language};
 use crate::meter::Meter;
+use crate::studio::{self, Studio};
 use crate::system::{self, Choice};
 use crate::task::{Found, Job};
 use crate::theme::{self, Kind};
+use crate::widgets::{self, INSET, Icon, case_front, lamp, page, within};
 
 /// Room on the sides of the window.
 const SIDE: f32 = 24.0;
@@ -22,35 +24,53 @@ const SIDE: f32 = 24.0;
 const WIDEST: f32 = 1160.0;
 const LIST: f32 = 290.0;
 const GAP: f32 = 14.0;
-/// Room inside the hollows.
-const INSET: f32 = 20.0;
-/// Problems shown in each group. The copied list has them all.
-const MOST_PROBLEMS: usize = 200;
 
 impl App {
     pub fn show(&mut self, ui: &mut Ui) {
         let window = ui.max_rect();
-        let edge = window.top() + Meter::height(window.width(), window.height() * 0.36).round();
-        let (wall, case) = window.split_top_bottom_at_y(edge);
+        // Between the two, the front of the case rises or goes down, and the tubes with it.
+        let is_in_studio = self.is_in_studio && self.studio.is_some();
+        let way = ui.ctx().animate_bool_with_time_and_easing(
+            Id::unique("studio"),
+            is_in_studio,
+            0.3,
+            eframe::emath::easing::cubic_in_out,
+        );
+        let glass = Meter::glass(window.width(), window.height() * 0.36);
+        let height = lerp(Meter::height(glass)..=studio::BAR, way);
+        let glass = lerp(glass..=studio::GLASS, way);
+        let (wall, case) = window.split_top_bottom_at_y((window.top() + height).round());
         case_front(ui, case);
         theme::vertical_gradient(ui.painter(), wall, theme::WALL_TOP, theme::WALL);
         let reading = self.reading();
-        self.meter.show(ui.painter(), wall, reading);
-        self.meter.light_the_case(ui.painter(), case);
+        self.meter.show(ui.painter(), wall, glass, reading);
+        self.meter.light_the_case(ui.painter(), case, glass);
         if let Some((_, share)) = self.work().filter(|(_, share)| *share > 0.0) {
             // The light runs along the edge of the case as the work goes on.
             theme::neon(ui.painter(), case.left_top(), pos2(case.left() + case.width() * share, case.top()), 7.0);
         }
 
         let t = self.language;
-        let mut view = View { app: self, t, actions: Vec::new() };
-        view.case(ui, content(case));
-        let mut actions = view.actions;
-        let report = self.selected.as_ref().and_then(|selected| self.report(selected));
-        if let Some(Ok(report)) = report.filter(|_| self.is_reviewing) {
-            review(ui, t, &report.problems, &mut actions);
+        let is_behind = self.dialog.is_some();
+        let mut actions = if let Some(studio) = self.open_studio() {
+            let mut view = studio::View { studio, t, is_settled: way == 1.0, is_behind, actions: Vec::new() };
+            view.bar(ui, wall);
+            view.case(ui, case);
+            view.actions
+        } else {
+            let mut view = View { app: self, t, actions: Vec::new() };
+            view.case(ui, content(case));
+            view.actions
+        };
+        if let Some(mut dialog) = self.dialog.take() {
+            let report = self.selected.as_ref().and_then(|selected| self.report(selected));
+            let problems = report.and_then(|report| report.as_ref().ok()).map_or(&[][..], |report| &report.problems);
+            let folder = self.studio.as_ref().map(Studio::folder);
+            if dialogs::show(ui, t, &mut dialog, problems, folder, &mut actions) {
+                self.dialog = Some(dialog);
+            }
         }
-        if ui.input(|input| !input.raw.hovered_files.is_empty()) {
+        if !is_in_studio && ui.input(|input| !input.raw.hovered_files.is_empty()) {
             drop_here(ui, t);
         }
         for action in actions {
@@ -92,8 +112,11 @@ impl View<'_> {
             below = above.with_min_y(above.top() + 20.0);
         }
         if let Some(failure) = self.app.notice.as_ref().and_then(|notice| failure(self.t, notice)) {
-            let height = within(ui, below, |ui| self.notice(ui, failure));
-            below = below.with_min_y(below.top() + height + 12.0);
+            let answer = widgets::message(ui, below, &failure, true, None, self.t.close());
+            below = below.with_min_y(below.top() + answer.height + 12.0);
+            if answer.is_closed {
+                self.actions.push(Action::Dismiss);
+            }
         }
         if found.game.is_none() {
             self.no_game(ui, below);
@@ -115,6 +138,7 @@ impl View<'_> {
         let step = |work: &str, share: f32| format!("{work} {}", t.percent(share.into()));
         let (title, detail) = match (app.work(), app.state()) {
             (Some((Job::Install(_, _, info), share)), _) => (step(t.installing(), share), info.name.clone()),
+            (Some((Job::Create(..) | Job::Edit(..), share)), _) => (step(t.opening(), share), t.studio().to_owned()),
             (Some(_), _) => (t.restoring().to_owned(), t.original().to_owned()),
             (None, State::Original) => (t.original().to_owned(), t.nothing_installed().to_owned()),
             (None, State::Incomplete(_)) => (t.incomplete().to_owned(), t.incomplete_help().to_owned()),
@@ -145,33 +169,6 @@ impl View<'_> {
         });
     }
 
-    /// Why the last action failed. Returns the height it takes.
-    fn notice(&mut self, ui: &mut Ui, failure: String) -> f32 {
-        let t = self.t;
-        let background = ui.painter().add(Shape::Noop);
-        let area = ui.max_rect();
-        let mut is_closed = ui.input(|input| input.key_pressed(Key::Escape));
-        let content = area.shrink2(vec2(14.0, 5.0)).with_max_x(area.right() - 6.0);
-        let bottom = within(ui, content, |ui| {
-            ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                is_closed |= cross(ui, t.close()).clicked();
-                ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                    ui.add_space(8.0);
-                    ui.add(Label::new(RichText::new(failure).color(theme::TEXT)).wrap());
-                });
-            });
-            ui.min_rect().bottom()
-        });
-        let rect = area.with_max_y(bottom + 5.0);
-        ui.painter().set(background, Shape::rect_filled(rect, 11, theme::BAD_BACK));
-        let mark = Rect::from_min_size(rect.min + vec2(0.0, 11.0), vec2(3.0, rect.height() - 22.0));
-        ui.painter().rect_filled(mark, 2, theme::BAD);
-        if is_closed {
-            self.actions.push(Action::Dismiss);
-        }
-        rect.height()
-    }
-
     fn no_game(&mut self, ui: &mut Ui, area: Rect) {
         let t = self.t;
         theme::well(ui.painter(), area);
@@ -188,6 +185,7 @@ impl View<'_> {
             page(ui, area, t.add_first(), help, |ui| {
                 self.button(ui, Kind::Primary, t.choose_zip(), Action::Choose(Choice::TranslationZip));
                 self.button(ui, Kind::Secondary, t.choose_folder(), Action::Choose(Choice::TranslationFolder));
+                self.button(ui, Kind::Quiet, t.new_translation(), Action::New);
             });
         });
     }
@@ -202,6 +200,8 @@ impl View<'_> {
                 Popup::menu(&add).align(RectAlign::BOTTOM_END).gap(4.0).show(|ui| {
                     self.menu_item(ui, t.choose_zip(), Action::Choose(Choice::TranslationZip));
                     self.menu_item(ui, t.choose_folder(), Action::Choose(Choice::TranslationFolder));
+                    ui.separator();
+                    self.menu_item(ui, t.new_translation(), Action::New);
                 });
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     ui.add(Label::new(theme::strong(t.translations())).truncate());
@@ -260,7 +260,7 @@ impl View<'_> {
             self.app.report(location).and_then(|report| report.as_ref().ok()).map(|report| &report.problems[..]);
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
             if let Some(problems) = problems.filter(|problems| !problems.is_empty()) {
-                self.button(ui, Kind::Secondary, &t.problems(problems.len()), Action::Review(true));
+                self.button(ui, Kind::Secondary, &t.problems(problems.len()), Action::Review);
             }
             ui.with_layout(Layout::top_down(Align::Min), |ui| {
                 ui.add(Label::new(theme::title(&info.name, 20.0)).wrap());
@@ -315,15 +315,34 @@ impl View<'_> {
                 };
                 let has_content = matches!(app.report(location), Some(Ok(report)) if !is_empty(report));
                 ui.add_enabled_ui(is_free && has_content, |ui| self.button(ui, kind, label, Action::Install));
-            }
-            self.button(ui, Kind::Quiet, t.open_folder(), Action::Open(location.path.clone()));
-            if app.is_added(&location.path) {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.add_enabled_ui(is_free, |ui| {
-                        self.button(ui, Kind::Quiet, t.forget(), Action::Forget(location.path.clone()));
-                    });
+                ui.add_enabled_ui(is_free && location.is_folder(), |ui| {
+                    let edit = theme::button(ui, Kind::Secondary, t.edit()).on_disabled_hover_text(t.edit_help());
+                    if edit.clicked() {
+                        self.actions.push(Action::Edit(location.path.clone()));
+                    }
                 });
             }
+            let open = Action::Open(location.path.clone());
+            let forget = app.is_added(&location.path).then(|| Action::Forget(location.path.clone()));
+            let labels = [Some(t.open_folder()), forget.as_ref().map(|_| t.forget())];
+            let width = labels.into_iter().flatten().map(|label| theme::button_width(ui, label)).sum::<f32>();
+            let has_room = width + ui.spacing().item_spacing.x <= ui.available_width();
+            if has_room {
+                self.button(ui, Kind::Quiet, t.open_folder(), open.clone());
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if !has_room {
+                    let more = widgets::icon_button(ui, Icon::More, t.more());
+                    Popup::menu(&more).align(RectAlign::TOP_END).gap(4.0).show(|ui| {
+                        self.menu_item(ui, t.open_folder(), open);
+                        if let Some(forget) = forget {
+                            self.menu_item(ui, t.forget(), forget);
+                        }
+                    });
+                } else if let Some(forget) = forget {
+                    ui.add_enabled_ui(is_free, |ui| self.button(ui, Kind::Quiet, t.forget(), forget));
+                }
+            });
         });
     }
 
@@ -370,83 +389,10 @@ impl View<'_> {
     }
 
     fn menu_item(&mut self, ui: &mut Ui, label: &str, action: Action) {
-        let item = Button::new(label).min_size(vec2(210.0, 34.0));
-        let response = ui.add_enabled(self.app.work().is_none(), item);
-        theme::focus_ring(ui, &response, 7);
-        if response.clicked() {
+        let is_free = self.app.work().is_none();
+        if ui.add_enabled_ui(is_free, |ui| widgets::menu_item(ui, label)).inner.clicked() {
             self.actions.push(action);
         }
-    }
-}
-
-/// A dialog in the middle of the window: a title, a content that scrolls if needed, and buttons.
-/// Returns the result of the content, and whether the player leaves the dialog.
-fn dialog<R>(
-    ui: &Ui,
-    title: &str,
-    width: f32,
-    content: impl FnOnce(&mut Ui) -> R,
-    buttons: impl FnOnce(&mut Ui),
-) -> (R, bool) {
-    let window = ui.max_rect();
-    let frame = Frame::new()
-        .fill(theme::CASE_TOP)
-        .stroke(Stroke::new(1.0, theme::CASE_EDGE))
-        .corner_radius(18)
-        .inner_margin(24.0)
-        .shadow(ui.visuals().window_shadow);
-    let modal = Modal::new(Id::unique(title)).frame(frame).backdrop_color(theme::SHADE);
-    let response = modal.show(ui.ctx(), |ui| {
-        ui.set_width(width.min(window.width() - 100.0));
-        ui.spacing_mut().item_spacing.y = 6.0;
-        ui.add(Label::new(theme::title(title, 21.0)).wrap());
-        let result = ScrollArea::vertical().max_height(window.height() - 200.0).show(ui, content).inner;
-        ui.add_space(10.0);
-        ui.with_layout(Layout::right_to_left(Align::Center), buttons);
-        result
-    });
-    // The dialog is centred from its last height.
-    remember(ui, response.response.id.with("height"), response.response.rect.height());
-    let is_left = response.should_close();
-    (response.inner, is_left)
-}
-
-/// The dialog that lists what the author of a translation should look at.
-fn review(ui: &Ui, t: Language, problems: &[Problem], actions: &mut Vec<Action>) {
-    let content = |ui: &mut Ui| {
-        ui.set_width(ui.available_width());
-        ui.spacing_mut().item_spacing.y = 0.0;
-        let (ignored, installed): (Vec<_>, Vec<_>) = problems.iter().partition(|problem| problem.kind.is_ignored());
-        for (title, group) in [(t.ignored(), ignored), (t.to_check(), installed)] {
-            if group.is_empty() {
-                continue;
-            }
-            ui.add_space(10.0);
-            ui.add(Label::new(theme::strong(title)).wrap());
-            for problem in group.iter().take(MOST_PROBLEMS) {
-                ui.add_space(8.0);
-                ui.add(Label::new(RichText::new(t.problem(&problem.kind)).color(theme::TEXT)).wrap());
-                ui.add(Label::new(theme::small(language::place(problem))).wrap());
-            }
-            if group.len() > MOST_PROBLEMS {
-                ui.add_space(8.0);
-                ui.label(theme::small(t.and_others(group.len() - MOST_PROBLEMS)));
-            }
-        }
-    };
-    let mut answers = Vec::new();
-    let buttons = |ui: &mut Ui| {
-        if theme::button(ui, Kind::Secondary, t.close()).clicked() {
-            answers.push(Action::Review(false));
-        }
-        if theme::button(ui, Kind::Quiet, t.copy_list()).clicked() {
-            answers.push(Action::Copy(t.problem_list(problems)));
-        }
-    };
-    let ((), is_left) = dialog(ui, &t.problems(problems.len()), 560.0, content, buttons);
-    actions.append(&mut answers);
-    if is_left {
-        actions.push(Action::Review(false));
     }
 }
 
@@ -473,14 +419,6 @@ fn row(ui: &mut Ui, name: &str, detail: &str, is_lit: bool, is_selected: bool) -
     response.on_hover_text(name)
 }
 
-/// The light of the installed translation.
-fn lamp(ui: &Ui, centre: Pos2) {
-    for (radius, strength) in [(9.0, 0.10), (6.5, 0.18), (4.0, 1.0)] {
-        ui.painter().circle_filled(centre, radius, theme::GLOW.gamma_multiply(strength));
-    }
-    ui.painter().circle_filled(centre, 1.8, theme::CORE);
-}
-
 /// A line of the report: a name, a gauge if there is something to compare with, and a number.
 fn measure(ui: &mut Ui, name: &str, share: Option<f32>, value: &str) {
     const NAME: f32 = 92.0;
@@ -494,17 +432,6 @@ fn measure(ui: &mut Ui, name: &str, share: Option<f32>, value: &str) {
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(theme::strong(value)));
     });
-}
-
-fn cross(ui: &mut Ui, label: &str) -> Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::click());
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
-    let stroke = Stroke::new(1.6, if response.hovered() { theme::TEXT } else { theme::SOFT });
-    let arm = rect.shrink(13.5);
-    ui.painter().line_segment([arm.left_top(), arm.right_bottom()], stroke);
-    ui.painter().line_segment([arm.right_top(), arm.left_bottom()], stroke);
-    theme::focus_ring(ui, &response, 7);
-    response.on_hover_text(label)
 }
 
 fn language_button(ui: &mut Ui, width: f32, language: Language, is_current: bool) -> Response {
@@ -521,35 +448,6 @@ fn language_button(ui: &mut Ui, width: f32, language: Language, is_current: bool
     response.on_hover_text(language.name())
 }
 
-/// A message in the middle of the case, with what to do next.
-fn page(ui: &mut Ui, area: Rect, title: &str, help: &str, buttons: impl FnOnce(&mut Ui)) {
-    let width = 600f32.min(area.width() - 2.0 * INSET);
-    within(ui, Rect::from_center_size(area.center(), vec2(width, 160.0)), |ui| {
-        ui.with_layout(Layout::top_down(Align::Center), |ui| {
-            ui.add(Label::new(theme::title(title, 25.0)).wrap());
-            ui.add(Label::new(theme::body(help)).wrap());
-            ui.add_space(14.0);
-            // The width of a line of buttons is known once it is drawn.
-            let id = ui.scope_id().with("buttons");
-            let width = ui.data(|data| data.get_temp::<f32>(id)).unwrap_or_default();
-            ui.horizontal(|ui| {
-                ui.add_space(((ui.available_width() - width) / 2.0).max(0.0));
-                let start = ui.cursor().left();
-                buttons(ui);
-                remember(ui, id, ui.min_rect().right() - start);
-            });
-        });
-    });
-}
-
-/// Keeps a length that the next picture needs. If it changed, this picture is drawn again first.
-fn remember(ui: &Ui, id: Id, length: f32) {
-    if ui.data(|data| data.get_temp::<f32>(id)) != Some(length) {
-        ui.data_mut(|data| data.insert_temp(id, length));
-        ui.ctx().request_discard("a length has changed");
-    }
-}
-
 /// Covers the window while a file is held above it.
 fn drop_here(ui: &Ui, t: Language) {
     let painter = ui.ctx().layer_painter(LayerId::new(Order::Foreground, Id::unique("drop")));
@@ -560,20 +458,10 @@ fn drop_here(ui: &Ui, t: Language) {
     painter.text(window.center(), Align2::CENTER_CENTER, t.drop_here(), font, theme::TEXT);
 }
 
-/// Front of the case, lit from above.
-fn case_front(ui: &Ui, rect: Rect) {
-    theme::vertical_gradient(ui.painter(), rect, theme::CASE_TOP, theme::CASE);
-}
-
 /// The middle of the case, where the content is.
 fn content(case: Rect) -> Rect {
     let width = (case.width() - 2.0 * SIDE).min(WIDEST);
     Rect::from_center_size(case.center(), vec2(width, case.height()))
-}
-
-/// Adds content in a part of the window.
-fn within<R>(ui: &mut Ui, area: Rect, add: impl FnOnce(&mut Ui) -> R) -> R {
-    ui.scope_builder(UiBuilder::new().max_rect(area), add).inner
 }
 
 fn installed(app: &App) -> Option<&Info> {
