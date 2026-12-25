@@ -43,6 +43,8 @@ pub fn dialog(
     let response = modal.show(ui.ctx(), |ui| {
         ui.set_width(width.min(window.width() - 100.0));
         ui.spacing_mut().item_spacing.y = 6.0;
+        // In the margin, so that the content is as wide as the title and the buttons.
+        scroll_bar_over(ui, -16.0);
         ui.add(Label::new(theme::title(title, 21.0)).wrap());
         let result = ScrollArea::vertical().max_height(window.height() - 200.0).show(ui, content).inner;
         ui.add_space(10.0);
@@ -79,9 +81,25 @@ pub fn page(ui: &mut Ui, area: Rect, title: &str, help: &str, buttons: impl FnOn
     });
 }
 
+/// Takes no room for the scroll bars. They are drawn at a distance from the right side, or beyond it.
+fn scroll_bar_over(ui: &mut Ui, distance: f32) {
+    let scroll = &mut ui.spacing_mut().scroll;
+    (scroll.floating_allocated_width, scroll.bar_outer_margin) = (0.0, distance);
+}
+
 /// A menu next to its button. The keyboard goes back to the button when it closes.
 pub fn menu(button: &Response, align: RectAlign, items: impl FnOnce(&mut Ui)) {
-    let popup = Popup::menu(button).align(align).gap(4.0);
+    show_menu(button, Popup::menu(button).align(align), items);
+}
+
+/// The same under a field, and as wide as it.
+pub fn menu_under(field: Rect, button: &Response, items: impl FnOnce(&mut Ui)) {
+    let popup = Popup::menu(button).anchor(field).width(field.width());
+    show_menu(button, popup.align(RectAlign::BOTTOM_START), items);
+}
+
+fn show_menu(button: &Response, popup: Popup<'_>, items: impl FnOnce(&mut Ui)) {
+    let popup = popup.gap(4.0);
     let (id, was_open) = (popup.get_id(), popup.is_open());
     popup.show(items);
     if was_open && !Popup::is_id_open(&button.ctx, id) {
@@ -322,7 +340,10 @@ pub fn line_of(ui: &Ui, text: impl Into<WidgetText>, left_centre: Pos2, room: f3
 /// One choice among a few, side by side. Returns the new choice, if there is one.
 pub fn choice<T: Copy + PartialEq>(ui: &mut Ui, area: Rect, current: T, choices: &[(T, &str)]) -> Option<T> {
     ui.painter().rect_filled(area, theme::RADIUS, theme::WALL_TOP);
-    side_by_side(ui, area.shrink(2.0), current, choices, |ui, rect, _, is_current| {
+    let area = area.shrink(2.0);
+    // The words take the room they need, and share what is left.
+    let gap = (area.width() - width_of(ui, choices)) / choices.len() as f32;
+    side_by_side(ui, area, gap, current, choices, |ui, rect, _, is_current| {
         let fill = if is_current { theme::SELECTED } else { theme::HOVERED };
         ui.painter().rect_filled(rect, theme::RADIUS - 2, fill);
     })
@@ -330,7 +351,13 @@ pub fn choice<T: Copy + PartialEq>(ui: &mut Ui, area: Rect, current: T, choices:
 
 /// The same for what a list shows: words without a frame, and the current one lit from below.
 pub fn filters<T: Copy + PartialEq>(ui: &mut Ui, area: Rect, current: T, choices: &[(T, &str)]) -> Option<T> {
-    side_by_side(ui, area, current, choices, |ui, rect, word, is_current| {
+    /// Where the texts of the list start.
+    const SIDE: f32 = 8.0;
+    const GAP: f32 = 24.0;
+    let room = area.width() - 2.0 * SIDE - width_of(ui, choices);
+    let gap = (room / (choices.len() - 1) as f32).min(GAP);
+    let area = area.with_min_x(area.left() + SIDE - gap / 2.0);
+    side_by_side(ui, area, gap, current, choices, |ui, rect, word, is_current| {
         if is_current {
             let y = rect.bottom() - 3.0;
             theme::neon(ui.painter(), pos2(word.left() + 1.0, y), pos2(word.right() - 1.0, y), 5.0);
@@ -338,25 +365,30 @@ pub fn filters<T: Copy + PartialEq>(ui: &mut Ui, area: Rect, current: T, choices
     })
 }
 
-/// Draws words that can be chosen. `paint` draws behind the one that is chosen and the one under the mouse:
-/// it gets their part of the area, and that of the word itself.
+fn word(ui: &Ui, label: &str) -> Arc<Galley> {
+    WidgetText::from(label).into_galley(ui, None, f32::INFINITY, TextStyle::Small)
+}
+
+/// Width that some words take together.
+fn width_of<T>(ui: &Ui, choices: &[(T, &str)]) -> f32 {
+    choices.iter().map(|(_, label)| word(ui, label).size().x).sum()
+}
+
+/// Draws words that can be chosen, with a space between them. `paint` draws behind the one that is chosen and
+/// the one under the mouse: it gets their part of the area, and that of the word itself.
 fn side_by_side<T: Copy + PartialEq>(
     ui: &mut Ui,
     area: Rect,
+    gap: f32,
     current: T,
     choices: &[(T, &str)],
     paint: impl Fn(&Ui, Rect, Rect, bool),
 ) -> Option<T> {
     let mut chosen = None;
-    // The words take the room they need, and share what is left.
-    let words: Vec<_> = choices
-        .iter()
-        .map(|(_, label)| WidgetText::from(*label).into_galley(ui, None, f32::INFINITY, TextStyle::Small))
-        .collect();
-    let spare = area.width() - words.iter().map(|text| text.size().x).sum::<f32>();
     let mut left = area.left();
-    for (text, &(value, label)) in words.into_iter().zip(choices) {
-        let width = text.size().x + spare / choices.len() as f32;
+    for &(value, label) in choices {
+        let text = word(ui, label);
+        let width = text.size().x + gap;
         let rect = Rect::from_min_size(pos2(left, area.top()), vec2(width, area.height()));
         left += width;
         let response = ui.interact(rect, ui.scope_id().with(label), Sense::click());
@@ -399,8 +431,11 @@ pub fn write_line(ui: &mut Ui, area: Rect, (left, right): (i8, i8), edit: TextEd
 
 /// Adds a text field that takes all the room, and scrolls when the text is longer.
 pub fn write_text(ui: &mut Ui, id: impl AsIdSalt, margin: Margin, edit: TextEdit<'_>) -> Response {
-    let edit = whole(ui.max_rect(), margin, edit);
-    ScrollArea::vertical().auto_shrink(false).id_salt(id).show(ui, |ui| ui.add(edit)).inner
+    let area = ui.max_rect();
+    scroll_bar_over(ui, 4.0);
+    // Away from the round corners.
+    let list = ScrollArea::vertical().auto_shrink(false).id_salt(id).scroll_bar_rect(area.shrink2(vec2(0.0, 9.0)));
+    list.show(ui, |ui| ui.add(whole(area, margin, edit))).inner
 }
 
 /// A text field that covers an area, so that all of it takes the clicks.

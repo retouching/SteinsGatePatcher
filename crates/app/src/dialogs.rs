@@ -2,9 +2,9 @@
 
 use std::path::Path;
 
+use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{
-    Align, FontId, Frame, Label, Layout, Margin, RectAlign, Response, RichText, ScrollArea, Sense, Shape, TextEdit, Ui,
-    pos2, vec2,
+    Align, FontId, Frame, Label, Layout, Margin, Response, RichText, ScrollArea, Sense, Shape, TextEdit, Ui, pos2, vec2,
 };
 use sgp_engine::{Info, Problem};
 
@@ -183,8 +183,8 @@ fn show_form(ui: &Ui, t: Language, form: &mut Form, is_new: bool, actions: &mut 
 
 /// The code of a language, its name at the right, and the common ones to pick from.
 fn language_field(ui: &mut Ui, t: Language, code: &mut String) {
-    let response = field(ui, t.language_of_it(), line_edit(code, "fr, de, pt-BR"));
-    let (field, button) = response.rect.split_left_right_at_x(response.rect.right() - 36.0);
+    let area = field(ui, t.language_of_it(), line_edit(code, "fr, de, pt-BR")).rect;
+    let (field, button) = area.split_left_right_at_x(area.right() - 36.0);
     let name = language::own_name(code);
     if name != code.as_str() {
         let width = |text: &str| ui.painter().layout_no_wrap(text.to_owned(), FontId::proportional(15.0), theme::TEXT);
@@ -193,8 +193,8 @@ fn language_field(ui: &mut Ui, t: Language, code: &mut String) {
         widgets::line_of(ui, theme::body(name).color(theme::FAINT), pos2(left, field.center().y), room);
     }
     let button = within(ui, button, |ui| widgets::icon_button(ui, Icon::Down, t.common_languages()));
-    widgets::menu(&button, RectAlign::BOTTOM_END, |ui| {
-        ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
+    widgets::menu_under(area, &button, |ui| {
+        ScrollArea::vertical().auto_shrink([false, true]).max_height(220.0).show(ui, |ui| {
             for (known, name) in COMMON {
                 if widgets::menu_item(ui, name).clicked() {
                     *code = known.to_owned();
@@ -256,7 +256,7 @@ fn show_agent(ui: &Ui, t: Language, folder: &Path, actions: &mut Vec<Action>) ->
             let background = ui.painter().add(Shape::Noop);
             let shown = Frame::new().inner_margin(vec2(12.0, 9.0)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.add(Label::new(RichText::new(text).small().color(theme::TEXT)).wrap().selectable(true));
+                ui.add(Label::new(indented(text)).wrap().selectable(true));
             });
             ui.painter().set(background, Shape::rect_filled(shown.response.rect, theme::RADIUS, theme::WALL_TOP));
             ui.add_space(6.0);
@@ -267,6 +267,21 @@ fn show_agent(ui: &Ui, t: Language, folder: &Path, actions: &mut Vec<Action>) ->
     let is_left = dialog(ui, t.agent_title(), 620.0, content, buttons);
     actions.extend(copied.map(Action::Copy));
     !is_closed && !is_left
+}
+
+/// A text of a file, whose lines start far enough from each other to see what is inside of what.
+fn indented(text: &str) -> LayoutJob {
+    let format = |extra_letter_spacing| TextFormat {
+        extra_letter_spacing,
+        ..TextFormat::simple(FontId::proportional(13.0), theme::TEXT)
+    };
+    let mut job = LayoutJob::default();
+    for line in text.split_inclusive('\n') {
+        let words = line.trim_start_matches(' ');
+        job.append(&line[..line.len() - words.len()], 0.0, format(5.0));
+        job.append(words, 0.0, format(0.0));
+    }
+    job
 }
 
 /// A text in a JSON file.
