@@ -807,10 +807,15 @@ pub fn search_field(ui: &mut Ui, area: Rect, id: Id, words: &mut String, hint: &
     if response.changed() { Search::Changed } else { Search::Nothing }
 }
 
-/// Says that a list is empty.
-pub fn nothing(ui: &mut Ui, text: &str) {
+/// Says why a list is empty, and where to go from there. Returns whether someone goes.
+pub fn nothing(ui: &mut Ui, text: &str, way_out: Option<&str>) -> bool {
     ui.add_space(14.0);
-    ui.vertical_centered(|ui| in_the_middle(ui, theme::body(text)));
+    ui.vertical_centered(|ui| {
+        in_the_middle(ui, theme::body(text));
+        ui.add_space(4.0);
+        way_out.is_some_and(|label| theme::button(ui, Kind::Secondary, label).clicked())
+    })
+    .inner
 }
 
 /// The part of an area that whole lines of a list take: a line cut in half looks like a mistake.

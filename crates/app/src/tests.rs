@@ -433,6 +433,29 @@ fn a_form_says_what_it_lacks_and_loses_nothing() {
     assert_eq!(studio(&window).project.info().authors, ["Okabe", "Daru"]);
 }
 
+/// What a filter keeps can be in another file than the one on the screen.
+#[test]
+fn a_filter_goes_on_in_the_other_files() {
+    let bench = Bench::new();
+    let line = |number: usize, text: &str| format!("msgctxt \"{number}\"\nmsgid \"{text}\"\nmsgstr \"…\"\n\n");
+    let scene = [line(0, "“Who is it?”"), line(1, "I open the door."), line(2, "“Me.”")].concat();
+    let mut window = open_the_studio(&bench, &scene, USUAL);
+    let studio = window.state_mut().studio.as_mut().unwrap();
+    studio.open_file(0);
+    window.run_steps(3);
+    click(&mut window, "To do");
+    window.get_by_label_contains("Everything is translated here.");
+    click(&mut window, "Go to the first one");
+    assert_ne!(self::studio(&window).current.file, 0);
+    // Words that no text of the filter has are said to be missing from the filter only.
+    window.key_press_modifiers(Modifiers::COMMAND, Key::F);
+    window.run_steps(2);
+    write(&mut window, "who is");
+    window.get_by_label("No text of this filter has these words.");
+    click(&mut window, "Look in all the texts");
+    window.get_by_label_contains("“Who is it?”");
+}
+
 #[test]
 fn does_not_close_over_texts_that_cannot_be_saved() {
     let bench = Bench::new();

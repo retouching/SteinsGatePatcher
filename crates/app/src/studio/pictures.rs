@@ -63,8 +63,7 @@ impl View<'_> {
         }
         let count = self.studio.gallery.rows.len();
         if count == 0 {
-            let is_searching = !self.studio.gallery.search.trim().is_empty();
-            widgets::nothing(ui, if is_searching { self.t.no_picture() } else { self.t.nothing_replaced() });
+            self.no_picture(ui);
             return;
         }
         let gallery = &self.studio.gallery;
@@ -98,6 +97,22 @@ impl View<'_> {
             // A line on the edge comes whole into view.
             self.studio.is_away = true;
             self.studio.takes_focus = chosen.is_some();
+        }
+    }
+
+    /// Why the list is empty: the picture can be among those that the filter leaves out.
+    fn no_picture(&mut self, ui: &mut Ui) {
+        let (t, gallery) = (self.t, &mut self.studio.gallery);
+        let is_filtered = gallery.wanted != WantedPictures::All;
+        let (text, way_out) = match gallery.search.trim().is_empty() {
+            true => (t.nothing_replaced(), None),
+            false if is_filtered => (t.no_picture_here(), Some(t.look_in_all_pictures())),
+            false => (t.no_picture(), None),
+        };
+        if widgets::nothing(ui, text, way_out) {
+            gallery.wanted = WantedPictures::All;
+            gallery.list();
+            self.studio.is_away = true;
         }
     }
 

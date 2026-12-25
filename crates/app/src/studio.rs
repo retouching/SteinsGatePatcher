@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use eframe::egui::{Color32, Context, TextureHandle, TextureOptions};
-use sgp_engine::{Coverage, Error, Game, Info, Kept, Place, Preview, ProblemKind, Project, Result};
+use sgp_engine::{Coverage, Error, Game, Info, Kept, Line, Place, Preview, ProblemKind, Project, Result};
 
 use self::gallery::{Gallery, Wanted as WantedPictures};
 pub use self::view::{BAR, GLASS, View, state};
@@ -36,6 +36,14 @@ pub enum Filter {
     ToDo,
     ToReview,
     Problems,
+}
+
+/// How far a file is, and what is left to look at in it.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Progress {
+    pub coverage: Coverage,
+    pub to_review: usize,
+    pub wrong: usize,
 }
 
 /// Files of the same chapter, or a file on its own.
@@ -102,7 +110,7 @@ pub struct Studio {
     pub unsaved: Option<Error>,
     notes: Option<Notes>,
     turns: Turns,
-    coverages: Vec<Coverage>,
+    files: Vec<Progress>,
     /// Goes up with each change of the texts.
     revision: u64,
     now: f64,
@@ -133,7 +141,7 @@ impl Studio {
             unsaved: None,
             notes: None,
             turns,
-            coverages: (0..project.documents().len()).map(|file| project.coverage(file)).collect(),
+            files: (0..project.documents().len()).map(|file| progress(&project, file)).collect(),
             project,
             revision: 0,
             now,
@@ -147,12 +155,13 @@ impl Studio {
 
     /// The first text without a translation, or the first of all.
     fn first_to_do(&self) -> Place {
-        let mut files = self.project.documents().iter().enumerate();
-        let first = files.find_map(|(file, document)| {
-            let line = document.lines.iter().position(|line| line.translation.is_empty())?;
-            Some(Place { file, line })
-        });
-        first.unwrap_or(Place { file: 0, line: 0 })
+        let mut places = (0..self.files.len()).flat_map(|file| places(&self.project, file));
+        places.find(|&place| self.is_to_do(place)).unwrap_or(Place { file: 0, line: 0 })
+    }
+
+    /// Whether a text has no translation.
+    fn is_to_do(&self, place: Place) -> bool {
+        self.project.line(place).translation.is_empty()
     }
 
     /// What tells the current text the next time that the translation is open: its file and its number.
@@ -168,7 +177,7 @@ impl Studio {
 
     /// Translated part of the game, from 0 to 1.
     pub fn share(&self) -> f64 {
-        self.sum(0..self.coverages.len()).share()
+        self.sum(0..self.files.len()).coverage.share()
     }
 
     /// Whether there is something to install.
@@ -177,10 +186,14 @@ impl Studio {
     }
 
     /// How far some files are together.
-    pub fn sum(&self, files: impl IntoIterator<Item = usize>) -> Coverage {
-        files.into_iter().fold(Coverage::default(), |sum, file| Coverage {
-            translated: sum.translated + self.coverages[file].translated,
-            total: sum.total + self.coverages[file].total,
+    pub fn sum(&self, files: impl IntoIterator<Item = usize>) -> Progress {
+        files.into_iter().map(|file| self.files[file]).fold(Progress::default(), |sum, file| Progress {
+            coverage: Coverage {
+                translated: sum.coverage.translated + file.coverage.translated,
+                total: sum.coverage.total + file.coverage.total,
+            },
+            to_review: sum.to_review + file.to_review,
+            wrong: sum.wrong + file.wrong,
         })
     }
 
@@ -216,7 +229,7 @@ impl Studio {
 
     /// Everything may have changed.
     fn renew(&mut self) {
-        self.coverages = (0..self.coverages.len()).map(|file| self.project.coverage(file)).collect();
+        self.files = (0..self.files.len()).map(|file| progress(&self.project, file)).collect();
         self.revision += 1;
         self.list();
         if let Err(error) = self.gallery.renew(&self.project) {
@@ -306,21 +319,30 @@ impl Studio {
 
     /// Lists the texts again.
     fn list(&mut self) {
-        let is_wanted = |place: &Place| {
-            let line = self.project.line(*place);
-            match self.filter {
-                Filter::All => true,
-                Filter::ToDo => line.translation.is_empty(),
-                Filter::ToReview => line.is_draft,
-                Filter::Problems => line.problem.is_some(),
-            }
-        };
         let rows = if self.is_searching() {
             self.project.search(&self.words)
         } else {
             places(&self.project, self.current.file).collect()
         };
-        self.rows = rows.into_iter().filter(is_wanted).collect();
+        self.rows = rows.into_iter().filter(|&place| self.is_wanted(place)).collect();
+    }
+
+    /// Whether the filter keeps a text.
+    fn is_wanted(&self, place: Place) -> bool {
+        let line = self.project.line(place);
+        match self.filter {
+            Filter::All => true,
+            Filter::ToDo => self.is_to_do(place),
+            Filter::ToReview => line.is_draft,
+            Filter::Problems => line.problem.is_some(),
+        }
+    }
+
+    /// The texts that the filter keeps in the other files: how many there are, and in how many files.
+    pub fn wanted_elsewhere(&self) -> (usize, usize) {
+        let files = (0..self.files.len()).filter(|&file| file != self.current.file);
+        let counts = files.map(|file| places(&self.project, file).filter(|&place| self.is_wanted(place)).count());
+        counts.filter(|&count| count > 0).fold((0, 0), |(texts, files), count| (texts + count, files + 1))
     }
 
     pub fn is_searching(&self) -> bool {
@@ -369,19 +391,38 @@ impl Studio {
         self.takes_focus = false;
     }
 
-    /// Goes to the next text of the list, or to the previous one. After the last one comes the next file.
+    /// Goes to the next text of the list, or to the previous one.
     pub fn step(&mut self, is_forward: bool) {
+        if let Some(next) = self.next(is_forward) {
+            self.select(next);
+        }
+    }
+
+    /// The next text of the list. After the last one come the other files, up to a text that the filter keeps.
+    pub fn next(&self, is_forward: bool) -> Option<Place> {
         let is_next = |place: &&Place| if is_forward { **place > self.current } else { **place < self.current };
         let next = if is_forward { self.rows.iter().find(is_next) } else { self.rows.iter().rfind(is_next) };
-        if let Some(&next) = next {
+        if next.is_some() || self.is_searching() {
+            return next.copied();
+        }
+        let is_wanted = |place: &Place| self.is_wanted(*place);
+        if is_forward {
+            let files = self.current.file + 1..self.files.len();
+            files.flat_map(|file| places(&self.project, file)).find(is_wanted)
+        } else {
+            let files = (0..self.current.file).rev();
+            files.flat_map(|file| places(&self.project, file).rev()).find(is_wanted)
+        }
+    }
+
+    /// Goes to the first text that the filter keeps, wherever it is in the game.
+    pub fn go_to_wanted(&mut self) {
+        let next = self.next(true).or_else(|| {
+            let mut places = (0..self.files.len()).flat_map(|file| places(&self.project, file));
+            places.find(|&place| self.is_wanted(place))
+        });
+        if let Some(next) = next {
             self.select(next);
-        } else if !self.is_searching() {
-            let file = self.current.file;
-            let next = if is_forward { file.checked_add(1) } else { file.checked_sub(1) };
-            if let Some(file) = next.filter(|&file| file < self.coverages.len()) {
-                let line = if is_forward { 0 } else { self.project.documents()[file].lines.len() - 1 };
-                self.select(Place { file, line });
-            }
         }
     }
 
@@ -390,7 +431,7 @@ impl Studio {
         if let Err(error) = self.project.write(place, translation, is_draft) {
             self.message = Some(Message::Failed(error));
         }
-        self.coverages[place.file] = self.project.coverage(place.file);
+        self.files[place.file] = progress(&self.project, place.file);
         self.revision += 1;
         self.changed = Some(self.now);
     }
@@ -619,8 +660,18 @@ impl Stage {
     }
 }
 
+fn progress(project: &Project, file: usize) -> Progress {
+    let count =
+        |is_counted: fn(&Line) -> bool| project.documents()[file].lines.iter().filter(|line| is_counted(line)).count();
+    Progress {
+        coverage: project.coverage(file),
+        to_review: count(|line| line.is_draft),
+        wrong: count(|line| line.problem.is_some()),
+    }
+}
+
 /// The texts of a file.
-fn places(project: &Project, file: usize) -> impl Iterator<Item = Place> + use<> {
+fn places(project: &Project, file: usize) -> impl DoubleEndedIterator<Item = Place> + use<> {
     (0..project.documents()[file].lines.len()).map(move |line| Place { file, line })
 }
 

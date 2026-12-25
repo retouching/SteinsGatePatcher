@@ -8,10 +8,10 @@ use eframe::egui::{
     Rect, Response, RichText, Role, ScrollArea, Sense, Stroke, TextBuffer, TextEdit, TextStyle, TextWrapMode, Ui,
     WidgetInfo, WidgetText, pos2, vec2,
 };
-use sgp_engine::{Coverage, Place, find_words};
+use sgp_engine::{Place, find_words};
 
 use super::view::{View, search_id, writing, writing_font, written};
-use super::{Chapter, Filter};
+use super::{Chapter, Filter, Progress};
 use crate::language::{self, Language};
 use crate::theme::{self, Kind};
 use crate::widgets::{self, Choices, Icon, Search, caption, line_of, within, within_color};
@@ -80,7 +80,7 @@ impl View<'_> {
             Some(folder) => (language::chapter(folder), format!("{name} · "), progress),
             None => (name, String::new(), progress),
         };
-        let share = progress.share();
+        let share = progress.coverage.share();
         let detail = format!("{detail}{}", self.t.percent(share));
         let response = ui.interact(area, file_id(), Sense::click());
         response.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{title}, {detail}")));
@@ -112,8 +112,8 @@ impl View<'_> {
             let mut one = |ui: &mut Ui, file: usize, is_inside: bool| {
                 let document = &studio.project.documents()[file];
                 let is_current = file == studio.current.file;
-                let coverage = studio.sum([file]);
-                let entry = Entry { name: t.file(&document.name), coverage, is_inside, is_current, is_open: None };
+                let state = studio.sum([file]);
+                let entry = Entry { name: t.file(&document.name), state, is_inside, is_current, is_open: None };
                 if entry.show(ui, t).clicked() {
                     chosen = Some(file);
                 }
@@ -126,7 +126,7 @@ impl View<'_> {
                 let is_open = studio.open_chapter == Some(number);
                 let entry = Entry {
                     name: language::chapter(folder),
-                    coverage: studio.sum(chapter.files.iter().copied()),
+                    state: studio.sum(chapter.files.iter().copied()),
                     is_inside: false,
                     is_current: false,
                     is_open: Some(is_open),
@@ -148,13 +148,7 @@ impl View<'_> {
     fn rows(&mut self, ui: &mut Ui) {
         let t = self.t;
         if self.studio.rows.is_empty() {
-            let message = match self.studio.filter {
-                Filter::All => t.nothing_found(),
-                Filter::ToDo => t.nothing_to_do(),
-                Filter::ToReview => t.nothing_to_review(),
-                Filter::Problems => t.no_problem(),
-            };
-            widgets::nothing(ui, message);
+            self.no_row(ui);
             return;
         }
         let names = if self.studio.is_searching() { self.widest_name(ui) } else { 0.0 };
@@ -190,6 +184,33 @@ impl View<'_> {
             self.studio.select(place);
         } else if let Some(place) = moved {
             self.studio.browse(place);
+        }
+    }
+
+    /// Why the list is empty: what is looked for can be in the other files.
+    fn no_row(&mut self, ui: &mut Ui) {
+        let (t, studio) = (self.t, &mut *self.studio);
+        if studio.is_searching() {
+            let is_filtered = studio.filter != Filter::All;
+            let text = if is_filtered { t.nothing_found_here() } else { t.nothing_found() };
+            if widgets::nothing(ui, text, is_filtered.then_some(t.look_in_all())) {
+                studio.set_filter(Filter::All);
+            }
+            return;
+        }
+        let here = match studio.filter {
+            Filter::All | Filter::ToDo => t.nothing_to_do(),
+            Filter::ToReview => t.nothing_to_review(),
+            Filter::Problems => t.no_problem(),
+        };
+        match studio.wanted_elsewhere() {
+            (texts, files) if texts > 0 && studio.filter != Filter::All => {
+                let text = format!("{here}\n{}", t.elsewhere(texts, files));
+                if widgets::nothing(ui, &text, Some(t.go_there())) {
+                    studio.go_to_wanted();
+                }
+            }
+            _ => _ = widgets::nothing(ui, here, None),
         }
     }
 
@@ -246,7 +267,7 @@ impl View<'_> {
         let mark = pos2(left + 2.0, middle);
         match (&line.problem, is_translated, line.is_draft) {
             (Some(_), ..) => warning(ui, mark),
-            (None, true, true) => _ = ui.painter().circle_stroke(mark, 3.0, Stroke::new(1.6, theme::GLOW)),
+            (None, true, true) => ring(ui, mark),
             (None, true, false) => _ = ui.painter().circle_filled(mark, 2.8, theme::GLOW),
             (None, false, _) => {}
         }
@@ -375,12 +396,14 @@ impl View<'_> {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             // The light is on what comes next, once there is something to keep.
             let is_done = !translation.is_empty() && problem.is_none();
+            let is_last = self.studio.next(true).is_none();
             let kind = if is_done { Kind::Primary } else { Kind::Secondary };
-            let next = theme::button(ui, kind, t.next());
+            let next = theme::button_if(ui, !is_last, kind, t.next(), vec2(0.0, 36.0));
             if next.clicked() {
                 self.studio.finish();
             }
-            widgets::explain(next, t.next_help());
+            let last = if self.studio.is_searching() { t.last_found() } else { t.last_text() };
+            widgets::explain(next, if is_last { last } else { t.next_help() });
             let review = ui.add_enabled_ui(!translation.is_empty(), |ui| widgets::toggle(ui, t.to_review(), is_draft));
             let review = review.inner.on_disabled_hover_text(t.write_first());
             if review.clicked() {
@@ -498,6 +521,11 @@ fn warning(ui: &Ui, centre: Pos2) {
     ui.painter().galley(centre - mark.size() / 2.0, mark, theme::BAD);
 }
 
+/// A translation that someone should look at again.
+fn ring(ui: &Ui, centre: Pos2) {
+    ui.painter().circle_stroke(centre, 3.0, Stroke::new(1.6, theme::GLOW));
+}
+
 /// A number that ends at a place. Returns its width.
 fn number(ui: &Ui, text: &str, right_centre: Pos2, color: Color32) -> f32 {
     let text = ui.painter().layout_job(theme::small_figures(ui, text, color));
@@ -519,7 +547,7 @@ fn chevron(is_open: bool) -> Icon {
 /// A file or a chapter of the list.
 struct Entry {
     name: String,
-    coverage: Coverage,
+    state: Progress,
     /// The file is under the name of its chapter.
     is_inside: bool,
     is_current: bool,
@@ -528,12 +556,14 @@ struct Entry {
 }
 
 impl Entry {
-    /// The name on the left, the translated part on the right.
+    /// The name on the left. On the right, what is left to look at, then the translated part.
     fn show(self, ui: &mut Ui, t: Language) -> Response {
-        let Self { name, coverage, is_inside, is_current, is_open } = self;
+        const GAP: f32 = 12.0;
+        let Self { name, state, is_inside, is_current, is_open } = self;
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ENTRY), Sense::click());
+        let Progress { coverage, to_review, wrong } = state;
         let share = t.percent(coverage.share());
-        let words = format!("{name}, {share}");
+        let words = format!("{name}, {share}{}", t.left(to_review, wrong));
         response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &words));
         ui.ctx().accesskit_node_builder(response.id, |node| match is_open {
             Some(is_open) => node.set_expanded(is_open),
@@ -541,8 +571,16 @@ impl Entry {
         });
         widgets::line_back(ui, &response, is_current);
         let middle = rect.center().y;
-        number(ui, &share, pos2(rect.right() - 26.0, middle), theme::FAINT);
-        let right = rect.right() - percent_width(ui) - 38.0;
+        let mut right = rect.right() - 26.0;
+        number(ui, &share, pos2(right, middle), theme::FAINT);
+        right -= percent_width(ui) + GAP;
+        for (count, mark) in [(to_review, ring as fn(&Ui, Pos2)), (wrong, warning)] {
+            if count > 0 {
+                right -= number(ui, &t.number(count), pos2(right, middle), theme::SOFT) + 8.0;
+                mark(ui, pos2(right, middle));
+                right -= GAP;
+            }
+        }
         let left = rect.left() + if is_inside { 24.0 } else { 8.0 };
         let text = match (is_inside, is_current) {
             (true, false) => theme::body(&name),

@@ -113,15 +113,20 @@ texts! {
     to_review: "To review", "À revoir";
     with_problems: "Problems", "Problèmes";
     nothing_found: "No text has these words.", "Aucun texte ne contient ces mots.";
+    nothing_found_here: "No text of this filter has these words.", "Aucun texte de ce filtre ne contient ces mots.";
+    look_in_all: "Look in all the texts", "Chercher dans tous les textes";
     nothing_to_do: "Everything is translated here.", "Tout est traduit ici.";
     nothing_to_review: "Nothing to review here.", "Rien à revoir ici.";
     no_problem: "No problem here.", "Aucun problème ici.";
+    go_there: "Go to the first one", "Aller au premier";
     official: "Original", "Original";
     translation: "Translation", "Traduction";
     former: "The game used to say:", "Avant, le jeu disait :";
     next: "Next", "Suivant";
     next_help: "Enter or Ctrl + ↓\nCtrl + ↑: previous text\nShift + Enter: new line",
         "Entrée ou Ctrl + ↓\nCtrl + ↑\u{a0}: texte précédent\nMaj + Entrée\u{a0}: nouvelle ligne";
+    last_text: "This is the last text.", "C’est le dernier texte.";
+    last_found: "This is the last text found.", "C’est le dernier texte trouvé.";
     copy_original: "Start from the original", "Partir de l’original";
     copy_original_help: "Puts the original in the field, for you to change.",
         "Met l’original dans le champ, à vous de le modifier.";
@@ -143,6 +148,8 @@ texts! {
     shown_pictures: "Pictures to show", "Images à afficher";
     list_of_pictures: "List of pictures", "Liste des images";
     no_picture: "No picture has this name.", "Aucune image n’a ce nom.";
+    no_picture_here: "No picture of this filter has this name.", "Aucune image de ce filtre n’a ce nom.";
+    look_in_all_pictures: "Look in all the pictures", "Chercher dans toutes les images";
     nothing_replaced: "No picture is replaced yet.", "Aucune image n’est encore remplacée.";
     is_replaced: "Replaced", "Remplacée";
     is_ignored: "Ignored", "Ignorée";
@@ -362,6 +369,34 @@ impl Language {
             English => format!("Texts of {file}"),
             French => format!("Textes de {file}"),
         }
+    }
+
+    /// The texts that a filter keeps are not in the file on the screen.
+    pub fn elsewhere(self, texts: usize, files: usize) -> String {
+        let count = self.number(texts);
+        match (self, texts, files) {
+            (English, 1, _) => "1 text is in another file.".into(),
+            (English, _, 1) => format!("{count} texts are in another file."),
+            (English, ..) => format!("{count} texts are in {files} other files."),
+            (French, 1, _) => "1 texte est dans un autre fichier.".into(),
+            (French, _, 1) => format!("{count} textes sont dans un autre fichier."),
+            (French, ..) => format!("{count} textes sont dans {files} autres fichiers."),
+        }
+    }
+
+    /// What is left to look at in a file.
+    pub fn left(self, to_review: usize, wrong: usize) -> String {
+        let mut left = String::new();
+        if to_review > 0 {
+            left += &match self {
+                English => format!(", {to_review} to review"),
+                French => format!(", {to_review} à revoir"),
+            };
+        }
+        if wrong > 0 {
+            left += &format!(", {}", self.problems(wrong));
+        }
+        left
     }
 
     /// What is lost if the window closes now. The notes are the only thing left when no text has changed.
