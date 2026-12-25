@@ -36,6 +36,8 @@ enum Thumbnail {
 pub struct Gallery {
     /// Read when the list is first opened.
     pictures: Vec<Picture>,
+    /// All those that were replaced since. They stay in the list, to be replaced again.
+    replaced: HashSet<String>,
     pub wanted: Wanted,
     /// Part of the names to list.
     pub search: String,
@@ -59,6 +61,7 @@ impl Default for Gallery {
     fn default() -> Self {
         Self {
             pictures: Vec::new(),
+            replaced: HashSet::new(),
             wanted: Wanted::WithWords,
             search: String::new(),
             rows: Vec::new(),
@@ -91,8 +94,15 @@ impl Gallery {
             pictures.extend(project.pictures(archive)?);
         }
         for archive in OTHERS {
-            pictures.extend(project.pictures(archive)?.into_iter().filter(|picture| picture.own.is_some()));
+            let is_listed = |picture: &Picture| picture.own.is_some() || self.replaced.contains(&picture.name);
+            pictures.extend(project.pictures(archive)?.into_iter().filter(is_listed));
         }
+        let replaced = pictures.iter().filter(|picture| picture.own.is_some());
+        self.replaced.extend(replaced.map(|picture| picture.name.clone()));
+        // The numbers change when a file comes or leaves. The selected picture stays the same one.
+        let selected = self.pictures.get(self.selected).map(|picture| &picture.name);
+        let place = selected.and_then(|name| pictures.iter().position(|picture| picture.name == *name));
+        self.selected = place.unwrap_or(0);
         self.pictures = pictures;
         self.list();
         Ok(())

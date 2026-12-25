@@ -214,6 +214,9 @@ texts! {
     another_picture: "Your new picture has taken the place of the former one.", "Votre nouvelle image a pris la place de l’ancienne.";
     put_former_back: "Put the former one back", "Remettre l’ancienne";
     not_put_back: "Your picture could not be put back", "Votre image n’a pas pu être remise";
+    only_here: "It is only in this window now.", "Elle n’est plus que dans cette fenêtre.";
+    picture_would_be_lost: "If you quit now, your picture is lost.",
+        "Si vous quittez maintenant, votre image est perdue.";
     one_picture: "Drop one picture at a time.", "Déposez une seule image à la fois.";
     nothing_to_drop: "You can’t drop a file here", "Vous ne pouvez pas déposer de fichier ici";
     nothing_to_drop_help: "To replace a picture, open Pictures first.", "Pour remplacer une image, ouvrez d’abord Images.";

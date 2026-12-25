@@ -654,6 +654,8 @@ pub enum Icon {
     Back,
     Search,
     Copy,
+    /// Puts a copy on the disk.
+    Save,
     /// Opens a list.
     Down,
     /// Closes it.
@@ -700,6 +702,11 @@ impl Icon {
                 let sheet = |x: f32, y: f32| Rect::from_min_size(at(x, y), vec2(8.0, 9.0));
                 painter.rect_stroke(sheet(-2.0, -2.5), 2, stroke, StrokeKind::Middle);
                 line(&[(-4.0, 3.0), (-6.0, 3.0), (-6.0, -6.5), (2.0, -6.5), (2.0, -4.5)]);
+            }
+            Self::Save => {
+                line(&[(0.0, -6.5), (0.0, 2.0)]);
+                line(&[(-3.5, -1.5), (0.0, 2.0), (3.5, -1.5)]);
+                line(&[(-6.0, 2.5), (-6.0, 5.5), (6.0, 5.5), (6.0, 2.5)]);
             }
             Self::Down => line(&[(-4.0, -2.0), (0.0, 2.0), (4.0, -2.0)]),
             Self::Up => line(&[(-4.0, 2.0), (0.0, -2.0), (4.0, 2.0)]),

@@ -1,7 +1,7 @@
 //! The list of pictures, and what can be done with one of them.
 
 use eframe::egui::{Align, Id, InputState, Key, Label, Layout, Modifiers, Rect, ScrollArea, Sense, Ui, pos2, vec2};
-use sgp_engine::{Picture, Place, ProblemKind};
+use sgp_engine::{Picture, Place};
 
 use super::WantedPictures;
 use super::cards::{self, Card, Grid, Shown};
@@ -12,7 +12,8 @@ use crate::button::{self, Button};
 use crate::language;
 use crate::system::Choice;
 use crate::theme;
-use crate::widgets::{self, Search, caption, within, within_color};
+use crate::view::is_one_click;
+use crate::widgets::{self, Icon, Search, caption, within, within_color};
 
 /// Height of a field for the words of a picture, and of the switch that goes under it.
 const WORD: f32 = button::HEIGHT;
@@ -177,18 +178,18 @@ impl View<'_> {
         let Some(picture) = self.studio.gallery.current().cloned() else { return };
         let line = self.screen_choice(ui, header);
         self.title_of_the_picture(ui, line, &picture);
-        let size = self.studio.gallery.size(&self.studio.project);
-
-        let is_placed = picture.own.is_some() && self.studio.placed.as_ref() == Some(&picture.name);
-        let is_broken = picture.own.is_some() && picture.problem.is_none() && self.studio.is_broken();
-        let unreadable = t.problem(&ProblemKind::BadPicture(String::new()));
-        let told = match is_broken {
-            true => &unreadable,
-            false if is_placed => t.replaced_help(),
-            false => "",
+        let problem = picture.problem.as_ref().map(|problem| t.problem(problem));
+        let (has_former, is_replaced) = (self.studio.has_former(&picture.name), picture.is_replaced());
+        let placed = match (is_replaced, has_former) {
+            (true, false) => t.replaced_help(),
+            (true, true) => t.another_picture(),
+            (false, _) => t.original_is_back(),
         };
-        widgets::announce(ui, "picture", told, is_broken);
-        let words = self.studio.project.words_in(&picture.name);
+        let is_new = self.studio.placed.as_ref() == Some(&picture.name);
+        let told = problem.as_deref().or(is_new.then_some(placed));
+        widgets::announce(ui, "picture", told.unwrap_or_default(), false);
+        let words = self.studio.gallery.words_to_write(&self.studio.project).to_vec();
+        let mut is_wanted_back = false;
         let list = ScrollArea::vertical().auto_shrink(false).id_salt(&picture.name);
         // Away from the round corners.
         let list = list.scroll_bar_rect(panel.shrink2(vec2(0.0, 9.0)));
@@ -197,15 +198,20 @@ impl View<'_> {
             ui.spacing_mut().scroll.bar_outer_margin = -8.0;
             list.show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 4.0;
-                if picture.own.is_some() {
-                    let (text, color) = match &picture.problem {
-                        Some(problem) => (t.problem(problem), theme::BAD),
-                        None if is_broken => (unreadable, theme::BAD),
-                        None => (t.replaced_help().to_owned(), theme::SOFT),
-                    };
-                    ui.add(Label::new(theme::body(text).color(color)).wrap());
+                if let Some(problem) = problem {
+                    ui.add(Label::new(theme::body(problem).color(theme::BAD)).wrap());
+                }
+                if is_replaced {
+                    ui.add(Label::new(theme::body(t.replaced_help())).wrap());
+                    // The way back to the one that was there before.
+                    if has_former {
+                        ui.add_space(4.0);
+                        is_wanted_back = is_one_click(&ui.add(Button::new(t.put_former_back())));
+                    }
                 } else if words.is_empty() {
-                    ui.add(Label::new(theme::body(t.without_words())).wrap());
+                    if picture.problem.is_none() {
+                        ui.add(Label::new(theme::body(t.without_words())).wrap());
+                    }
                 } else if let Some((path, (line, problem))) = words.first().and_then(|place| {
                     let document = &self.studio.project.documents()[place.file];
                     Some((document.path.clone(), document.error.clone()?))
@@ -232,22 +238,39 @@ impl View<'_> {
         });
         within(ui, footer, |ui| {
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                if ui.add(Button::new(t.save_picture()).help(t.save_picture_help())).clicked() {
-                    self.studio.export_picture();
-                }
-                if picture.own.is_some() && ui.add(Button::new(t.restore_picture())).clicked() {
-                    self.studio.remove_picture();
-                }
-                let size = size.map(|size| t.size_of_the_picture(size));
+                // In the order that someone draws one: save it, put the new one in its place, go back.
+                let size = self.studio.gallery.size(&self.studio.project).map(|size| t.size_of_the_picture(size));
                 let replace = Button::new(t.replace_picture());
                 let replace = size.as_ref().map_or(replace, |size| replace.help(size));
-                button::at_the_end(ui, replace.width(ui));
+                let back = match &picture.own {
+                    Some(_) => Some(t.restore_picture()),
+                    None => has_former.then_some(t.put_yours_back()),
+                };
+                let back = back.map(Button::new);
+                let gap = ui.spacing().item_spacing.x;
+                let others = replace.width(ui) + back.map_or(0.0, |back| gap + back.width(ui));
+                let save = Button::new(t.save_picture()).help(t.save_picture_help());
+                let has_words = save.width(ui) + gap + others <= ui.available_width();
+                if ui.add(if has_words { save } else { save.without_words(Icon::Save) }).clicked() {
+                    self.studio.export_picture();
+                }
                 if ui.add(replace).clicked() {
                     self.studio.replacing = Some(picture.name.clone());
                     self.actions.push(Action::Choose(Choice::Picture));
                 }
+                // The other way back comes in its place.
+                if back.is_some_and(|back| is_one_click(&ui.add(back))) {
+                    if picture.own.is_some() {
+                        self.studio.remove_picture();
+                    } else {
+                        is_wanted_back = true;
+                    }
+                }
             });
         });
+        if is_wanted_back {
+            self.studio.put_back(&picture.name);
+        }
     }
 
     /// The name of a picture, then that of its file and its size as long as there is room for them.

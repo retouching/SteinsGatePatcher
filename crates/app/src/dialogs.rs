@@ -416,23 +416,21 @@ fn show_unsaved(ui: &Ui, t: Language, studio: &mut Studio, actions: &mut Vec<Act
         actions.push(Action::Quit);
         return false;
     }
-    let (title, reason, lost) = match (&studio.unsaved, &studio.message) {
-        (None, Some(Message::NotPutBack(_, error))) => (t.not_put_back(), t.error_in_the_studio(error), None),
+    let (title, reason, lost) = match (&studio.unsaved, studio.refusal()) {
+        (None, Some(error)) => (t.not_put_back(), t.error_in_the_studio(error), t.picture_would_be_lost().to_owned()),
         (unsaved, _) => {
             let reason = unsaved.as_ref().map_or_default(|error| t.error_in_the_studio(error));
             let mut lost = t.would_be_lost(studio.project.changes(), studio.has_unsaved_notes());
             if studio.holds_a_picture() {
-                lost += &format!("\n{}.", t.not_put_back());
+                lost += &format!("\n{}", t.picture_would_be_lost());
             }
-            (t.not_saved_title(), reason, Some(lost))
+            (t.not_saved_title(), reason, lost)
         }
     };
     let content = |ui: &mut Ui| {
         ui.set_width(ui.available_width());
         ui.add(Label::new(theme::body(reason).color(theme::TEXT)).wrap());
-        if let Some(lost) = lost {
-            ui.add(Label::new(theme::body(lost)).wrap());
-        }
+        ui.add(Label::new(theme::body(lost)).wrap());
         None
     };
     let mut quits = false;

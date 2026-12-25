@@ -12,7 +12,7 @@ mod viewer;
 mod watch;
 
 use std::cell::OnceCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -105,19 +105,26 @@ pub enum Message {
     NotSaved,
     /// The translation could not go in a file for the players.
     NotExported(Error),
-    /// A picture cannot take the place of the one of the game.
-    Refused(ProblemKind),
+    /// A file cannot take the place of this picture of the game.
+    Refused {
+        picture: String,
+        problem: ProblemKind,
+    },
     /// Several pictures cannot take the place of one.
     TooManyPictures,
     /// This desktop has no file chooser.
     NoChooser,
     /// A file was written.
     Written(PathBuf),
-    /// The picture of the game is back, or another one came, in the place of this one.
-    Removed(Kept),
-    Replaced(Kept),
-    /// This one could not come back. It is nowhere else.
-    NotPutBack(Kept, Error),
+    /// The picture of the translation could not come back. `Studio::refusal_of` tells why.
+    NotPutBack(String),
+}
+
+/// A picture of the translation that has left its place. It is nowhere else.
+struct Former {
+    kept: Kept,
+    /// Why it could not come back, once someone asked for it.
+    refusal: Option<Error>,
 }
 
 /// What the translators write for themselves, while it is on the screen or not saved yet.
@@ -161,6 +168,8 @@ pub struct Studio {
     thumbnails: Thumbnails,
     /// The picture that waits for the file being chosen.
     pub replacing: Option<String>,
+    /// The last one that left the place of each picture, as long as the studio is open.
+    former: BTreeMap<String, Former>,
     /// The screen shows the translation, and not the official text.
     pub is_translated: bool,
     /// The screen takes the whole window.
@@ -171,7 +180,7 @@ pub struct Studio {
     pub unsaved: Option<Error>,
     /// How many times someone was told that the last action failed: the same words are said again.
     pub told: u32,
-    /// The picture that has just taken the place of the one of the game: nothing else says it.
+    /// The last picture that took a place or left it: what is said next to it is new.
     pub placed: Option<String>,
     /// The folder could not be read the last time.
     is_unread: bool,
@@ -215,6 +224,7 @@ impl Studio {
             gallery: Gallery::default(),
             thumbnails: Thumbnails::new(project.menus().len()),
             replacing: None,
+            former: BTreeMap::new(),
             is_translated: true,
             is_large: false,
             stage: Stage::new(ctx, game),
@@ -352,13 +362,29 @@ impl Studio {
     /// Follows the files and the drawings.
     pub fn update(&mut self, ctx: &Context) {
         self.now = ctx.input(|input| input.time);
+        let mut unreadable = Vec::new();
         for Drawn { subject, result } in self.stage.receive() {
+            if let Err(Error::BadTranslation { file, .. }) = &result {
+                unreadable.push(file.clone());
+            }
             match subject {
                 Subject::Picture(name) => self.gallery.keep(ctx, name, result),
                 Subject::Menu(menu, version) => self.thumbnails.keep(ctx, menu, version, result),
                 Subject::Screen(_) => {}
             }
         }
+        let is_unreadable = |error: &mut Error| matches!(error, Error::BadTranslation { .. });
+        if let Some(Error::BadTranslation { file, .. }) = self.stage.failure.take_if(is_unreadable) {
+            unreadable.push(file);
+        }
+        self.leave_out(&unreadable);
+        // What a picture has to be leaves with it.
+        let shown = self.gallery.current().filter(|_| self.part == Part::Pictures).map(|picture| &picture.name);
+        self.message.take_if(|message| match message {
+            Message::Refused { picture, .. } => shown != Some(&*picture),
+            Message::TooManyPictures => shown.is_none(),
+            _ => false,
+        });
         // Someone who left for another window has stopped typing. The time stops too while this one is hidden.
         let is_left = !ctx.input(|input| input.raw.focused);
         if self.changed.is_some_and(|changed| is_left || self.now >= changed + PAUSE) {
@@ -374,6 +400,20 @@ impl Studio {
         let next = [self.changed.map(|at| at + PAUSE), self.can_try_again().then_some(self.looked + PATIENCE)];
         if let Some(next) = next.into_iter().flatten().reduce(f64::min) {
             ctx.request_repaint_after(Duration::from_secs_f64((next - self.now).max(0.01)));
+        }
+    }
+
+    /// Some pictures of the translation turned out to be unreadable once they were drawn. Those of the game come back.
+    fn leave_out(&mut self, files: &[String]) {
+        let mut has_changed = false;
+        for file in files {
+            match self.project.leave_out(file) {
+                Ok(is_one) => has_changed |= is_one,
+                Err(error) => self.tell(Message::Failed(error)),
+            }
+        }
+        if has_changed {
+            self.renew();
         }
     }
 
@@ -442,15 +482,15 @@ impl Studio {
         if let Err(error) = self.gallery.renew(&self.project) {
             self.tell(Message::Failed(error));
         }
+        // Someone can have put a file back by hand.
+        self.former.retain(|_, former| !former.kept.is_there());
+        let is_over =
+            |message: &mut Message| matches!(message, Message::NotPutBack(name) if !self.former.contains_key(name));
+        self.message.take_if(is_over);
     }
 
-    /// Says something, unless a picture that is nowhere else is on the screen: it would be lost.
     pub fn tell(&mut self, message: Message) {
-        let holds_a_picture =
-            |message: &Message| matches!(message, Message::Removed(_) | Message::Replaced(_) | Message::NotPutBack(..));
-        if !self.message.as_ref().is_some_and(holds_a_picture) {
-            self.message = Some(message);
-        }
+        self.message = Some(message);
     }
 
     /// The message leaves. What could not be saved comes after it, if the message was about something else.
@@ -465,18 +505,9 @@ impl Studio {
         }
     }
 
-    /// Why nothing is on the screen, unless someone has closed the message that says it, or the words under the
-    /// screen already do.
+    /// Why nothing is on the screen, unless someone has closed the message that says it.
     pub fn failure(&self) -> Option<&Error> {
-        let is_said = self.stage.is_told || self.is_broken() && !self.is_large;
-        self.stage.failure.as_ref().filter(|_| !is_said)
-    }
-
-    /// Whether the picture that should be on the screen is a replaced one, and cannot be read: its file has the right
-    /// size, and the rest of it can still be missing.
-    pub fn is_broken(&self) -> bool {
-        let is_own = self.part == Part::Pictures && self.is_translated;
-        is_own && matches!(self.stage.failure, Some(Error::BadTranslation { .. }))
+        self.stage.failure.as_ref().filter(|_| !self.stage.is_told)
     }
 
     /// Whether something is written over the screen.
@@ -484,9 +515,24 @@ impl Studio {
         self.message.is_some() || self.failure().is_some()
     }
 
-    /// Whether a picture could not come back, and is nowhere else.
+    /// Whether the picture that has left this place can come back.
+    pub fn has_former(&self, name: &str) -> bool {
+        self.former.contains_key(name)
+    }
+
+    /// Why the picture that someone wants back in this place could not come.
+    pub fn refusal_of(&self, name: &str) -> Option<&Error> {
+        self.former.get(name)?.refusal.as_ref()
+    }
+
+    /// The same for the first one of them.
+    pub fn refusal(&self) -> Option<&Error> {
+        self.former.values().find_map(|former| former.refusal.as_ref())
+    }
+
+    /// Whether a picture that someone wants back could not come, and is nowhere else.
     pub fn holds_a_picture(&self) -> bool {
-        matches!(self.message, Some(Message::NotPutBack(..)))
+        self.refusal().is_some()
     }
 
     pub fn is_saved(&self) -> bool {
@@ -882,15 +928,12 @@ impl Studio {
         }
     }
 
-    /// Tries again to put back a picture that could not be, before anything else takes its message.
-    /// Whether it is still nowhere else.
+    /// Tries again to put back the pictures that could not be, before the studio leaves. Whether one is still nowhere
+    /// else.
     pub fn is_holding(&mut self) -> bool {
-        if self.holds_a_picture() {
-            let selected = self.gallery.current().map(|picture| picture.name.clone());
-            self.put_back();
-            // What was asked is about the selected picture, and not about the one that came back.
-            selected.iter().for_each(|name| self.gallery.select_named(name));
-        }
+        let is_wanted = |former: &Former| former.refusal.is_some();
+        let wanted = self.former.iter().filter(|(_, former)| is_wanted(former)).map(|(name, _)| name.clone());
+        wanted.collect::<Vec<_>>().iter().for_each(|name| self.put_back(name));
         self.holds_a_picture()
     }
 
@@ -905,19 +948,14 @@ impl Studio {
 
     /// Puts a PNG file in the place of the selected picture.
     pub fn replace_picture(&mut self, file: &Path) {
-        if self.is_holding() {
-            return;
-        }
+        let Some(name) = self.selected_picture() else { return };
         self.save();
-        self.change_picture(|project, name| {
-            let kept = project.keep_picture(name)?;
-            let done = project.import_picture(name, file);
-            Ok(match (kept, done) {
-                (Some(kept), _) if !kept.is_there() => Some(Message::Replaced(kept)),
-                (_, Err(error)) => return Err(error),
-                (_, Ok(done)) => done.err().map(Message::Refused),
-            })
-        });
+        let message = match self.change(&name, |project| project.import_picture(&name, file)) {
+            Ok(Ok(())) => None,
+            Ok(Err(problem)) => Some(Message::Refused { picture: name.clone(), problem }),
+            Err(error) => Some(Message::Failed(error)),
+        };
+        self.tell_about(&name, message);
     }
 
     /// The same for what was dropped on the window.
@@ -925,55 +963,52 @@ impl Studio {
         match files {
             [] => {}
             [file] => self.replace_picture(file),
-            _ => {
-                if !self.is_holding() {
-                    self.message = Some(Message::TooManyPictures);
-                }
-            }
+            _ => self.tell(Message::TooManyPictures),
         }
     }
 
     /// Goes back to the picture of the game.
     pub fn remove_picture(&mut self) {
-        if self.is_holding() {
-            return;
-        }
-        self.change_picture(|project, name| {
-            let kept = project.keep_picture(name)?;
-            let done = project.remove_picture(name);
-            Ok(match kept.filter(|kept| !kept.is_there()) {
-                Some(kept) => Some(Message::Removed(kept)),
-                None => done.map(|()| None)?,
-            })
-        });
+        let Some(name) = self.selected_picture() else { return };
+        let result = self.change(&name, |project| project.remove_picture(&name));
+        self.tell_about(&name, result.err().map(Message::Failed));
     }
 
-    /// Puts back the picture that has just left.
-    pub fn put_back(&mut self) {
-        let Some(Message::Removed(kept) | Message::Replaced(kept) | Message::NotPutBack(kept, _)) = self.message.take()
-        else {
-            return;
+    /// Puts back the picture that has left this place. The one that is there leaves in its turn.
+    pub fn put_back(&mut self, name: &str) {
+        let Some(mut former) = self.former.remove(name) else { return };
+        let message = match self.change(name, |project| project.put_back(&former.kept)) {
+            Ok(()) => None,
+            Err(error) if former.kept.is_there() => Some(Message::Failed(error)),
+            Err(error) => {
+                former.refusal = Some(error);
+                self.former.insert(name.to_owned(), former);
+                Some(Message::NotPutBack(name.to_owned()))
+            }
         };
-        let name = kept.picture.clone();
-        self.change(&name, |project, _| match project.put_back(&kept) {
-            Err(error) if !kept.is_there() => Ok(Some(Message::NotPutBack(kept, error))),
-            done => done.map(|()| None),
-        });
-        self.gallery.select_named(&name);
+        self.tell_about(name, message);
+        self.gallery.select_named(name);
     }
 
-    /// Changes what takes the place of the selected picture, then says how it went.
-    fn change_picture(&mut self, change: impl FnOnce(&mut Project, &str) -> Result<Option<Message>>) {
-        let Some(name) = self.gallery.current().map(|picture| picture.name.clone()) else { return };
-        self.change(&name, change);
+    fn selected_picture(&self) -> Option<String> {
+        self.gallery.current().map(|picture| picture.name.clone())
     }
 
-    fn change(&mut self, name: &str, change: impl FnOnce(&mut Project, &str) -> Result<Option<Message>>) {
-        let turn = self.turns.texts();
-        let message = change(&mut self.project, name).unwrap_or_else(|error| Some(Message::Failed(error)));
-        drop(turn);
+    /// Changes what takes the place of a picture, and keeps what leaves it.
+    fn change<T>(&mut self, name: &str, change: impl FnOnce(&mut Project) -> Result<T>) -> Result<T> {
+        let _turn = self.turns.texts();
+        let kept = self.project.keep_picture(name)?;
+        // Nobody waits any more for the one that could not come back.
+        self.former.entry(name.to_owned()).and_modify(|former| former.refusal = None);
+        let result = change(&mut self.project);
+        let left = kept.filter(|kept| !kept.is_there());
+        self.former.extend(left.map(|kept| (name.to_owned(), Former { kept, refusal: None })));
+        result
+    }
+
+    /// Says why a picture could not change. Texts that are not saved keep their message when it did.
+    fn tell_about(&mut self, name: &str, message: Option<Message>) {
         self.placed = message.is_none().then(|| name.to_owned());
-        // Texts that are not saved keep their message when there is nothing else to say.
         self.message = message.or_else(|| self.unsaved.is_some().then_some(Message::NotSaved));
         self.gallery.has_changed(name);
         self.renew();
@@ -981,9 +1016,6 @@ impl Studio {
 
     /// Saves the selected picture as a model to draw another one from.
     pub fn export_picture(&mut self) {
-        if self.is_holding() {
-            return;
-        }
         let Some(picture) = self.gallery.current() else { return };
         self.message = Some(match self.project.export_picture(&picture.name, self.is_translated) {
             Ok(path) => Message::Written(path),

@@ -73,8 +73,8 @@ pub struct View<'a> {
 /// What the button of a message does.
 enum Answer {
     Open(PathBuf),
-    /// Puts back the picture that has just left.
-    PutBack,
+    /// Puts back the picture that has left this place.
+    PutBack(String),
     Save,
 }
 
@@ -229,9 +229,10 @@ impl View<'_> {
         let alone = |title: &str| [title.to_owned(), String::new()];
         match message {
             Message::Failed(error) | Message::Unread(error) => (t.failure_in_the_studio(error), None),
-            Message::NotPutBack(_, error) => {
-                let words = [t.not_put_back().to_owned(), t.error_in_the_studio(error)];
-                (words, Some((t.try_again(), Answer::PutBack)))
+            Message::NotPutBack(name) => {
+                let reason = self.studio.refusal_of(name).map(|error| t.error_in_the_studio(error));
+                let reason = format!("{} {}", t.only_here(), reason.unwrap_or_default());
+                ([t.not_put_back().to_owned(), reason], Some((t.try_again(), Answer::PutBack(name.clone()))))
             }
             Message::NotSaved => {
                 let reason = self.studio.unsaved.as_ref().map(|error| t.error_in_the_studio(error));
@@ -239,15 +240,13 @@ impl View<'_> {
                 ([t.not_saved_title().to_owned(), reason], Some((t.try_again(), Answer::Save)))
             }
             Message::NotExported(error) => (t.export_failure(error), None),
-            Message::Refused(problem) => (alone(&t.problem(problem)), None),
+            Message::Refused { problem, .. } => (alone(&t.problem(problem)), None),
             Message::TooManyPictures => (alone(t.one_picture()), None),
             Message::NoChooser => ([t.no_chooser(), t.no_chooser_help()].map(str::to_owned), None),
             Message::Written(path) => {
                 let folder = path.parent().unwrap_or(path).to_owned();
                 (alone(&t.written(path, self.studio.folder())), Some((t.open_folder(), Answer::Open(folder))))
             }
-            Message::Removed(_) => (alone(t.original_is_back()), Some((t.put_yours_back(), Answer::PutBack))),
-            Message::Replaced(_) => (alone(t.another_picture()), Some((t.put_former_back(), Answer::PutBack))),
         }
     }
 
@@ -255,9 +254,7 @@ impl View<'_> {
     /// when it comes or leaves.
     fn message(&mut self, ui: &mut Ui, area: Rect) {
         let t = self.t;
-        let is_good =
-            |message: &Message| matches!(message, Message::Written(_) | Message::Removed(_) | Message::Replaced(_));
-        let is_bad = !self.studio.message.as_ref().is_some_and(is_good);
+        let is_bad = !matches!(self.studio.message, Some(Message::Written(_)));
         let ([title, help], mut answer) = match (&self.studio.message, self.studio.failure()) {
             (Some(message), _) => self.words_of(message),
             (None, Some(error)) => (t.failure_in_the_studio(error), None),
@@ -321,7 +318,7 @@ impl View<'_> {
             return;
         }
         match wanted {
-            Some(Answer::PutBack) => self.studio.put_back(),
+            Some(Answer::PutBack(name)) => self.studio.put_back(&name),
             Some(Answer::Save) => self.studio.save_and_tell(),
             Some(Answer::Open(folder)) => {
                 self.actions.push(Action::Open(folder));

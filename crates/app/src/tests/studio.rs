@@ -8,6 +8,9 @@ use crate::app::Action;
 use crate::studio::Filter;
 use crate::widgets;
 
+/// Something that someone does, with its name.
+type Gesture<'a> = (&'a str, &'a dyn Fn(&mut Harness<'_, App>));
+
 /// A file of the translation that lacks its end.
 const UNREADABLE: &str = "format = 1\nname = ";
 
@@ -117,8 +120,36 @@ fn a_drawing_is_never_lost() {
     }
     assert_eq!(std::fs::read(&own).unwrap(), sign(200));
 
-    // Another picture takes its place, then a text cannot be saved: the drawing is still at hand.
+    // Whatever someone does next, it stays at hand.
     let other = bench.folder.path.join("other.png");
+    let gestures: [Gesture<'_>; 6] = [
+        ("a picture is saved", &|window| click(window, "Save as a PNG")),
+        ("the translation is exported", &|window| {
+            window.state_mut().chosen(Choice::Export, bench.folder.path.join("Esperanto-1.sgpatch"));
+        }),
+        ("another picture is refused", &|window| {
+            std::fs::write(&other, "not a picture").unwrap();
+            window.state_mut().studio.as_mut().unwrap().replacing = Some("system/SIGN".into());
+            window.state_mut().chosen(Choice::Picture, other.clone());
+        }),
+        ("two files are dropped", &|window| {
+            for _ in 0..2 {
+                window.input_mut().dropped_files.push(Arc::new(Dropped(other.clone())));
+            }
+        }),
+        ("the message is closed", &|window| click(window, "Close")),
+        ("Escape is pressed", &|window| press(window, &[Key::Escape])),
+    ];
+    click(&mut window, "Restore the original");
+    for (name, gesture) in gestures {
+        gesture(&mut window);
+        window.run_steps(4);
+        assert!(window.query_by_label("Put yours back").is_some(), "after {name}");
+    }
+    click(&mut window, "Put yours back");
+    assert_eq!(std::fs::read(&own).unwrap(), sign(200));
+
+    // Another picture takes its place, then a text cannot be saved: the drawing is still at hand.
     std::fs::write(&other, sign(90)).unwrap();
     drop_on(&mut window, &other);
     assert_eq!(std::fs::read(&own).unwrap(), sign(90));
@@ -149,7 +180,7 @@ fn the_window_does_not_close_over_a_drawing() {
     std::fs::create_dir(&scene).unwrap();
     state(&mut window).write(Place { file: 0, line: 1 }, "J’ouvre.", false);
     assert!(is_kept_open(&mut window));
-    assert!(window.query_all_by_label_contains("1 text is lost.\nYour picture could not be put back.").count() > 0);
+    assert!(window.query_all_by_label_contains("1 text is lost.\nIf you quit now, your picture is lost.").count() > 0);
     click(&mut window, "Back to the studio");
     std::fs::remove_dir(&scene).unwrap();
     std::fs::remove_dir(&in_the_way).unwrap();
@@ -157,7 +188,27 @@ fn the_window_does_not_close_over_a_drawing() {
     assert_eq!(std::fs::read(&own).unwrap(), sign(200));
 }
 
-/// Its header is good, and its end is missing: an editor was writing it.
+/// Neither Escape nor a cross throws it away, and the studio does not leave without it.
+#[test]
+fn a_drawing_that_cannot_come_back_is_tried_again() {
+    let bench = Bench::new();
+    let (mut window, own) = open_on_a_sign(&bench, &sign(200));
+    let in_the_way = own.with_extension("tmp");
+    click(&mut window, "Restore the original");
+    std::fs::create_dir(&in_the_way).unwrap();
+    click(&mut window, "Put yours back");
+    assert!(tells(&window, "It is only in this window now."));
+    press(&mut window, &[Key::Escape]);
+    assert!(studio(&window).holds_a_picture() && window.query_by_label("Close").is_none());
+    click(&mut window, "Back to the translations");
+    assert!(window.state().is_in_studio && tells(&window, "It is only in this window now."));
+    std::fs::remove_dir(&in_the_way).unwrap();
+    click(&mut window, "Try again");
+    assert_eq!(std::fs::read(&own).unwrap(), sign(200));
+    assert!(!studio(&window).holds_a_picture() && !studio(&window).is_telling());
+}
+
+/// Its header is good, and its end is missing: an editor was writing it. The game would keep the original.
 #[test]
 fn a_damaged_picture_is_told_next_to_it() {
     const TOLD: &str = "This PNG can’t be read. Export it again from your drawing program.";
@@ -165,17 +216,48 @@ fn a_damaged_picture_is_told_next_to_it() {
     let png = sign(200);
     let (mut window, own) = open_on_a_sign(&bench, &png[..png.len() / 2]);
     assert!(tells(&window, TOLD));
-    assert!(!studio(&window).is_telling(), "the words are not over the screen too");
-    click(&mut window, "Enlarge the screen");
-    assert!(tells(&window, "This PNG can’t be read"));
-    click(&mut window, "Close");
-    assert!(!studio(&window).is_telling());
-    press(&mut window, &[Key::Escape]);
+    window.get_by_label("Door, Ignored");
+    assert!(!studio(&window).is_telling(), "the original is on the screen, without words over it");
+    let word = studio(&window).project.words_in("system/SIGN")[0];
+    let original = studio(&window).project.original(word).text.to_owned();
+    window.get_by_role_and_label(Role::TextInput, &original);
     std::fs::write(&own, png).unwrap();
     wait(&mut window);
     wait_for_the_studio(&mut window);
     assert!(!tells(&window, TOLD));
+    window.get_by_label("Door, Replaced");
     assert!(studio(&window).gallery.thumbnail("system/SIGN").is_some());
+}
+
+/// What it has to be is only true for this picture.
+#[test]
+fn a_refusal_leaves_with_its_picture() {
+    let bench = Bench::new();
+    let (mut window, _) = open_on_a_sign(&bench, &sign(200));
+    let small = bench.folder.path.join("small.png");
+    std::fs::write(&small, Image { width: 40, height: 30, pixels: vec![200; 40 * 30 * 4] }.to_png()).unwrap();
+    let ways_out: [Gesture<'_>; 2] = [
+        ("another picture", &|window| state(window).gallery.select_named("system/DATA01")),
+        ("another part", &|window| click(window, "Dialogue")),
+    ];
+    for (name, leave) in ways_out {
+        click(&mut window, "Pictures");
+        state(&mut window).gallery.select_named("system/SIGN");
+        wait_for_the_studio(&mut window);
+        drop_on(&mut window, &small);
+        assert!(tells(&window, "Resize it to 320 × 160"));
+        leave(&mut window);
+        window.run_steps(4);
+        assert!(!studio(&window).is_telling(), "still told on {name}");
+    }
+    click(&mut window, "Pictures");
+    for _ in 0..2 {
+        window.input_mut().dropped_files.push(Arc::new(Dropped(small.clone())));
+    }
+    window.run_steps(4);
+    assert!(tells(&window, "Drop one picture at a time."));
+    click(&mut window, "Menus");
+    assert!(!studio(&window).is_telling());
 }
 
 /// The words of a picture show on its thumbnail, and an agent that writes elsewhere does not make it blink.

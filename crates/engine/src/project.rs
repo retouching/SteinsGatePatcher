@@ -483,12 +483,29 @@ impl Project {
             self.others.read_pictures(&self.game, files)?;
             self.info = info;
             // The other texts have the same letters as before.
-            let words: BTreeSet<_> = self.menus.words.values().copied().collect();
-            return words.into_iter().try_for_each(|place| self.check(place));
+            return self.check_the_words();
         }
         (self.others, self.letters) = Others::read(&self.game, files)?;
         self.info = info;
         self.look_for_problems()
+    }
+
+    /// Looks for what is wrong with the words of the pictures.
+    fn check_the_words(&mut self) -> Result<()> {
+        let words: BTreeSet<_> = self.menus.words.values().copied().collect();
+        words.into_iter().try_for_each(|place| self.check(place))
+    }
+
+    /// A picture of the translation could not be read when it was drawn: only its first bytes were known until then. It
+    /// is left out until its file changes, as it will be in the game. Tells whether it is one of those in place.
+    pub fn leave_out(&mut self, file: &str) -> Result<bool> {
+        let is_it = |own: &pictures::Picture| self.folder.join(&own.path).display().to_string() == file;
+        let Some(at) = self.others.pictures.iter().position(is_it) else { return Ok(false) };
+        let own = self.others.pictures.remove(at);
+        self.others.problems.push(Problem { file: own.path, line: 0, kind: ProblemKind::BadPicture(String::new()) });
+        self.others.look_at_the_words();
+        self.check_the_words()?;
+        Ok(true)
     }
 
     fn unit(&self, place: Place) -> Unit<'_> {
@@ -770,9 +787,13 @@ impl Others {
     fn read_pictures(&mut self, game: &Game, files: &Files) -> Result<()> {
         let mut report = Report::default();
         self.pictures = pictures::list(game, files, &mut report)?;
-        self.replaced = self.pictures.iter().filter_map(pictures::Picture::captions).collect();
+        self.look_at_the_words();
         (self.problems, self.stamps) = (report.problems, stamps(files));
         Ok(())
+    }
+
+    fn look_at_the_words(&mut self) {
+        self.replaced = self.pictures.iter().filter_map(pictures::Picture::captions).collect();
     }
 }
 
@@ -1278,6 +1299,25 @@ mod tests {
         project.put_back(&kept).unwrap();
         assert_eq!(files.each_ref().map(|path| bench.folder.read(path)), written);
         assert_eq!(picture(&project).problem, None);
+
+        // A drawing program can leave half of a file. Nobody knows until it is drawn.
+        let path = bench.folder.path.join(&files[0]);
+        fs::write(&path, &written[0][..written[0].len() / 2]).unwrap();
+        assert!(project.refresh().0);
+        assert!(picture(&project).is_replaced());
+        let error = screen.draw(&project.preview_of("system/SIGN", true), (320, 160)).unwrap_err();
+        let Error::BadTranslation { file, .. } = error else { panic!("{error:?}") };
+        let count = |project: &Project| project.coverage(words.file).translated;
+        let before = count(&project);
+        assert!(project.leave_out(&file).unwrap());
+        assert_eq!(picture(&project).problem, Some(ProblemKind::BadPicture(String::new())));
+        assert!(!picture(&project).is_replaced() && count(&project) < before);
+        assert!(screen.draw(&project.preview_of("system/SIGN", true), (320, 160)).is_ok());
+        assert!(!project.leave_out(&file).unwrap());
+        // It comes back with its file.
+        fs::write(&path, &written[0]).unwrap();
+        assert!(project.refresh().0);
+        assert!(picture(&project).is_replaced() && count(&project) == before);
 
         project.remove_picture("system/SIGN").unwrap();
         assert!(!project.has_pictures());
