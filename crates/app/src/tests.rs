@@ -912,6 +912,17 @@ fn the_words_of_a_picture_are_found_on_the_screen() {
     assert!(!studio(&window).is_large);
 }
 
+/// A text that no screen shows says in which pictures it is.
+#[test]
+fn a_text_names_its_pictures() {
+    let bench = Bench::new();
+    let mut window = open_the_studio(&bench, SCENE, USUAL);
+    let studio = window.state_mut().studio.as_mut().unwrap();
+    studio.select(studio.project.words_in("system/SIGN")[0]);
+    wait_for_the_studio(&mut window);
+    window.get_by_label("Drawn in the picture “Door”");
+}
+
 /// The game cannot be read for a while: another program works on it, or its disk is away.
 #[test]
 fn a_look_that_fails_is_forgotten_after_a_good_one() {

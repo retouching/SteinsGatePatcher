@@ -918,7 +918,7 @@ impl Studio {
         if let Err(error) = self.project.write(place, translation, is_draft) {
             self.tell(Message::Failed(error));
         }
-        for picture in self.project.pictures_with(place) {
+        for (picture, _) in self.project.pictures_with(place) {
             self.gallery.has_changed(picture);
         }
         self.count_again(place, before);

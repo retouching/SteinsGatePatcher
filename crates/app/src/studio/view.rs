@@ -4,11 +4,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use eframe::egui::emath::GuiRounding;
-use eframe::egui::text::LayoutJob;
+use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{
     Align, Color32, CursorIcon, FontId, Galley, Id, Key, KeyboardShortcut, Label, Layout, Modifiers, Rect, RectAlign,
-    Response, RichText, Role, ScrollArea, Sense, Shadow, Shape, Stroke, StrokeKind, TextStyle, Ui, UiBuilder, Vec2,
-    WidgetInfo, WidgetText, pos2, vec2,
+    Response, Role, ScrollArea, Sense, Shadow, Shape, Stroke, StrokeKind, TextStyle, Ui, UiBuilder, Vec2, WidgetInfo,
+    WidgetText, pos2, vec2,
 };
 use eframe::epaint::RectShape;
 use sgp_engine::Place;
@@ -528,41 +528,56 @@ impl View<'_> {
 
     /// Chooses what the screen shows, at the right of a line. Returns what is left of the line.
     pub(super) fn screen_choice(&mut self, ui: &mut Ui, line: Rect) -> Rect {
-        /// Room for the name of the text, which comes first.
-        const NAME: f32 = 300.0;
+        /// Room for the name of the text, which comes first, then for this name and the number of the screen.
+        const NAME: [f32; 2] = [200.0, 400.0];
         let choices = [(false, self.t.official()), (true, self.t.translation())];
-        let width = widgets::width_of_a_choice(ui, &choices);
-        let area = line.with_min_x(line.right() - width);
-        let name = if self.studio.has_screen() { self.t.on_screen() } else { self.t.game_font() };
-        let chosen = within(ui, area, |ui| widgets::choice(ui, area, name, self.studio.is_translated, &choices));
-        self.studio.is_translated = chosen.unwrap_or(self.studio.is_translated);
-        let name = format!("{name}{}", self.t.colon());
-        let font = FontId::proportional(13.0);
-        let width = ui.painter().layout_no_wrap(name.clone(), font, theme::FAINT).size().x.ceil() + 1.0;
+        let area = line.with_min_x(line.right() - widgets::width_of_a_choice(ui, &choices));
+        let about = if self.studio.has_screen() { self.t.on_screen() } else { self.t.game_font() };
+        // The light of the screen falls there: a faint text would not be read.
+        let name = theme::small(format!("{about}{}", self.t.colon())).color(theme::SOFT);
+        let width = widgets::width_of(ui, name.clone()).ceil() + 1.0;
         let rest = line.with_max_x(area.left() - GAP);
-        let rest = if rest.width() - width < NAME {
-            rest
-        } else {
-            // The light of the screen falls there: a faint text would not be read.
-            caption(ui, theme::small(name).color(theme::SOFT), pos2(rest.right() - width, line.center().y), width);
+        let has_room = rest.width() - width >= NAME[usize::from(self.has_a_screen_number())];
+        let rest = if has_room {
+            caption(ui, name, pos2(rest.right() - width, line.center().y), width);
             rest.with_max_x(rest.right() - width - 2.0 * GAP)
+        } else {
+            rest
         };
-        self.screen_number(ui, rest)
+        // The keyboard goes through them from the left to the right.
+        let rest = self.screen_number(ui, rest);
+        let chosen = within(ui, area, |ui| {
+            if !has_room {
+                let whole = ui.interact(area, ui.scope_id().with("what the choice is"), Sense::hover());
+                whole.on_hover_text(about);
+            }
+            widgets::choice(ui, area, about, self.studio.is_translated, &choices)
+        });
+        self.studio.is_translated = chosen.unwrap_or(self.studio.is_translated);
+        rest
+    }
+
+    /// Whether the text is on one of the screens of a menu. When each text has its own screen, both have the same
+    /// number.
+    fn has_a_screen_number(&self) -> bool {
+        let count = self.studio.screens();
+        self.is_on_texts() && count > 1 && count != self.studio.number(self.studio.current).1
     }
 
     /// Goes from a screen of a menu to the others, at the right of a line. Returns what is left of the line.
     fn screen_number(&mut self, ui: &mut Ui, line: Rect) -> Rect {
-        /// Width of the line under which the arrows stand alone.
-        const NARROW: f32 = 300.0;
-        let count = self.studio.screens();
-        if count < 2 || !self.is_on_texts() {
+        /// Widths of the line under which the arrows stand alone, then without the word that names the number.
+        const NARROW: [f32; 2] = [300.0, 380.0];
+        if !self.has_a_screen_number() {
             return line;
         }
-        let words = |number: usize| format!("{} / {}", self.t.number(number), self.t.number(count));
+        let count = self.studio.screens();
+        let name = if line.width() < NARROW[1] { String::new() } else { format!("{} ", self.t.screen()) };
+        let words = |number: usize| format!("{name}{} / {}", self.t.number(number), self.t.number(count));
         let number = theme::small_figures(ui, &words(self.studio.screen + 1), theme::SOFT);
         // The arrows stay where they are when the number has one more digit.
         let widest = ui.painter().layout_job(theme::small_figures(ui, &words(count), theme::SOFT)).size().x.ceil();
-        let room = if line.width() < NARROW { 4.0 } else { widest + 2.0 * GAP };
+        let room = if line.width() < NARROW[0] { 4.0 } else { widest + 2.0 * GAP };
         let place = |right: f32| {
             Rect::from_center_size(pos2(right - button::HEIGHT / 2.0, line.center().y), Vec2::splat(button::HEIGHT))
         };
@@ -647,22 +662,67 @@ pub fn state(studio: &Studio, t: Language) -> (&'static str, Color32) {
     }
 }
 
-/// A text to read.
-pub(super) fn writing(text: &str) -> RichText {
-    RichText::new(text).font(writing_font()).line_height(Some(LINE)).color(theme::TEXT)
+/// A text to read or to write. An empty one has the height of a line all the same.
+pub(super) fn writing(text: &str, color: Color32) -> LayoutJob {
+    let mut job = LayoutJob::default();
+    for (part, is_a_tag) in parts_of(text) {
+        // The words come first: they are what is translated.
+        let color = if is_a_tag { theme::FAINT } else { color };
+        job.append(part, 0.0, TextFormat { line_height: Some(LINE), ..TextFormat::simple(writing_font(), color) });
+    }
+    job
 }
 
 pub(super) fn writing_font() -> FontId {
     FontId::proportional(WRITING)
 }
 
-/// A text to write, on the same lines as those to read.
+/// The words of a text and its tags, and whether each part is one. Two braces stand for one that shows.
+fn parts_of(text: &str) -> Vec<(&str, bool)> {
+    let (mut parts, mut words, mut at) = (Vec::new(), 0, 0);
+    while let Some(brace) = text[at..].find('{').map(|found| at + found) {
+        if text[brace..].starts_with("{{") {
+            at = brace + 2;
+            continue;
+        }
+        let Some(end) = text[brace..].find('}').map(|found| brace + found + 1) else { break };
+        parts.extend([(&text[words..brace], false), (&text[brace..end], true)]);
+        (words, at) = (end, end);
+    }
+    parts.push((&text[words..], false));
+    parts.retain(|(part, _)| !part.is_empty() || text.is_empty());
+    parts
+}
+
+/// The letters of a text that someone writes.
 pub(super) fn written(ui: &Ui, text: &str, width: f32) -> Arc<Galley> {
-    let mut job = LayoutJob::simple(text.to_owned(), writing_font(), theme::TEXT, width);
-    job.sections.iter_mut().for_each(|section| section.format.line_height = Some(LINE));
+    let mut job = writing(text, theme::TEXT);
+    job.wrap.max_width = width;
     ui.painter().layout_job(job)
 }
 
 pub(super) fn search_id() -> Id {
     Id::unique("search")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parts_of;
+
+    #[test]
+    fn the_tags_are_apart_from_the_words() {
+        assert_eq!(
+            parts_of("See {tip}this{/tip}, {{ or {glyph 10}"),
+            [
+                ("See ", false),
+                ("{tip}", true),
+                ("this", false),
+                ("{/tip}", true),
+                (", {{ or ", false),
+                ("{glyph 10}", true)
+            ]
+        );
+        assert_eq!(parts_of("a {broken"), [("a {broken", false)]);
+        assert_eq!(parts_of(""), [("", false)]);
+    }
 }

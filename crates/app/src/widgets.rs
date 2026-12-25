@@ -604,17 +604,18 @@ pub fn link(ui: &mut Ui, label: &str, address: &str) {
     });
 }
 
-/// Buttons for the tags to insert, on one line. A menu has those that do not fit in it. Returns the one that was
-/// clicked.
-pub fn tags<'a>(ui: &mut Ui, labels: &'a [String], help: &str, others: &str) -> Option<&'a String> {
+/// Buttons for the tags to insert, on one line. A menu has those that do not fit in it: `all` is its name when no
+/// button is before it, and `others` when there are some. Returns the one that was clicked.
+pub fn tags<'a>(ui: &mut Ui, labels: &'a [String], help: &str, [all, others]: [&str; 2]) -> Option<&'a String> {
     let mut chosen = None;
     for (number, label) in labels.iter().enumerate() {
         let is_last = number + 1 == labels.len();
         let button = Button::new(label).help(help);
         let room = ui.available_width() - if is_last { 0.0 } else { HEIGHT + ui.spacing().item_spacing.x };
         if button.width(ui) > room {
-            let more = ui.add(Button::icon(Icon::More, others));
-            menu(&more, others, RectAlign::TOP_START, |ui| {
+            let name = if number == 0 { all } else { others };
+            let more = ui.add(Button::icon(Icon::More, name));
+            menu(&more, name, RectAlign::TOP_START, |ui| {
                 let clicked = labels[number..].iter().filter(|label| menu_item(ui, true, label).clicked());
                 chosen = clicked.last().or(chosen);
             });

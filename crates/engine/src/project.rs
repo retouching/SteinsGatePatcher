@@ -663,10 +663,10 @@ impl Project {
         words.filter_map(move |word| Some((*self.menus.words.get(&(picture, word))?, word)))
     }
 
-    /// The pictures that show a text.
-    pub fn pictures_with(&self, place: Place) -> impl Iterator<Item = &str> {
+    /// The pictures that show a text: their names, and the screens where the player sees them.
+    pub fn pictures_with(&self, place: Place) -> impl Iterator<Item = (&str, &str)> {
         let words = if let Target::Words(words) = self.unit(place).target { &**words } else { &[] };
-        words.iter().map(|&(picture, _)| TABLE.pictures[picture].name.as_str())
+        words.iter().map(|&(picture, _)| (&*TABLE.pictures[picture].name, &*TABLE.pictures[picture].screen))
     }
 
     /// The translated words of a picture of the table.

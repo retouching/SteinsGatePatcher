@@ -445,11 +445,13 @@ fn a_copy_of_the_scenes_is_left_out() {
 #[test]
 fn every_tag_can_be_inserted() {
     let tags = ["{tip}…{/tip}", "{glyph 10}", "{color 3}…{/color}"].map(str::to_owned);
-    let show = |ui: &mut Ui, inserted: &mut Vec<String>| {
-        ui.horizontal(|ui| inserted.extend(widgets::tags(ui, &tags, "Insert", "Other tags").cloned()));
+    let show = |ui: &mut Ui, (room, inserted): &mut (f32, Vec<String>)| {
+        let names = ["All tags", "Other tags"];
+        ui.set_max_width(*room);
+        ui.horizontal(|ui| inserted.extend(widgets::tags(ui, &tags, "Insert", names).cloned()));
     };
-    let window = Harness::builder().with_size(vec2(260.0, 300.0)).with_context_setup(theme::install);
-    let mut window = window.build_ui_state(show, Vec::new());
+    let window = Harness::builder().with_size(vec2(300.0, 300.0)).with_context_setup(theme::install);
+    let mut window = window.build_ui_state(show, (240.0, Vec::new()));
     window.get_by_label(&tags[0]).click();
     window.run_steps(4);
     assert!(window.query_by_label(&tags[2]).is_none());
@@ -457,7 +459,14 @@ fn every_tag_can_be_inserted() {
     window.run_steps(4);
     window.get_by_label(&tags[2]).click();
     window.run_steps(4);
-    assert_eq!(window.state().as_slice(), [&*tags[0], &tags[2]]);
+    // Without room for one of them, the menu has them all.
+    window.state_mut().0 = 80.0;
+    window.run_steps(4);
+    window.get_by_label("All tags").click();
+    window.run_steps(4);
+    window.get_by_label(&tags[1]).click();
+    window.run_steps(4);
+    assert_eq!(window.state().1, [&*tags[0], &tags[2], &tags[1]]);
 }
 
 /// In a picture, the keys go on to its next word.

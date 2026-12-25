@@ -16,7 +16,7 @@ use crate::app::Action;
 use crate::button::{self, Button};
 use crate::language::{self, Language};
 use crate::theme;
-use crate::view::is_one_click;
+use crate::view::{USUAL, is_one_click};
 use crate::widgets::{self, Choices, Icon, Search, Way, caption, line_of, within, within_color};
 
 /// Height of a line of the list.
@@ -256,28 +256,30 @@ impl View<'_> {
     /// Who speaks, and what the screen shows.
     fn editor_header(&mut self, ui: &mut Ui, area: Rect) {
         const GAP: f32 = 10.0;
-        /// Room that the start of a title needs.
-        const LEAST: f32 = 60.0;
+        let t = self.t;
         let rest = self.screen_choice(ui, area);
         let place = self.studio.current;
         let (number, count) = self.studio.number(place);
-        let count = format!("{} / {}", self.t.number(number), self.t.number(count));
-        // The light of the screen falls there: a faint text would not be read.
-        let count = theme::small_figures(ui, &count, theme::SOFT);
+        let count = format!("{} / {}", t.number(number), t.number(count));
         let mut at = area.left_center() + vec2(2.0, 0.0);
         if let Some(title) = self.title_of(place) {
-            let width = ui.painter().layout_job(count.clone()).size().x + GAP;
-            // Without enough room for both, the title comes first.
-            let room = rest.right() - at.x;
-            let has_count = room - width >= LEAST;
-            let shown = caption(ui, theme::strong(&title), at, if has_count { room - width } else { room });
+            let shown = caption(ui, theme::strong(&title), at, rest.right() - at.x);
             widgets::is_a_title(&shown, &title);
-            if !has_count {
-                return;
-            }
             at.x = shown.rect.right() + GAP;
         }
-        caption(ui, count, at, rest.right() - at.x);
+        // The title comes first, then the number, then the word that names it. This word is not in a small window, where
+        // it would come and go with the length of the titles.
+        let is_wide = ui.ctx().content_rect().width() >= USUAL.x;
+        let counts = [format!("{} {count}", t.text()), count];
+        // The light of the screen falls there: a faint text would not be read.
+        let mut counts = counts.iter().skip(usize::from(!is_wide)).map(|count| {
+            let count = theme::small_figures(ui, count, theme::SOFT);
+            ui.painter().layout_job(count)
+        });
+        let room = rest.right() - at.x;
+        if let Some(count) = counts.find(|count| count.size().x <= room) {
+            caption(ui, count, at, room);
+        }
     }
 
     /// Who says a text, what it is in the glossary or in the mails, or else the menu or the list where it is.
@@ -305,21 +307,38 @@ impl View<'_> {
         let place = self.studio.current;
         let original = self.studio.project.original(place);
         let former = self.studio.project.line(place).former();
+        // Some have the same words twice, and some screens are made of several of them.
+        let mut pictures: Vec<String> = Vec::new();
+        for (name, screen) in self.studio.project.pictures_with(place) {
+            let name = self.t.picture(name, Some(screen));
+            if !pictures.contains(&name) {
+                pictures.push(name);
+            }
+        }
+        let section = self.studio.project.documents()[place.file].section;
+        let notes = match original.room {
+            _ if is_an_address(original.text) => self.t.an_address().to_owned(),
+            _ if !pictures.is_empty() => String::new(),
+            Some((lines, letters)) => self.t.room(lines, letters),
+            None => original.notes.lines().map(|note| self.t.note(section, note)).collect::<Vec<_>>().join("\n"),
+        };
         theme::well(ui.painter(), area);
         let list = ScrollArea::vertical().auto_shrink(false).id_salt(("original", place));
         // Away from the round corners.
         let list = list.scroll_bar_rect(area.shrink2(vec2(0.0, 9.0)));
         within_color(ui, area.shrink2(vec2(12.0, 10.0)), theme::WELL, |ui| {
             list.show(ui, |ui| {
-                let room = original.room.map(|(lines, letters)| self.t.room(lines, letters));
-                for note in room.as_deref().unwrap_or(original.notes).lines() {
+                for note in notes.lines() {
                     ui.add(Label::new(theme::small(note)).wrap());
                 }
-                ui.add(Label::new(writing(original.text)).wrap().selectable(true));
+                ui.add(Label::new(writing(original.text, theme::TEXT)).wrap().selectable(true));
+                if !pictures.is_empty() {
+                    ui.add(Label::new(theme::small(self.t.in_pictures(&pictures))).wrap());
+                }
                 if let Some(former) = former {
                     ui.add_space(6.0);
                     ui.add(Label::new(theme::small(self.t.former())).wrap());
-                    ui.add(Label::new(writing(former).color(theme::SOFT)).wrap().selectable(true));
+                    ui.add(Label::new(writing(former, theme::SOFT)).wrap().selectable(true));
                 }
                 if !self.is_behind {
                     widgets::scroll_by_page(ui);
@@ -343,7 +362,7 @@ impl View<'_> {
             .id(field_id(place))
             .font(writing_font())
             .layouter(&mut lay)
-            .hint_text(writing(&language).color(theme::FAINT))
+            .hint_text(writing(&language, theme::FAINT))
             .return_key(NEW_LINE);
         let margin = Margin::symmetric(12, 10);
         let response = within_color(ui, area, theme::WELL, |ui| widgets::write_text(ui, place, margin, field));
@@ -417,7 +436,7 @@ impl View<'_> {
         let place = self.studio.current;
         let line = self.studio.project.line(place);
         let (is_draft, translation) = (line.is_draft, line.translation.clone());
-        let original = self.studio.project.original(place).text.to_owned();
+        let tags = tags(self.studio.project.original(place).text);
         let is_last = self.studio.next(true).is_none();
         let last = match self.studio.filter {
             _ if self.studio.is_searching() => t.last_found(),
@@ -432,14 +451,22 @@ impl View<'_> {
         let across = Layout::left_to_right(Align::Center);
         within(ui, left.with_max_x(left.right() - 2.0 * APART), |ui| {
             ui.with_layout(across, |ui| {
-                let has_words = copy.width(ui) <= ui.available_width() / 2.0;
+                // The tags of the original come first, up to half of the line.
+                let (room, gap) = (ui.available_width(), ui.spacing().item_spacing.x);
+                let all_tags: f32 = tags.iter().map(|tag| gap + Button::new(tag).width(ui)).sum();
+                let has_words = copy.width(ui) <= (room - all_tags).max(room / 2.0);
                 let copy = if has_words { copy } else { copy.without_words(Icon::Copy) };
                 if ui.add(copy).clicked() {
+                    let original = self.studio.project.original(place).text.to_owned();
                     self.remember(ui, place, &translation);
                     self.studio.write(place, &original, is_draft);
                     self.studio.takes_focus = true;
                 }
-                if let Some(tag) = widgets::tags(ui, &tags(&original), t.insert_tag(), t.more_tags()) {
+                let label = theme::small(format!("{}{}", t.insert(), t.colon()));
+                if !tags.is_empty() && widgets::width_of(ui, label.clone()) + all_tags <= ui.available_width() {
+                    ui.add(Label::new(label));
+                }
+                if let Some(tag) = widgets::tags(ui, &tags, t.insert_tag(), [t.tags(), t.more_tags()]) {
                     self.insert(ui, tag);
                 }
             });
@@ -500,6 +527,12 @@ fn name_of_the_filter(filter: Filter, t: Language) -> &'static str {
     }
 }
 
+/// Whether a text is only an e-mail address.
+fn is_an_address(text: &str) -> bool {
+    let is_one = |(name, place): (&str, &str)| !name.is_empty() && place.contains('.');
+    text.split_once('@').is_some_and(is_one) && !text.contains(char::is_whitespace)
+}
+
 /// A line of the results, with what was found in white. If the start of the text takes all the room, it starts up to
 /// two words before, as long as what was found is whole.
 fn around(ui: &Ui, text: &str, found: Range<usize>, room: f32) -> LayoutJob {
@@ -538,14 +571,18 @@ pub(super) fn column(area: Rect) -> f32 {
     (area.center().x + 5.0).round()
 }
 
-/// What is wrong with a translation, at the bottom of an area. Returns the height it takes.
+/// What is wrong with a translation, under it at the bottom of an area. Returns the height it takes.
 fn explain(ui: &mut Ui, area: Rect, problem: &str) -> f32 {
     const MARK: f32 = 18.0;
+    /// Next to a narrow translation, it goes on under the original.
+    const LEAST: f32 = 320.0;
+    let under = area.with_min_x(column(area));
     let text = RichText::new(problem).small().color(theme::BAD);
-    let text = widgets::lines_of(ui, text, area.width() - MARK - 2.0, usize::MAX);
+    let text = widgets::lines_of(ui, text, under.width().max(LEAST).min(area.width()) - MARK - 2.0, usize::MAX);
     let size = text.size();
-    let place = Rect::from_min_size(pos2(area.left() + MARK, area.bottom() - size.y), size + vec2(1.0, 0.0));
-    warning(ui, pos2(area.left() + 9.0, place.top() + size.y / text.rows.len().max(1) as f32 / 2.0));
+    let left = under.left().min(area.right() - size.x - MARK - 2.0);
+    let place = Rect::from_min_size(pos2(left + MARK, area.bottom() - size.y), size + vec2(1.0, 0.0));
+    warning(ui, pos2(left + 9.0, place.top() + size.y / text.rows.len().max(1) as f32 / 2.0));
     within(ui, place, |ui| ui.add(Label::new(text)));
     size.y
 }
@@ -585,6 +622,12 @@ mod tests {
             assert_eq!(shown(20.0), "…laboratory, and nobody is there.");
         });
         output.drop_without_applying_deltas();
+    }
+
+    #[test]
+    fn an_address_is_not_a_message_with_one() {
+        assert!(is_an_address("sg-epk@jtk93.x29.jp"));
+        assert!(["@channel", "Lab@Akiba", "Write to sg-epk@jtk93.x29.jp."].iter().all(|text| !is_an_address(text)));
     }
 
     #[test]

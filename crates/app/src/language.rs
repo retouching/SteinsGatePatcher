@@ -162,6 +162,8 @@ texts! {
     go_there: "Go to the first one", "Aller au premier";
     official: "Original", "Original";
     translation: "Translation", "Traduction";
+    an_address: "An address stays as it is: start from the original.",
+        "Une adresse reste telle quelle\u{a0}: partez de l’original.";
     former: "The game used to say:", "Avant, le jeu disait :";
     next: "Next", "Suivant";
     next_help: "Enter or Ctrl + ↓\nCtrl + ↑: previous text\nShift + Enter: new line",
@@ -173,6 +175,8 @@ texts! {
     copy_original_help: "Replaces what you wrote with the original, for you to change. Ctrl + Z goes back.",
         "Remplace ce que vous avez écrit par l’original, à vous de le modifier. Ctrl + Z revient en arrière.";
     insert_tag: "Insert this tag", "Insérer cette balise";
+    insert: "Insert", "Insérer";
+    tags: "Insert a tag", "Insérer une balise";
     more_tags: "Other tags", "Autres balises";
     to_review_help: "The game keeps the original as long as this text is to review. Ctrl + Enter accepts it and goes to the next one.",
         "Le jeu garde l’original tant que ce texte est à revoir. Ctrl + Entrée l’accepte et passe au suivant.";
@@ -187,6 +191,8 @@ texts! {
     enlarge: "Enlarge the screen", "Agrandir l’écran";
     reduce: "Reduce (Esc)", "Réduire (Échap)";
     large_help: "Ctrl\u{a0}+\u{a0}↓ or ↑: next or previous text", "Ctrl\u{a0}+\u{a0}↓ ou ↑\u{a0}: texte suivant ou précédent";
+    screen: "Screen", "Écran";
+    text: "Text", "Texte";
     previous_screen: "Previous screen", "Écran précédent";
     next_screen: "Next screen", "Écran suivant";
 
@@ -664,6 +670,31 @@ impl Language {
         match self {
             English => format!("Drop a PNG here to replace {}", self.quoted(name)),
             French => format!("Déposez un PNG ici pour remplacer {}", self.quoted(name)),
+        }
+    }
+
+    /// What is said over a text: the term that a definition is about, or whom a mail is with.
+    pub fn note(self, section: Section, note: &str) -> String {
+        let about = match section {
+            Section::Tips => "title",
+            Section::Phone => "contact",
+            _ => return note.to_owned(),
+        };
+        format!("{}{} {note}", self.kind(section, about).unwrap_or_default(), self.colon())
+    }
+
+    /// Under a text that is drawn in the pictures of the game that have these names.
+    pub fn in_pictures(self, names: &[String]) -> String {
+        let names: Vec<_> = names.iter().map(|name| self.quoted(name)).collect();
+        match (self, &names[..]) {
+            (English, [first @ .., last]) if !first.is_empty() => {
+                format!("Drawn in the pictures {} and {last}", first.join(", "))
+            }
+            (French, [first @ .., last]) if !first.is_empty() => {
+                format!("Dessiné dans les images {} et {last}", first.join(", "))
+            }
+            (English, _) => format!("Drawn in the picture {}", names.concat()),
+            (French, _) => format!("Dessiné dans l’image {}", names.concat()),
         }
     }
 
@@ -1393,6 +1424,7 @@ mod tests {
             French.export_failure(&io(ErrorKind::AlreadyExists)).concat(),
             French.nothing_found_in("a"),
             French.no_picture_in("a"),
+            French.note(Section::Tips, "a"),
             French.texts_of("a"),
         ];
         let said = said.chain(others);
