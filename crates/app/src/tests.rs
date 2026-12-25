@@ -1124,7 +1124,7 @@ fn ask_for_a_new_translation(window: &mut Harness<'_, App>) {
 
 /// Opens what concerns the whole translation.
 fn open_the_menu(window: &mut Harness<'_, App>) {
-    window.get_by_label_contains(" % · Enregistré").click();
+    window.get_by_label_contains(" · Enregistré").click();
 }
 
 /// Shows a text of a file.
