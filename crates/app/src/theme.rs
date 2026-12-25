@@ -76,6 +76,7 @@ pub fn install(ctx: &Context) {
 
         let visuals = &mut style.visuals;
         visuals.override_text_color = None;
+        visuals.weak_text_color = Some(FAINT);
         visuals.panel_fill = CASE;
         visuals.window_fill = CASE_TOP;
         visuals.window_stroke = Stroke::new(1.0, CASE_EDGE);
