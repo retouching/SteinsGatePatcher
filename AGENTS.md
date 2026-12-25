@@ -43,6 +43,6 @@ Builds and tests must not slow the computer down: one at a time, with `-j` below
 - `docs/agents/` describes the program as it is. No plans, no history.
 - Texts that people read are short and concrete, without marketing words.
 - Links go to `https://github.com/retouching/SteinsGatePatcher`.
-- The changelog, the download buttons and the tag come together, with `scripts/release.sh`. None of them goes in the project before the others.
+- No tag, no changelog, no download button: `scripts/release.sh` adds the three together. No tag before the user says that the version is complete.
 - Work on `master`. Commits follow Conventional Commits, on one short line without a body.
 - `unsafe` is forbidden, and clippy must stay silent.

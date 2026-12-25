@@ -10,6 +10,8 @@ project=https://github.com/${GITHUB_REPOSITORY:-retouching/SteinsGatePatcher}
 
 notes=$(awk -v version="$version" '/^## / { ours = $2 == version; next } ours' CHANGELOG.md)
 [ -n "$notes" ] || { echo "CHANGELOG.md says nothing about $version." >&2; exit 1; }
+# It stops here if one of the programs is not there.
+ls "$files"/SteinsGatePatcher."$version".Win.* "$files"/SteinsGatePatcher."$version".Linux.* > /dev/null
 download() {
     for file in "$files"/SteinsGatePatcher."$version"."$2".*; do
         echo "  <a href=\"$project/releases/download/v$version/$(basename "$file")\"><img src=\"docs/images/download-$1.svg\" height=\"48\" alt=\"Download for $3\"></a>"
