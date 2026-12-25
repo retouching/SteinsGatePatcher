@@ -4,6 +4,8 @@ Linux needs nothing more than Rust: the libraries of the desktop are loaded when
 
 On Windows, the usual build uses MSVC. `.cargo/config.toml` links the C runtime in the program, so it runs without the Visual C++ package. `build.rs` adds the icon and `windows.manifest`, with `rc.exe` or `windres`. The manifest says `asInvoker`: without it, Windows takes a program named “Patcher” for an installer and asks for administrator rights.
 
+The program is not signed, so Windows Defender may take it for a virus. Publish the one that GitHub builds with MSVC, not one made with mingw-w64.
+
 From Linux, the target `x86_64-pc-windows-gnu` works with mingw-w64 (`gcc`, `dlltool`, `windres`, `ar`). `rust-lld` cannot link it. The tests built that way run under Wine.
 
 Windows refuses to flush a file that was not opened for writing: call `sync_all` on the handle that wrote it.

@@ -5,7 +5,7 @@ members = ["crates/engine", "crates/app"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.95"
+rust-version = "1.101"
 repository = "https://github.com/retouching/SteinsGatePatcher"
 publish = false
 
@@ -27,6 +27,8 @@ uninlined_format_args = "warn"
 lto = "fat"
 codegen-units = 1
 strip = true
+# Without it, the program tells the paths of the computer that built it, with the name of its user.
+trim-paths = "all"
 
 # The tests read and rebuild whole archives: too slow without optimisation.
 [profile.dev.package."*"]
