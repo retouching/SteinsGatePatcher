@@ -13,6 +13,18 @@ fn says_its_version() {
     assert_eq!(words.trim(), format!("SteinsGatePatcher {}", env!("CARGO_PKG_VERSION")));
 }
 
+/// Neither opens the window, which would look for a translation of that name.
+#[test]
+fn explains_how_it_is_started() {
+    let program = |argument| Command::new(env!("CARGO_BIN_EXE_SteinsGatePatcher")).arg(argument).output().unwrap();
+    let help = program("--help");
+    assert!(help.status.success() && help.stderr.is_empty());
+    assert!(String::from_utf8(help.stdout).unwrap().contains("SteinsGatePatcher mcp [draft]"));
+    let unknown = program("--halp");
+    assert_eq!(unknown.status.code(), Some(2));
+    assert!(String::from_utf8(unknown.stderr).unwrap().starts_with("SteinsGatePatcher does not know --halp."));
+}
+
 /// An agent writes requests on its input, and reads the answers on its output.
 #[test]
 fn answers_an_agent() {

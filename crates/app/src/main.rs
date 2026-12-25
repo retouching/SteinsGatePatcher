@@ -20,7 +20,7 @@ mod update;
 mod view;
 mod widgets;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use eframe::egui::{Context, Event, Ui, ViewportBuilder};
 
@@ -30,17 +30,36 @@ use crate::language::Language;
 use crate::update::{NAME, VERSION};
 
 const ICON: &[u8] = include_bytes!("../assets/icon/icon.png");
+/// The answer to `--help`.
+const USAGE: &str = "\
+Installs translations into STEINS;GATE, and has a studio to write them.
+
+SteinsGatePatcher [translation]...  opens the window, with .sgpatch files or folders
+SteinsGatePatcher mcp [draft]       lets an agent translate, over the Model Context Protocol
+SteinsGatePatcher --version         says its version
+SteinsGatePatcher --help            says this";
 
 fn main() -> eframe::Result {
     let mut arguments = std::env::args_os().skip(1).peekable();
-    // A version that takes the place of another one is asked this first.
-    if arguments.next_if(|first| first == "--version").is_some() {
-        println!("{NAME} {VERSION}");
-        return Ok(());
-    }
-    if arguments.next_if(|first| first == "mcp").is_some() {
-        mcp::serve(arguments.next().map(PathBuf::from));
-        return Ok(());
+    match arguments.peek().and_then(|first| first.to_str()) {
+        // A version that takes the place of another one is asked this first.
+        Some("--version" | "-V") => {
+            println!("{NAME} {VERSION}");
+            return Ok(());
+        }
+        Some("--help" | "-h") => {
+            println!("{USAGE}");
+            return Ok(());
+        }
+        Some("mcp") => {
+            mcp::serve(arguments.nth(1).map(PathBuf::from));
+            return Ok(());
+        }
+        Some(first) if first.starts_with('-') && !Path::new(first).exists() => {
+            eprintln!("{NAME} does not know {first}.\n\n{USAGE}");
+            std::process::exit(2);
+        }
+        _ => {}
     }
     // What the file manager opens with the program.
     let given: Vec<_> = arguments.filter_map(|path| std::path::absolute(path).ok()).collect();
