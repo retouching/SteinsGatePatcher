@@ -27,6 +27,9 @@ macro_rules! texts {
                 }
             })*
         }
+
+        #[cfg(test)]
+        const TEXTS: &[[&str; 2]] = &[$([$english, $french]),*];
     };
 }
 
@@ -35,8 +38,8 @@ texts! {
     nothing_installed: "No translation installed", "Aucune traduction installée";
     incomplete: "Incomplete installation", "Installation incomplète";
     is_incomplete: "Incomplete", "Incomplète";
-    incomplete_help: "Steam replaced some of the files. Reinstall the translation, or restore the original.",
-        "Steam a remplacé une partie des fichiers. Réinstallez la traduction ou remettez la version originale.";
+    incomplete_help: "Steam replaced some of the files, or an installation was cut short. Reinstall the translation, or restore the original.",
+        "Steam a remplacé des fichiers, ou une installation a été coupée. Réinstallez la traduction ou remettez la version originale.";
     restore: "Restore the original", "Remettre la version originale";
 
     where_is_the_game: "Where is STEINS;GATE?", "Où est STEINS;GATE ?";
@@ -54,16 +57,18 @@ texts! {
     translations: "Translations", "Traductions";
     add: "Add", "Ajouter";
     add_first: "Add a translation", "Ajoutez une traduction";
-    add_help: "A folder or a .zip file.", "Un dossier ou un fichier .zip.";
-    add_help_drop: "A folder or a .zip file. Drop it here, or choose it.",
-        "Un dossier ou un fichier .zip. Déposez-le ici, ou choisissez-le.";
+    add_help: "SteinsGatePatcher comes without any. Download one, then choose its\u{a0}.zip file or its folder.",
+        "SteinsGatePatcher n’en contient aucune. Téléchargez-en\u{a0}une, puis choisissez son\u{a0}.zip ou son dossier.";
+    add_help_drop: "SteinsGatePatcher comes without any. Download one, then drop its\u{a0}.zip file or its folder here.",
+        "SteinsGatePatcher n’en contient aucune. Téléchargez-en\u{a0}une, puis déposez ici son\u{a0}.zip ou son dossier.";
     drop_here: "Drop the translation here", "Déposez la traduction ici";
     drop_help: "Its .zip file or its folder.", "Son fichier .zip ou son dossier.";
     choose_zip: "Choose a .zip file…", "Choisir un fichier .zip…";
     choose_folder: "Choose a folder…", "Choisir un dossier…";
     unreadable: "Unreadable", "Illisible";
-    too_recent: "Needs a newer patcher", "Demande un patcher plus récent";
-    get_the_latest: "Download the latest version", "Télécharger la dernière version";
+    too_recent: "Update SteinsGatePatcher", "Mettez SteinsGatePatcher à jour";
+    get_the_latest: "Download the latest version of SteinsGatePatcher",
+        "Télécharger la dernière version de SteinsGatePatcher";
     installed: "Installed", "Installée";
 
     install: "Install", "Installer";
@@ -90,6 +95,8 @@ texts! {
     more: "More actions", "Autres actions";
     window_language: "Language of the window", "Langue de la fenêtre";
     pictures: "Pictures", "Images";
+    problems_help: "They are for the author of the translation. You can play anyway.",
+        "Ils concernent l’auteur de la traduction. Vous pouvez jouer quand même.";
     copy_list: "Copy the list", "Copier la liste";
     list_copied: "List copied", "Liste copiée";
     edit: "Edit the texts", "Modifier les textes";
@@ -126,15 +133,15 @@ texts! {
     go_there: "Go to the first one", "Aller au premier";
     official: "Original", "Original";
     translation: "Translation", "Traduction";
-    former: "The game used to say:", "Avant, le jeu disait :";
+    former: "The game used to say:", "Avant, le jeu disait :";
     next: "Next", "Suivant";
     next_help: "Enter or Ctrl + ↓\nCtrl + ↑: previous text\nShift + Enter: new line",
         "Entrée ou Ctrl + ↓\nCtrl + ↑\u{a0}: texte précédent\nMaj + Entrée\u{a0}: nouvelle ligne";
     last_text: "This is the last text.", "C’est le dernier texte.";
     last_found: "This is the last text found.", "C’est le dernier texte trouvé.";
     copy_original: "Start from the original", "Partir de l’original";
-    copy_original_help: "Puts the original in the field, for you to change.",
-        "Met l’original dans le champ, à vous de le modifier.";
+    copy_original_help: "Replaces what you wrote with the original, for you to change. Ctrl + Z goes back.",
+        "Remplace ce que vous avez écrit par l’original, à vous de le modifier. Ctrl + Z revient en arrière.";
     insert_tag: "Insert this tag", "Insérer cette balise";
     to_review_help: "The game keeps the original as long as this text is to review. Ctrl + Enter accepts it and goes to the next one.",
         "Le jeu garde l’original tant que ce texte est à revoir. Ctrl + Entrée l’accepte et passe au suivant.";
@@ -173,7 +180,7 @@ texts! {
     replace_with: "Replace with a PNG", "Remplacer par un PNG";
     save_picture: "Save as a PNG", "Enregistrer en PNG";
     save_picture_help: "Goes in the “originals” folder of the translation, to draw over it.",
-        "Va dans le dossier « originals » de la traduction, pour dessiner par-dessus.";
+        "Va dans le dossier « originals » de la traduction, pour dessiner par-dessus.";
     restore_picture: "Back to the original", "Revenir à l’originale";
     original_is_back: "The game shows the original again.", "Le jeu montre à nouveau l’originale.";
     put_yours_back: "Put yours back", "Remettre la vôtre";
@@ -190,12 +197,12 @@ texts! {
     details_title: "Details", "Fiche de la traduction";
     notes: "Notes…", "Notes…";
     notes_title: "Notes", "Notes";
-    notes_help: "Names, tone, words to keep the same. Players never see them. An agent reads them before it translates.",
-        "Noms, ton, mots à garder identiques. Les joueurs ne les voient pas. Un agent les lit avant de traduire.";
-    with_an_agent: "Translate with an agent…", "Traduire avec un agent…";
-    agent_title: "Translate with an agent", "Traduire avec un agent";
-    agent_help: "An agent such as Claude Code can use the studio by itself. It reads the scenes, writes the lines and looks at the screen to check them. What it writes shows here as it goes.",
-        "Un agent comme Claude Code peut se servir du studio tout seul. Il lit les scènes, écrit les répliques et regarde l’écran pour les vérifier. Ce qu’il écrit apparaît ici au fur et à mesure.";
+    notes_help: "Names, tone, words to always translate the same way. Players never see them. An AI agent reads them before it translates.",
+        "Noms, ton, mots à traduire toujours de la même façon. Les joueurs ne les voient pas. Un agent IA les lit avant de traduire.";
+    with_an_agent: "Translate with an AI agent…", "Traduire avec un agent IA…";
+    agent_title: "Translate with an AI agent", "Traduire avec un agent IA";
+    agent_help: "An AI agent such as Claude Code can use the studio by itself. Copy the command, run it in a terminal, then ask the agent to translate. What it writes shows here as it goes.",
+        "Un agent IA comme Claude Code peut se servir du studio tout seul. Copiez la commande, lancez-la dans un terminal, puis demandez-lui de traduire. Ce qu’il écrit apparaît ici au fur et à mesure.";
     for_claude_code: "Command for Claude Code", "Commande pour Claude Code";
     for_other_agents: "Settings for another agent (MCP)", "Réglages pour un autre agent (MCP)";
     copy: "Copy", "Copier";
@@ -286,7 +293,7 @@ impl Language {
     pub fn translated(self, share: f64) -> String {
         match self {
             English => format!("{} translated", self.percent(share)),
-            French => format!("{} traduit", self.percent(share)),
+            French => format!("Traduit à {}", self.percent(share)),
         }
     }
 
@@ -534,8 +541,10 @@ impl Language {
 
     pub fn and_others(self, count: usize) -> String {
         match self {
-            English => format!("and {count} more, in the copied list"),
-            French => format!("et {count} autres, dans la liste copiée"),
+            English if count == 1 => "and 1 more: copy the list to see it".into(),
+            English => format!("and {count} more: copy the list to see them"),
+            French if count == 1 => "et 1 autre : copiez la liste pour le voir".into(),
+            French => format!("et {count} autres : copiez la liste pour les voir"),
         }
     }
 
@@ -788,7 +797,7 @@ impl Language {
                 format!("This message takes {lines} lines and has room for {room}.")
             }
             (ProblemKind::BoardTooLong { lines, room }, French) => {
-                format!("Ce message prend {lines} lignes et n’en a que {room}.")
+                format!("Ce message prend {lines} lignes, et il n’y a de place que pour {room}.")
             }
             (ProblemKind::DialogueTooLong { lines, room }, English) => {
                 format!("This text takes {lines} lines, and the dialogue box has {room}.")
@@ -800,7 +809,7 @@ impl Language {
                 format!("This page is {percent}% longer than the longest one of the game.")
             }
             (ProblemKind::PageTooLong(percent), French) => {
-                format!("Cette page est plus longue de {percent} % que la plus longue du jeu.")
+                format!("Cette page est plus longue de {percent} % que la plus longue du jeu.")
             }
             (ProblemKind::MissingCharacter(c), English) => {
                 format!("The font has no “{c}”. Add a font file to the translation.")
@@ -838,7 +847,7 @@ impl Language {
                 format!("These words are {percent}% too long: the letters get very small.")
             }
             (ProblemKind::WordsTooLong(percent), French) => {
-                format!("Ces mots sont trop longs de {percent} % : les lettres deviennent très petites.")
+                format!("Ces mots sont trop longs de {percent} % : les lettres deviennent très petites.")
             }
             (ProblemKind::BadFont, English) => "This font cannot be read. Use a TTF or OTF file.".into(),
             (ProblemKind::BadFont, French) => "Cette police est illisible. Utilisez un fichier TTF ou OTF.".into(),
@@ -848,7 +857,7 @@ impl Language {
     fn mistake(self, mistake: Mistake) -> &'static str {
         match (mistake, self) {
             (Mistake::Keyword, English) => {
-                "The file is ignored: this line starts with something else than msgid, msgstr, msgctxt or #."
+                "The file is ignored: this line starts with something other than msgid, msgstr, msgctxt or #."
             }
             (Mistake::Keyword, French) => {
                 "Le fichier est ignoré : cette ligne commence par autre chose que msgid, msgstr, msgctxt ou #."
@@ -1041,6 +1050,33 @@ mod tests {
     fn a_language_is_known_by_its_own_name() {
         assert_eq!([code_of(" français "), code_of("Português (Brasil)")], [Some("fr"), Some("pt-BR")]);
         assert_eq!([code_of("fr"), code_of("Esperanto")], [None, None]);
+    }
+
+    #[test]
+    fn french_lines_never_start_with_a_sign() {
+        let can_break =
+            |text: &String| [" :", " ?", " !", " ;", " %", "« ", " »"].iter().any(|space| text.contains(space));
+        let io = |kind: ErrorKind| Error::Io { path: "a/b".into(), source: kind.into() };
+        let kinds = [ErrorKind::NotFound, ErrorKind::PermissionDenied, ErrorKind::StorageFull, ErrorKind::TimedOut];
+        let mut errors: Vec<_> = kinds.into_iter().map(io).collect();
+        errors.extend([
+            Error::NotAGame("a".into()),
+            Error::GameRunning,
+            Error::BadGameFile { file: "a".into(), reason: "b".into() },
+            Error::WrongGameVersion { matching: 1, total: 2 },
+            Error::NotATranslation("a".into()),
+            Error::NewerFormat("a".into()),
+            Error::BadTranslation { file: "a".into(), reason: "b".into() },
+            Error::BadText { file: "a".into(), line: 1 },
+            Error::DiskFull { path: "a".into(), needed: 1, available: 0 },
+            Error::BackupMissing("a".into()),
+            Error::FolderNotEmpty("a".into()),
+        ]);
+        let said = errors.iter().flat_map(|error| {
+            [French.error(error), French.error_in_the_studio(error), French.export_failure(error).concat()]
+        });
+        let texts = TEXTS.iter().map(|[_, french]| (*french).to_owned()).chain(said);
+        assert_eq!(texts.filter(can_break).collect::<Vec<_>>(), [""; 0]);
     }
 
     #[test]

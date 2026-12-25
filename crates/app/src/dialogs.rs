@@ -140,6 +140,7 @@ fn show_problems(ui: &Ui, t: Language, problems: &[Problem]) -> bool {
     let content = |ui: &mut Ui| {
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = 0.0;
+        ui.add(Label::new(theme::body(t.problems_help())).wrap());
         let (ignored, installed): (Vec<_>, Vec<_>) = problems.iter().partition(|problem| problem.kind.is_ignored());
         for (title, group) in [(t.ignored(), ignored), (t.to_check(), installed)] {
             if group.is_empty() {
