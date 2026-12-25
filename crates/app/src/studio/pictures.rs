@@ -14,6 +14,7 @@ use crate::app::Action;
 use crate::button::{self, Button};
 use crate::system::Choice;
 use crate::theme;
+use crate::view::is_one_click;
 use crate::widgets::{self, Choices, Search, Way, caption, line_of, within, within_color};
 
 /// Height of a line of the list, size of its thumbnail, and roundness of its corners.
@@ -91,7 +92,7 @@ impl View<'_> {
                     if current == Some(row) {
                         group.mark(ui, &line, theme::INSIDE);
                     }
-                    if line.clicked() {
+                    if is_one_click(&line) {
                         chosen = Some(row);
                     }
                 }

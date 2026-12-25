@@ -6,14 +6,15 @@ use std::sync::Arc;
 use eframe::egui::accesskit::{self, Live};
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{
-    Align, AsIdSalt, Color32, EventFilter, Frame, Galley, Id, Key, Label, Layout, Margin, Memory, Modal, Modifiers,
-    Painter, Popup, PopupKind, Pos2, Rect, RectAlign, Response, RichText, Role, ScrollArea, Sense, Shape, Stroke,
-    StrokeKind, TextEdit, TextStyle, TextWrapMode, Ui, UiBuilder, UiStackInfo, Vec2, WidgetInfo, WidgetText, lerp,
-    pos2, vec2,
+    Align, AsIdSalt, Color32, Event, EventFilter, Frame, Galley, Id, Key, Label, Layout, Margin, Memory, Modal,
+    Modifiers, Painter, Popup, PopupKind, Pos2, Rect, RectAlign, Response, RichText, Role, ScrollArea, Sense, Shape,
+    Stroke, StrokeKind, TextEdit, TextStyle, TextWrapMode, Ui, UiBuilder, UiStackInfo, Vec2, WidgetInfo, WidgetText,
+    lerp, pos2, vec2,
 };
 
 use crate::button::{Button, HEIGHT};
 use crate::theme;
+use crate::view::is_one_click;
 
 /// Room inside the hollows.
 pub const INSET: f32 = 20.0;
@@ -365,7 +366,10 @@ pub fn dialog(
         });
         (field.inner, buttons)
     });
-    let is_escaped = response.should_close();
+    // The second click of a double-click, or the one that closes a menu, is not for what is behind the dialog.
+    let behind = &response.backdrop_response;
+    let is_for_something_else = behind.clicked() && (!is_one_click(behind) || response.any_popup_open);
+    let is_escaped = response.should_close() && !is_for_something_else;
     let (field, (way_out, main)) = response.inner;
     // The dialog is centred from its last height.
     remember(ui, response.response.id.with("height"), response.response.rect.height());
@@ -384,9 +388,9 @@ pub fn dialog(
         ui.memory_mut(|memory| memory.request_focus(wanted));
     }
     ui.data_mut(|data| data.insert_temp(kept, (first, now_on.filter(|_| was_there).unwrap_or(wanted))));
-    if main.is_some_and(|main| main.clicked()) {
+    if main.is_some_and(|main| is_one_click(&main)) {
         Some(Answer::Main)
-    } else if way_out.clicked() {
+    } else if is_one_click(&way_out) {
         Some(Answer::WayOut)
     } else {
         is_escaped.then_some(Answer::Escape)
@@ -554,6 +558,12 @@ const ARROW: f32 = 18.0;
 
 pub fn width_of_a_link(ui: &Ui, label: &str) -> f32 {
     width_of(ui, label) + ARROW
+}
+
+/// Whether someone pressed Enter here. A key held down since something else does not count.
+pub fn is_entered(ui: &Ui) -> bool {
+    let is_it = |event: &Event| matches!(event, Event::Key { key: Key::Enter, pressed: true, repeat: false, .. });
+    ui.input(|input| input.events.iter().any(is_it))
 }
 
 /// An address that opens in the browser.
@@ -856,7 +866,7 @@ pub fn choice<T: Copy + PartialEq>(
             if is_current {
                 light_under(ui.painter(), word);
                 group.mark(ui, &response, theme::RADIUS);
-            } else if response.clicked() {
+            } else if is_one_click(&response) {
                 chosen = Some(value);
             }
         }

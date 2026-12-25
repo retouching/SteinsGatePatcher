@@ -269,7 +269,7 @@ impl View<'_> {
         let mut wanted = None;
         let mut offer = |ui: &mut Ui, answer: &mut Option<(&str, Answer)>| {
             if let Some((label, answer)) = answer.take()
-                && ui.add(Button::new(label)).clicked()
+                && is_one_click(&ui.add(Button::new(label)))
             {
                 wanted = Some(answer);
             }
@@ -505,7 +505,7 @@ impl View<'_> {
             (None, true) => CursorIcon::ZoomOut,
             (None, false) => CursorIcon::ZoomIn,
         };
-        if response.on_hover_cursor(cursor).clicked() {
+        if is_one_click(&response.on_hover_cursor(cursor)) {
             if let Some(text) = pointed {
                 self.studio.select(text);
             }

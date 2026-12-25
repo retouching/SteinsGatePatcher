@@ -10,6 +10,7 @@ use super::{Part, Progress, Set};
 use crate::button::{self, Button};
 use crate::language::{self, Language};
 use crate::theme;
+use crate::view::is_one_click;
 use crate::widgets::{self, Icon, caption, within};
 
 /// Height of a line of the list of files, and the space between two of them.
@@ -131,7 +132,7 @@ impl View<'_> {
                     if is_current && (is_waiting || is_away) {
                         entry.scroll_to_me(Some(Align::Center));
                     }
-                    if entry.clicked() {
+                    if is_one_click(&entry) {
                         chosen = Some(Set::File(file));
                     }
                 };
@@ -148,7 +149,7 @@ impl View<'_> {
                         is_current: false,
                         is_open: Some(is_open),
                     };
-                    if entry.show(ui, t).clicked() {
+                    if is_one_click(&entry.show(ui, t)) {
                         toggled = Some((!is_open).then_some(number));
                     }
                     chapter.files.iter().filter(|_| is_open).for_each(|&file| one(ui, file, true));

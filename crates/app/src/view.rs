@@ -6,9 +6,9 @@ use std::time::Duration;
 use eframe::egui::emath::easing;
 use eframe::egui::text::{LayoutJob, TextWrapping};
 use eframe::egui::{
-    Align, Color32, FontId, Frame, Id, Key, Label, LayerId, Layout, Margin, Order, Popup, Rect, RectAlign, Response,
-    RichText, Role, ScrollArea, Sense, Stroke, StrokeKind, TextStyle, TextWrapMode, Ui, UiBuilder, Vec2, WidgetText,
-    lerp, pos2, vec2,
+    Align, Color32, Event, FontId, Frame, Id, Key, Label, LayerId, Layout, Margin, Order, Popup, Rect, RectAlign,
+    Response, RichText, Role, ScrollArea, Sense, Stroke, StrokeKind, TextStyle, TextWrapMode, Ui, UiBuilder, Vec2,
+    WidgetText, lerp, pos2, vec2,
 };
 use sgp_engine::{Error, Info, Location, Report, State};
 
@@ -53,6 +53,12 @@ impl App {
     pub fn show(&mut self, ui: &mut Ui) {
         theme::notice_the_keyboard(ui.ctx());
         theme::rest_the_cursor(ui);
+        if !ui.ctx().text_edit_focused() {
+            // Held down, a key answers once: what it has just opened must be read first.
+            let is_again =
+                |event: &Event| matches!(event, Event::Key { key: Key::Enter | Key::Space, repeat: true, .. });
+            ui.input_mut(|input| input.events.retain(|event| !is_again(event)));
+        }
         let window = ui.max_rect().size();
         if window == window.max(SMALLEST) {
             return self.show_all(ui);
@@ -616,7 +622,7 @@ impl View<'_> {
             if let Some((label, is_main, reason, action)) = main {
                 let main = Button::new(label).main_if(is_main).unless(reason.as_deref());
                 button::at_the_end(ui, main.width(ui));
-                if main_button(ui, main).clicked() {
+                if is_one_click(&main_button(ui, main)) {
                     self.actions.push(action);
                 }
             }

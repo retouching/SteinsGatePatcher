@@ -12,6 +12,7 @@ use super::view::View;
 use super::viewer::Lit;
 use super::{Set, can_come_back};
 use crate::theme;
+use crate::view::is_one_click;
 use crate::widgets::{self, Choices, Way, line_of, within};
 
 /// Usual width of a card, and the least and the most cards on a line.
@@ -113,7 +114,7 @@ impl View<'_> {
                         if set == self.studio.set {
                             group.mark(ui, &response, theme::INSIDE);
                         }
-                        if response.clicked() {
+                        if is_one_click(&response) {
                             opened = Some(row * columns + column);
                         }
                     }

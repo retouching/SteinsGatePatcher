@@ -4,7 +4,7 @@ use std::path::Path;
 
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{
-    Align, FontId, Frame, Key, Label, Layout, Margin, Rect, Response, RichText, ScrollArea, Sense, Shape, TextEdit, Ui,
+    Align, FontId, Frame, Label, Layout, Margin, Rect, Response, RichText, ScrollArea, Sense, Shape, TextEdit, Ui,
     pos2, vec2,
 };
 use sgp_engine::{Info, Location, Problem};
@@ -286,7 +286,7 @@ fn show_form(ui: &Ui, t: Language, form: &mut Form, studio: Option<&mut Studio>,
     let main = Button::main(if is_new { t.start() } else { t.save() });
     let way_out = if is_leaving { t.do_not_save() } else { t.cancel() };
     let mut answer = dialog(ui, ("form", title), 520.0, content, aside, (Button::new(way_out), Some(main)));
-    if is_on_a_line && ui.input(|input| input.key_pressed(Key::Enter)) {
+    if is_on_a_line && widgets::is_entered(ui) {
         answer = Some(Answer::Main);
     }
     form.is_leaving &= !is_typed;

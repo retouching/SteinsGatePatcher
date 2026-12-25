@@ -47,6 +47,64 @@ fn a_double_click_is_one_answer() {
     assert!(window.state().is_in_studio && !studio(&window).is_large);
 }
 
+/// The button that closes a dialog can stand over one of the page.
+#[test]
+fn a_double_click_closes_a_dialog_and_nothing_else() {
+    let bench = Bench::new();
+    let long = Picture {
+        name: "a long list",
+        language: Language::French,
+        size: SMALLEST,
+        set: |app| {
+            app.found.as_mut().unwrap().state = State::Original;
+            find_problems(app);
+            let problems = app.reports.values_mut().flatten().map(|report| &mut report.problems);
+            problems.for_each(|problems| *problems = vec![problems.clone(); 60].concat());
+        },
+        play: |window| click(window, "180 problèmes"),
+    };
+    let mut covered = 0;
+    for height in (420..=740).step_by(40) {
+        let mut window = open_as_at(&bench, &Picture { size: vec2(SMALLEST.x, height as f32), ..long }, 0.02);
+        assert!(matches!(window.state().dialog, Some(Dialog::Problems)));
+        let place = window.get_by_label("Fermer").rect().center();
+        double_click(&mut window, place);
+        let app = window.state();
+        assert!(app.dialog.is_none() && app.asked.is_none(), "{height}");
+        assert!(window.query_by_label("Retirer de la liste").is_none(), "{height}: the menu is open");
+        covered += window.query_all_by_role(Role::Button).filter(|button| button.rect().contains(place)).count();
+    }
+    assert!(covered > 0, "no button was under the one that closes");
+}
+
+/// Someone whose finger stays on Enter has not read what it has just opened.
+#[test]
+fn a_key_that_is_held_down_answers_once() {
+    let bench = Bench::new();
+    let wrong = SCENE.replace("“Qui est là ?”", "“Qui {em}est là ?”");
+    let translation = testing::translation(&bench.folder, "Esperanto", &wrong);
+    let mut window = open(bench.app(Language::English, vec![translation.path]), USUAL, true);
+    settle(&mut window);
+    let hold = |window: &mut Harness<'_, App>, label: &str| {
+        window.get_by_label(label).focus();
+        window.run_steps(2);
+        for pressed in [true, true, true, true, false] {
+            let (key, modifiers) = (Key::Enter, Modifiers::NONE);
+            window.event(Event::Key { key, physical_key: None, pressed, repeat: false, modifiers });
+            window.run_steps(3);
+        }
+    };
+    hold(&mut window, "1 problem");
+    assert!(matches!(window.state().dialog, Some(Dialog::Problems)));
+    press(&mut window, &[Key::Enter]);
+    assert!(window.state().dialog.is_none());
+    // In a field too, where the key would say that the form is filled in.
+    click(&mut window, "Add");
+    hold(&mut window, "Start a translation…");
+    assert!(matches!(window.state().dialog, Some(Dialog::New(_))));
+    assert_eq!(focused(&window), "Name");
+}
+
 /// Nothing is known of the computer yet: the window would be empty.
 #[test]
 fn a_crash_is_told_before_the_game_is_known() {

@@ -12,6 +12,7 @@ use super::view::{View, is_low};
 use crate::button::HEIGHT;
 use crate::language::Language;
 use crate::theme;
+use crate::view::is_one_click;
 use crate::widgets::{self, Choices, Icon, Way};
 
 /// Parts of a line.
@@ -80,7 +81,7 @@ impl View<'_> {
                     widgets::light_under(ui.painter(), whole);
                     group.mark(ui, &response, theme::RADIUS);
                 }
-                if response.clicked() {
+                if is_one_click(&response) {
                     (chosen, is_clicked) = (Some(number), true);
                 }
                 let share = self.studio.progress_of_part(part).map(|progress| t.translated(progress.coverage.share()));

@@ -16,6 +16,7 @@ use crate::app::Action;
 use crate::button::{self, Button};
 use crate::language;
 use crate::theme;
+use crate::view::is_one_click;
 use crate::widgets::{self, Choices, Icon, Search, Way, caption, line_of, within, within_color};
 
 /// Height of a line of the list.
@@ -95,7 +96,7 @@ impl View<'_> {
                     if place == self.studio.current {
                         group.mark(ui, &row, theme::INSIDE);
                     }
-                    if row.clicked() {
+                    if is_one_click(&row) {
                         opened = Some(place);
                     }
                 }

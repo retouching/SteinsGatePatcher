@@ -1146,6 +1146,11 @@ fn pictures_of_the_window() {
 
 /// A window in the state of a picture.
 fn open_as(bench: &Bench, picture: &Picture) -> Harness<'static, App> {
+    open_as_at(bench, picture, 0.25)
+}
+
+/// The same, for someone whose hands have this pace.
+fn open_as_at(bench: &Bench, picture: &Picture, pace: f32) -> Harness<'static, App> {
     let french = sample("STEINS;GATE en français", "fr", "0.7");
     let brazilian = "Téléchargements/steins-gate-pt-br-1.2.sgpatch";
     let spanish = "Téléchargements/steins-gate-es-2.0.sgpatch";
@@ -1175,7 +1180,7 @@ fn open_as(bench: &Bench, picture: &Picture) -> Harness<'static, App> {
     app.reports.insert(shared(FRENCH), report(sections));
     app.reports.insert(at_home(DRAFT), report(draft));
     (picture.set)(&mut app);
-    let mut window = open(app, picture.size, false);
+    let mut window = open_at(app, picture.size, false, pace);
     while !window.state().meter.is_drawn() {
         window.step();
         std::thread::sleep(Duration::from_millis(5));
