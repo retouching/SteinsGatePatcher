@@ -396,6 +396,8 @@ impl View<'_> {
         let (keys, rest) = area.split_top_bottom_at_y(area.top() + self.height_of_the_parts(ui));
         self.parts(ui, keys);
         let rest = rest.with_min_y(rest.top() + 8.0);
+        // In the middle of the margin.
+        ui.spacing_mut().scroll.bar_outer_margin = -5.5;
         match self.studio.part {
             Part::Texts(_) => self.text_browser(ui, rest),
             Part::Pictures => self.picture_browser(ui, rest),
