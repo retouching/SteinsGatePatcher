@@ -77,7 +77,11 @@ An archive of the game is only replaced by renaming a complete file over it. An 
 
 The window does not repaint when nothing moves. The tubes are drawn once by threads, then shown as textures. The studio looks at the files every 1.5 seconds, and saves 1.5 seconds after the last change.
 
-The bright orange belongs to the tubes, the bars, what is translated or installed, and the next thing to click. Red is for problems. Each state also has its own shape.
+egui numbers the widgets in their order. What is not always there goes in its own `within`: otherwise the widgets after it get other numbers, and the keyboard loses its place.
+
+The studio draws the scene of a text when the scripts tell which one it is. The other texts are alone on a band, in the font of the game.
+
+The bright orange belongs to the tubes, the bars, what is translated or installed, and the next thing to click. Red is for problems. Each state also has its own shape. The tubes are weak when the installation is incomplete, and while a dialog is open.
 
 ## Agents
 
