@@ -50,3 +50,7 @@ The [guide for translators](docs/translating.md) explains the rest.
 STEINS;GATE belongs to MAGES. and Nitroplus. This is a fan project, without any link to them, and you need your own copy of the game.
 
 The window uses Red Hat Text and Red Hat Display, and the pictures Noto Sans and Noto Serif, all under the SIL Open Font License ([Red Hat](crates/app/assets/fonts/LICENSE.txt), [Noto](crates/engine/assets/fonts/LICENSE.txt)).
+
+## License
+
+SteinsGatePatcher is under the [GNU AGPL 3.0](LICENSE), and no later version. Each translation belongs to its authors.
