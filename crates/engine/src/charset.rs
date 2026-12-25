@@ -113,6 +113,11 @@ pub fn is_japanese(glyph: u16) -> bool {
     matches!(glyph, 477..=624 | 663..)
 }
 
+/// Letters that the font only has as symbols, as wide as a Japanese character. A word needs others.
+pub fn is_a_symbol(c: char) -> bool {
+    matches!(c, 'Å' | 'Α'..='ω' | 'Д')
+}
+
 /// The glyphs of some characters. The characters are in pages of 256: a text only uses a few of them.
 #[derive(Debug, Clone, Default)]
 pub struct Table(BTreeMap<u32, [Option<NonZeroU16>; 256]>);

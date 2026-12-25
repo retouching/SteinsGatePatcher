@@ -9,7 +9,7 @@ use std::ops::RangeInclusive;
 use unicode_normalization::UnicodeNormalization;
 
 use crate::charset::{self, Style, Table};
-use crate::drawing::{self, Cell, Composer, Drawn, FontFile, Sheet};
+use crate::drawing::{self, Cell, Composer, Drawn, Fonts, Sheet};
 
 /// Glyphs that the English version does not use: blanks, Japanese punctuation and small syllables.
 const SPARE: [RangeInclusive<u16>; 10] =
@@ -35,8 +35,8 @@ impl Needs {
 
     pub fn add(&mut self, c: char, style: Style) {
         match charset::glyph(c, style) {
-            Some(glyph) => self.show(glyph),
-            None => *self.lacking.entry((style, c)).or_default() += 1,
+            Some(glyph) if !charset::is_a_symbol(c) => self.show(glyph),
+            _ => *self.lacking.entry((style, c)).or_default() += 1,
         }
     }
 
@@ -49,7 +49,7 @@ impl Needs {
 /// Where every character of the translation is in the font.
 #[derive(Default)]
 pub struct Glyphs {
-    /// The glyphs of the characters that the font lacks, for each style.
+    /// The glyphs of the characters that the font lacks or only has as symbols, for each style.
     slots: [Table; 2],
     /// Glyphs to draw, with their new content.
     drawings: Vec<(u16, char, Drawn)>,
@@ -65,7 +65,7 @@ struct Need {
 }
 
 impl Glyphs {
-    pub fn plan(needs: &Needs, sheet: &Sheet, font: Option<&FontFile>) -> Self {
+    pub fn plan(needs: &Needs, sheet: &Sheet, fonts: &Fonts) -> Self {
         let mut plan = Self::default();
         let mut narrow = Vec::new();
         let is_free = |glyph: &u16| !needs.shown[usize::from(*glyph)];
@@ -74,9 +74,15 @@ impl Glyphs {
             if plan.slots[style as usize].get(c).is_some() {
                 continue;
             }
-            let drawn = Composer { sheet, style }.draw(c).or_else(|| font?.draw(c));
+            let composed = || Composer { sheet, style }.draw(c);
+            // An accent goes on a letter of the game rather than on one of another font, but not on a symbol.
+            let is_from_a_symbol = c.nfd().next().is_some_and(charset::is_a_symbol);
+            let drawn =
+                if is_from_a_symbol { fonts.draw(c).or_else(composed) } else { composed().or_else(|| fonts.draw(c)) };
             let Some(drawn) = drawn else {
-                if !plan.missing.contains(&c) {
+                if let Some(symbol) = charset::glyph(c, style) {
+                    plan.slots[style as usize].insert(c, symbol);
+                } else if !plan.missing.contains(&c) {
                     plan.missing.push(c);
                 }
                 continue;
@@ -111,9 +117,9 @@ impl Glyphs {
         plan
     }
 
-    /// The glyph of a character: the official one, the new one, or the closest that exists.
+    /// The glyph of a character: the new one, the official one, or the closest that exists.
     pub fn of(&self, c: char, style: Style) -> u16 {
-        let known = |c: char| charset::glyph(c, style).or_else(|| self.slots[style as usize].get(c));
+        let known = |c: char| self.slots[style as usize].get(c).or_else(|| charset::glyph(c, style));
         known(c).or_else(|| c.nfkd().next().and_then(known)).or_else(|| known('?')).unwrap_or_default()
     }
 
@@ -135,9 +141,10 @@ impl Glyphs {
         }
     }
 
-    /// Whether a character can be shown.
+    /// Whether a character has its glyph. A letter that the font has as a symbol waits for its own.
     pub fn has(&self, c: char, style: Style) -> bool {
-        charset::glyph(c, style).or_else(|| self.slots[style as usize].get(c)).is_some()
+        let official = charset::glyph(c, style).filter(|_| !charset::is_a_symbol(c));
+        official.or_else(|| self.slots[style as usize].get(c)).is_some()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -240,6 +247,8 @@ fn assign(costs: &[Vec<i64>]) -> Vec<usize> {
 
 #[cfg(test)]
 mod tests {
+    use ab_glyph::{Font, FontArc};
+
     use super::*;
 
     #[test]
@@ -253,6 +262,52 @@ mod tests {
         unique.dedup();
         assert_eq!(unique.len(), 3);
         assert!(assign(&[]).is_empty());
+    }
+
+    /// A font without the Greek alphabet, then one that has it.
+    const FONTS: [&[u8]; 2] =
+        [include_bytes!("../../app/assets/fonts/RedHatText-Regular.otf"), include_bytes!("../assets/fonts/serif.ttf")];
+
+    #[test]
+    fn a_greek_word_is_not_made_of_symbols() {
+        const STYLE: Style = Style::Proportional;
+        let mut needs = Needs::new();
+        "Ελλάδας Å".chars().for_each(|c| needs.add(c, STYLE));
+        let mut fonts = Fonts::default();
+        let mut widths = |added: Option<&[u8]>| {
+            assert!(added.is_none_or(|font| fonts.add(font.to_vec())));
+            let glyphs = Glyphs::plan(&needs, &Sheet::blank(), &fonts);
+            let width = |c| glyphs.has(c, STYLE).then(|| charset::width(glyphs.of(c, STYLE)));
+            (['Ε', 'λ', 'ά', 'ς', 'Å'].map(width), glyphs.missing)
+        };
+        let is_narrow = |width: Option<u32>| width.is_some_and(|width| width < charset::FULL_WIDTH);
+
+        // The game has no final sigma, and its Å is a unit.
+        let symbol = Some(charset::FULL_WIDTH);
+        for font in [None, Some(FONTS[0])] {
+            let ([capital, small, accented, last, ring], missing) = widths(font);
+            assert_eq!((capital, small, accented, last), (symbol, symbol, symbol, None));
+            assert_eq!(missing, ['ς']);
+            assert!(is_narrow(ring));
+        }
+        let (letters, missing) = widths(Some(FONTS[1]));
+        assert!(letters.into_iter().all(is_narrow), "{letters:?}");
+        assert_eq!(missing, []);
+        // Nobody asked for this one.
+        assert!(!Glyphs::default().has('Ε', STYLE));
+    }
+
+    #[test]
+    fn some_words_have_one_font() {
+        let mut fonts = Fonts::default();
+        assert!(fonts.number().is_none() && fonts.for_words(|_| true).is_none());
+        assert!(!fonts.add(b"not a font".to_vec()) && fonts.number().is_none());
+        assert!(FONTS.iter().all(|font| fonts.add(font.to_vec())));
+        let has = |c: char| move |font: &FontArc| font.glyph_id(c).0 != 0;
+        let ids = |font: &FontArc| ['a', 'λ'].map(|c| font.glyph_id(c).0);
+        let [latin, greek, none] = ['a', 'λ', '漢'].map(|c| ids(fonts.for_words(has(c)).unwrap()));
+        assert!(latin[1] == 0 && greek[1] != 0);
+        assert_eq!(none, latin);
     }
 
     #[test]

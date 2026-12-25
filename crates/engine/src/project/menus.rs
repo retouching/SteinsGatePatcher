@@ -327,7 +327,7 @@ impl Project {
                         // Translated words can need more room than the official ones.
                         part = part.with(words.room);
                         let text = shown.words.get(&id.1);
-                        let area = text.map_or(words.at, |text| captions::area(id, text, shown.font.as_ref()));
+                        let area = text.map_or(words.at, |text| captions::area(id, text, &shown.fonts));
                         let place = self.menus.words.get(&id);
                         assembly.spots.extend(place.map(|&place| (place, area.moved(right, down))));
                     }

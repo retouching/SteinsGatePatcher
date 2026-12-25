@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use crate::captions;
 use crate::catalog::{Catalog, StringId, Target, TextFile};
 use crate::charset::{self, Style};
-use crate::drawing::{CELL, Cell, Composer, Drawn, Sheet};
+use crate::drawing::{CELL, Cell, Composer, Drawn, Fonts, Sheet};
 use crate::format;
 use crate::glyphs::Glyphs;
 use crate::image::Image;
@@ -504,7 +504,7 @@ fn pictures_with_words() {
             let start = std::time::Instant::now();
             let texts = texts.into_iter().enumerate().collect();
             let edits = picture.edits(source.area(), &texts);
-            let parts = picture.make(&mut source, &edits, None).unwrap();
+            let parts = picture.make(&mut source, &edits, &Fonts::default()).unwrap();
             println!("{} {kind}: {:?}", picture.name, start.elapsed());
             let png = format::encode_with(&mut source, &parts).unwrap();
             std::fs::write(folder.join(format!("{name}-{kind}.png")), png).unwrap();

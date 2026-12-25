@@ -16,7 +16,7 @@ pub use self::menus::{Menu, Spot};
 use crate::captions::{self, TABLE};
 use crate::catalog::{Catalog, Finder, Section, Target, TextFile, Unit, style_of_name};
 use crate::charset::{FIXED_WIDTH, Style};
-use crate::drawing::FontFile;
+use crate::drawing::Fonts;
 use crate::error::{At, Error, Result};
 use crate::format;
 use crate::game::Game;
@@ -156,7 +156,7 @@ struct Others {
     problems: Vec<Problem>,
     /// The pictures with words that have another one in their place.
     replaced: BTreeSet<usize>,
-    font: Option<FontFile>,
+    fonts: Fonts,
     /// A font file cannot be read: the letters that it would bring are missing.
     has_bad_font: bool,
     /// The files when they were read.
@@ -297,7 +297,7 @@ impl Project {
             let lines = document.lines.iter().enumerate().filter(|(_, line)| !line.translation.is_empty());
             lines.map(move |(number, line)| (file, number, &*line.translation))
         });
-        let glyphs = texts::plan(&self.catalog, translations, self.letters.sheet(), self.others.font.as_ref())?;
+        let glyphs = texts::plan(&self.catalog, translations, self.letters.sheet(), &self.others.fonts)?;
         self.letters.learn(glyphs);
         Ok(())
     }
@@ -338,7 +338,7 @@ impl Project {
         let checks = texts::Checks {
             catalog: &self.catalog,
             glyphs: self.letters.glyphs(),
-            font: self.others.font.as_ref(),
+            fonts: &self.others.fonts,
             replaced: &self.others.replaced,
         };
         let found = texts::check(&checks, file, &file.unit(place.line), translation)?;
@@ -622,7 +622,7 @@ impl Project {
             name: picture.to_owned(),
             own: own.map(|own| self.folder.join(&own.path)),
             words: Arc::new(words.unwrap_or_default()),
-            font: self.others.font.clone(),
+            fonts: self.others.fonts.clone(),
             focus: None,
         }
     }
@@ -752,9 +752,7 @@ impl Others {
         let mut others = Self::default();
         others.read_pictures(game, files)?;
         for path in files.list("font", &["ttf", "otf"]) {
-            let read = FontFile::new(files.read(path)?);
-            others.has_bad_font |= read.is_none();
-            others.font = others.font.or(read);
+            others.has_bad_font |= !others.fonts.add(files.read(path)?);
         }
         let own = others.pictures.iter().find(|picture| picture.archive == SYSTEM && picture.name == FONTS[0]);
         let data = own.map(|own| files.read(&own.path)).transpose()?;

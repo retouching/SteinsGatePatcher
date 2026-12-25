@@ -9,7 +9,7 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use unicode_normalization::UnicodeNormalization;
 
-use crate::drawing::FontFile;
+use crate::drawing::Fonts;
 use crate::error::Result as Tried;
 use crate::format::{SIDE, Source};
 use crate::game::Game;
@@ -173,7 +173,7 @@ impl Picture {
         &self,
         official: &mut Source<R>,
         edits: &[Edit],
-        font: Option<&FontFile>,
+        fonts: &Fonts,
     ) -> Result<Vec<(Area, Image)>, String> {
         let areas: Vec<_> = edits.iter().map(|edit| edit.area.shared(official.area())).collect();
         if areas.iter().any(|area| area.is_empty()) {
@@ -187,7 +187,7 @@ impl Picture {
                 retouch::erase(part, corner, &words.place(), words.look());
             }
             for (words, text) in words() {
-                retouch::write(part, corner, &words.place(), words.look(), text, &font_for(words, text, font));
+                retouch::write(part, corner, &words.place(), words.look(), text, &font_for(words, text, fonts));
             }
         }
         Ok(areas.into_iter().zip(parts).collect())
@@ -225,13 +225,11 @@ pub fn tidy(translation: &str) -> String {
     translation.split_whitespace().collect::<Vec<_>>().join(" ").nfc().collect()
 }
 
-/// The font of some words, or that of the translation when it lacks one of their letters.
-fn font_for(words: &Words, text: &str, own: Option<&FontFile>) -> FontArc {
+/// The font of some words, or one of the translation when it lacks one of their letters.
+fn font_for(words: &Words, text: &str, fonts: &Fonts) -> FontArc {
     let font = words.look().face.font();
-    match own {
-        Some(own) if lacks(&font, text).is_some() => own.font().clone(),
-        _ => font,
-    }
+    let has_them = |font: &FontArc| lacks(font, text).is_none();
+    if has_them(&font) { font } else { fonts.for_words(has_them).cloned().unwrap_or(font) }
 }
 
 fn lacks(font: &FontArc, text: &str) -> Option<char> {
@@ -239,11 +237,11 @@ fn lacks(font: &FontArc, text: &str) -> Option<char> {
 }
 
 /// Says what is wrong with some translated words.
-pub fn check((picture, words): Id, text: &str, own: Option<&FontFile>) -> Option<ProblemKind> {
+pub fn check((picture, words): Id, text: &str, fonts: &Fonts) -> Option<ProblemKind> {
     /// Letters smaller than this compared with the official ones are too hard to read.
     const SMALLEST: f32 = 0.7;
     let words = &TABLE.pictures[picture].words[words];
-    let font = font_for(words, text, own);
+    let font = font_for(words, text, fonts);
     if let Some(c) = lacks(&font, text) {
         return Some(ProblemKind::MissingCharacter(c));
     }
@@ -252,9 +250,9 @@ pub fn check((picture, words): Id, text: &str, own: Option<&FontFile>) -> Option
 }
 
 /// Where some translated words go in their picture.
-pub fn area((picture, words): Id, text: &str, own: Option<&FontFile>) -> Area {
+pub fn area((picture, words): Id, text: &str, fonts: &Fonts) -> Area {
     let words = &TABLE.pictures[picture].words[words];
-    retouch::area(&words.place(), words.look(), text, &font_for(words, text, own))
+    retouch::area(&words.place(), words.look(), text, &font_for(words, text, fonts))
 }
 
 #[cfg(test)]
@@ -302,7 +300,7 @@ mod tests {
     #[test]
     fn says_what_is_wrong_with_some_words() {
         let picture = TABLE.pictures.iter().position(|picture| picture.name == "system/SIGN").unwrap();
-        let check = |text| check((picture, 0), text, None);
+        let check = |text| check((picture, 0), text, &Fonts::default());
         assert_eq!(check("OUVERT"), None);
         assert_eq!(check("漢字"), Some(ProblemKind::MissingCharacter('漢')));
         assert!(matches!(check(&"OUVERT ".repeat(6)), Some(ProblemKind::WordsTooLong(percent)) if percent > 0));

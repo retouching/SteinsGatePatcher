@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use crate::canvas::{Canvas, Fit, Stamp};
 use crate::captions::{self, TABLE};
-use crate::drawing::{self, Cell, FontFile};
+use crate::drawing::{self, Cell, Fonts};
 use crate::error::{At, Error, Result};
 use crate::format::{Source, encode_with};
 use crate::game::Game;
@@ -149,7 +149,7 @@ pub(crate) struct Shown {
     /// The picture of the translation.
     pub own: Option<PathBuf>,
     pub words: Arc<BTreeMap<usize, String>>,
-    pub font: Option<FontFile>,
+    pub fonts: Fonts,
     /// The words to look at. Without them, or if this version of the game has another picture, it is shown whole.
     pub focus: Option<Area>,
 }
@@ -241,7 +241,7 @@ impl Screen {
         let table = shown.translated()?;
         let png = self.read(shown, |source| {
             let edits = table.map(|table| (table, table.edits(source.area(), &shown.words)));
-            let parts = edits.map(|(table, edits)| table.make(source, &edits, shown.font.as_ref())).transpose()?;
+            let parts = edits.map(|(table, edits)| table.make(source, &edits, &shown.fonts)).transpose()?;
             encode_with(source, &parts.unwrap_or_default())
         });
         self.archives.clear();
@@ -312,8 +312,7 @@ impl Screen {
         let (mut stamps, mut keys, mut new) = (Vec::new(), Vec::new(), Vec::new());
         for edit in table.edits(part, &shown.words) {
             let words = edit.words.iter().map(|&(number, text)| (number, text.to_owned())).collect();
-            let font = shown.font.as_ref().map(|font| font.number);
-            let key = Key::Words(shown.name.clone(), words, font, fit.of(edit.area.shared(part)));
+            let key = Key::Words(shown.name.clone(), words, shown.fonts.number(), fit.of(edit.area.shared(part)));
             match self.find(&key) {
                 Some(stamp) => stamps.push(stamp),
                 None => {
@@ -326,7 +325,7 @@ impl Screen {
             return Ok(stamps);
         }
         // They are read together: someone who opens a menu needs them all.
-        let made = self.read(shown, |source| table.make(source, &new, shown.font.as_ref()))?;
+        let made = self.read(shown, |source| table.make(source, &new, &shown.fonts))?;
         for (key, (area, image)) in keys.into_iter().zip(made.unwrap_or_default()) {
             let Some((mut reducer, needed)) = fit.of(area.shared(part)).reducer() else { continue };
             let columns = (needed.0 - area.0) as usize..(needed.2 - area.0) as usize;

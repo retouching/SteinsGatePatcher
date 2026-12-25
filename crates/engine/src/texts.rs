@@ -9,7 +9,7 @@ use unicode_normalization::{IsNormalized, UnicodeNormalization, is_nfc_quick};
 use crate::captions;
 use crate::catalog::{Catalog, Finder, Lines, Section, StringId, Target, TextFile, Unit, style_of_name};
 use crate::charset::{self, FULL_WIDTH, Style};
-use crate::drawing::{self, FontFile, Sheet};
+use crate::drawing::{self, Fonts, Sheet};
 use crate::error::{Error, Result};
 use crate::glyphs::{Glyphs, Needs, Side};
 use crate::markup::{self, MarkupError, Message, Piece, Pieces};
@@ -122,13 +122,13 @@ impl Texts {
         catalog: &Catalog,
         files: &Files,
         sheet: &Sheet,
-        font: Option<&FontFile>,
+        fonts: &Fonts,
         replaced: &BTreeSet<usize>,
         report: &mut Report,
     ) -> Result<Self> {
         let mut texts = Self::default();
-        texts.read(catalog, files, font, replaced, report)?;
-        texts.glyphs = Glyphs::plan(&texts.survey(catalog)?, sheet, font);
+        texts.read(catalog, files, fonts, replaced, report)?;
+        texts.glyphs = Glyphs::plan(&texts.survey(catalog)?, sheet, fonts);
         texts.look_for_long_ones(catalog, report)?;
         texts.look_for_missing(report);
         Ok(texts)
@@ -139,7 +139,7 @@ impl Texts {
         &mut self,
         catalog: &Catalog,
         files: &Files,
-        font: Option<&FontFile>,
+        fonts: &Fonts,
         replaced: &BTreeSet<usize>,
         report: &mut Report,
     ) -> Result<()> {
@@ -189,7 +189,7 @@ impl Texts {
                     Ok(()) => {
                         translated[number][found] = true;
                         if let Target::Words(places) = unit.target
-                            && let Some(problem) = words_problem(places, translation, font)
+                            && let Some(problem) = words_problem(places, translation, fonts)
                         {
                             report.add(path, entry.line, problem);
                         }
@@ -545,22 +545,22 @@ fn changed_picture(
     Ok(None)
 }
 
-fn words_problem(places: &[captions::Id], translation: &str, font: Option<&FontFile>) -> Option<ProblemKind> {
+fn words_problem(places: &[captions::Id], translation: &str, fonts: &Fonts) -> Option<ProblemKind> {
     let words = captions::tidy(translation);
-    places.iter().find_map(|&id| captions::check(id, &words, font))
+    places.iter().find_map(|&id| captions::check(id, &words, fonts))
 }
 
 /// What a translated text is checked with.
 pub struct Checks<'a> {
     pub catalog: &'a Catalog,
     pub glyphs: &'a Glyphs,
-    pub font: Option<&'a FontFile>,
+    pub fonts: &'a Fonts,
     pub replaced: &'a BTreeSet<usize>,
 }
 
 /// Says what is wrong with a translated text, as the report of an installation does.
 pub fn check(checks: &Checks, file: &TextFile, unit: &Unit, translation: &str) -> Result<Option<ProblemKind>> {
-    let &Checks { catalog, glyphs, font, replaced } = checks;
+    let &Checks { catalog, glyphs, fonts, replaced } = checks;
     let look = |style: Style, too_long: &dyn Fn(&[Piece]) -> Option<ProblemKind>| match read(unit, translation, style) {
         Err(problem) => Some(problem),
         Ok(text) => too_long(&text).or_else(|| {
@@ -582,7 +582,7 @@ pub fn check(checks: &Checks, file: &TextFile, unit: &Unit, translation: &str) -
         }
         Target::Words(_) if is_replaced(unit, replaced) => Ok(None),
         Target::Words(places) => {
-            Ok(changed_picture(catalog, places, replaced)?.or_else(|| words_problem(places, translation, font)))
+            Ok(changed_picture(catalog, places, replaced)?.or_else(|| words_problem(places, translation, fonts)))
         }
         Target::Strings(..) | Target::Title { .. } => {
             for id in unit.target.strings() {
@@ -603,7 +603,7 @@ pub fn plan<'t>(
     catalog: &Catalog,
     texts: impl Iterator<Item = (usize, usize, &'t str)>,
     sheet: &Sheet,
-    font: Option<&FontFile>,
+    fonts: &Fonts,
 ) -> Result<Glyphs> {
     let mut planned = Texts::default();
     for (file, unit, translation) in texts {
@@ -613,7 +613,7 @@ pub fn plan<'t>(
             let _ = planned.add(catalog, file, &file.unit(unit), translation, 0)?;
         }
     }
-    Ok(Glyphs::plan(&planned.survey(catalog)?, sheet, font))
+    Ok(Glyphs::plan(&planned.survey(catalog)?, sheet, fonts))
 }
 
 /// Breaks a text into lines, at the spaces and next to the Chinese and Japanese characters.
@@ -762,7 +762,8 @@ mod tests {
         let location = translation::find(&folder.path).unwrap().remove(0).0;
         let (catalog, mut report) = (catalog(), Report::default());
         let files = Files::open(&location).unwrap();
-        let texts = Texts::build(&catalog, &files, &Sheet::blank(), None, &BTreeSet::new(), &mut report).unwrap();
+        let texts =
+            Texts::build(&catalog, &files, &Sheet::blank(), &Fonts::default(), &BTreeSet::new(), &mut report).unwrap();
         Outcome { catalog, texts, report }
     }
 
@@ -883,7 +884,14 @@ mod tests {
         folder.write("text/SG00_01.po", scene);
         let location = translation::find(&folder.path).unwrap().remove(0).0;
         let files = Files::open(&location).unwrap();
-        let result = Texts::build(&catalog(), &files, &Sheet::blank(), None, &BTreeSet::new(), &mut Report::default());
+        let result = Texts::build(
+            &catalog(),
+            &files,
+            &Sheet::blank(),
+            &Fonts::default(),
+            &BTreeSet::new(),
+            &mut Report::default(),
+        );
         assert!(matches!(result, Err(Error::WrongGameVersion { matching: 0, total: 200 })));
     }
 

@@ -703,30 +703,55 @@ impl Mark {
     }
 }
 
-/// The font file of a translation.
+/// The fonts that a translation adds, in the order of their names. A letter comes from the first one that has it.
+#[derive(Debug, Clone, Default)]
+pub struct Fonts(Vec<FontFile>);
+
+impl Fonts {
+    /// Adds a TTF or OTF file, and says whether it can be read.
+    pub fn add(&mut self, data: Vec<u8>) -> bool {
+        let font = FontFile::new(data);
+        let is_readable = font.is_some();
+        self.0.extend(font);
+        is_readable
+    }
+
+    pub fn draw(&self, c: char) -> Option<Drawn> {
+        self.0.iter().find_map(|font| font.draw(c))
+    }
+
+    /// The font of some words that all have the same one: the first that suits them, or the first of all.
+    pub fn for_words(&self, suits: impl Fn(&FontArc) -> bool) -> Option<&FontArc> {
+        let fonts = || self.0.iter().map(|font| &font.font);
+        fonts().find(|font| suits(font)).or_else(|| fonts().next())
+    }
+
+    /// Another one each time that the fonts are read.
+    pub fn number(&self) -> Option<usize> {
+        self.0.first().map(|font| font.number)
+    }
+}
+
 #[derive(Debug, Clone)]
-pub struct FontFile {
+struct FontFile {
     font: FontArc,
     /// Scale that gives its capitals the height of the game's.
     letters: PxScale,
     /// Another one each time that a font is read.
-    pub number: usize,
+    number: usize,
 }
 
 impl FontFile {
-    pub fn new(data: Vec<u8>) -> Option<Self> {
+    fn new(data: Vec<u8>) -> Option<Self> {
         let font = FontArc::try_from_vec(data).ok()?;
-        let capital = font.outline(font.glyph_id('H')).or_else(|| font.outline(font.glyph_id('口')))?;
+        // A capital H, or what is as tall as it in a font without the Latin alphabet.
+        let capital = "HΗН口".chars().find_map(|c| font.outline(font.glyph_id(c)))?;
         let height = (capital.bounds.max.y - capital.bounds.min.y).abs();
         let letters = PxScale::from(CAPITALS / height * font.height_unscaled());
         Some(Self { font, letters, number: next_number() })
     }
 
-    pub fn font(&self) -> &FontArc {
-        &self.font
-    }
-
-    pub fn draw(&self, c: char) -> Option<Drawn> {
+    fn draw(&self, c: char) -> Option<Drawn> {
         let id = self.font.glyph_id(c);
         if id.0 == 0 {
             return None;

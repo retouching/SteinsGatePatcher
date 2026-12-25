@@ -6,7 +6,7 @@ use std::io::Cursor;
 
 use crate::captions::{self, TABLE};
 use crate::catalog::Catalog;
-use crate::drawing::{FontFile, Sheet};
+use crate::drawing::{Fonts, Sheet};
 use crate::error::{Error, Result};
 use crate::format::{self, encode_with};
 use crate::game::Game;
@@ -31,7 +31,7 @@ pub struct Patch {
     catalog: Catalog,
     texts: Texts,
     pictures: Vec<Picture>,
-    font: Option<FontFile>,
+    fonts: Fonts,
 }
 
 impl Patch {
@@ -49,18 +49,16 @@ impl Patch {
         let own = pictures.iter().find(|picture| picture.archive == SYSTEM && picture.name == FONTS[0]);
         let sheet = letters_of_the_game(game, own.map(|own| files.read(&own.path)).transpose()?)?;
         progress.advance(1)?;
-        let mut font = None::<FontFile>;
+        let mut fonts = Fonts::default();
         for path in files.list("font", &["ttf", "otf"]) {
-            let read = FontFile::new(files.read(path)?);
-            if read.is_none() {
+            if !fonts.add(files.read(path)?) {
                 report.add(path, 0, ProblemKind::BadFont);
             }
-            font = font.or(read);
         }
-        let texts = Texts::build(&catalog, &files, &sheet, font.as_ref(), &replaced, &mut report)?;
+        let texts = Texts::build(&catalog, &files, &sheet, &fonts, &replaced, &mut report)?;
         report.problems.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
         progress.advance(1)?;
-        Ok(Self { report, files, catalog, texts, pictures, font })
+        Ok(Self { report, files, catalog, texts, pictures, fonts })
     }
 
     /// Steps `prepare` counts in the progress.
@@ -103,8 +101,7 @@ impl Patch {
             if picture.archive() == name
                 && let Some(entry) = picture.find_in(archive)
             {
-                changes
-                    .insert(entry, Box::new(move |official| write_words(picture, official, words, self.font.as_ref())));
+                changes.insert(entry, Box::new(move |official| write_words(picture, official, words, &self.fonts)));
             }
         }
         if name == SYSTEM && !self.texts.glyphs.is_empty() {
@@ -141,12 +138,12 @@ fn write_words(
     picture: &captions::Picture,
     mut official: Vec<u8>,
     words: &BTreeMap<usize, String>,
-    font: Option<&FontFile>,
+    fonts: &Fonts,
 ) -> Result<Vec<u8>> {
     let mut write = || {
         let mut source = format::Source::new(Cursor::new(&official))?;
         let edits = picture.edits(source.area(), words);
-        let parts = picture.make(&mut source, &edits, font)?;
+        let parts = picture.make(&mut source, &edits, fonts)?;
         if !source.is_texture {
             return encode_with(&mut source, &parts);
         }
