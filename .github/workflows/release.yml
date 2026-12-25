@@ -38,7 +38,7 @@ jobs:
         run: |
           mkdir package
           cp "target/release/${{ matrix.program }}" package/
-          cp crates/app/assets/fonts/LICENSE.txt "package/Font license.txt"
+          cat crates/{app,engine}/assets/fonts/LICENSE.txt > "package/Font licenses.txt"
           cd package && ${{ matrix.pack }}
       - uses: actions/upload-artifact@v6
         with:
