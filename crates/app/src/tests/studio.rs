@@ -72,10 +72,10 @@ fn a_text_that_is_not_saved_is_told_until_it_is() {
     std::fs::create_dir(&in_the_way).unwrap();
     write(&mut window, "J’ouvre.");
     wait(&mut window);
-    assert!(tells(&window, "Your last texts are not saved"));
+    assert!(tells(&window, "Your last changes are not saved"));
     let told = studio(&window).told;
     click(&mut window, "Try again");
-    assert!(tells(&window, "Your last texts are not saved"));
+    assert!(tells(&window, "Your last changes are not saved"));
     assert!(studio(&window).told > told, "the same words are said again");
     // What someone has read does not come back by itself, but the name of the translation still says it.
     click(&mut window, "Close");
@@ -158,7 +158,7 @@ fn a_drawing_is_never_lost() {
     wait(&mut window);
     click(&mut window, "Put the former one back");
     assert_eq!(std::fs::read(&own).unwrap(), sign(200));
-    assert!(tells(&window, "Your last texts are not saved"));
+    assert!(tells(&window, "Your last changes are not saved"));
 }
 
 /// A drawing that cannot come back is nowhere else than in the window.

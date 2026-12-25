@@ -150,14 +150,11 @@ fn the_studio_has_the_same_buttons() {
             press(&mut window, &[Key::Escape]);
         }
         choose_in_the_menu(&mut window, "Details…");
-        window.run_steps(2);
-        write(&mut window, " 2");
+        press_with(&mut window, Modifiers::COMMAND, Key::A);
+        press(&mut window, &[Key::Backspace, Key::Escape]);
+        look(&mut window, "the details without a name");
+        assert_one_look_in_narrow_windows(&mut window, "the details without a name");
         press(&mut window, &[Key::Escape]);
-        look(&mut window, "the changes of the details");
-        assert!(tells(&window, "Save"), "the form asks what to do with what was written");
-        assert_one_look_in_narrow_windows(&mut window, "the changes of the details");
-        press(&mut window, &[Key::Escape]);
-        click(&mut window, "Cancel");
         click(&mut window, "Enlarge the screen");
         look(&mut window, "the large screen");
     }

@@ -44,7 +44,7 @@ pub use report::{Coverage, Problem, ProblemKind, Report};
 pub use screen::{Preview, Screen};
 pub use snapshot::Snapshot;
 pub use template::{create, unpack};
-pub use translation::{EXTENSION, Info, Location, find as find_translations};
+pub use translation::{EXTENSION, Info, Location, find as find_translations, web_address};
 
 #[cfg(test)]
 mod game_tests;

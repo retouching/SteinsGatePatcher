@@ -205,15 +205,16 @@ fn the_list_of_problems_closes_with_the_last_one() {
 }
 
 #[test]
-fn asks_about_the_details_before_it_closes() {
+fn closes_without_losing_a_detail() {
     let bench = Bench::new();
     let mut window = open_the_studio(&bench, SCENE, USUAL);
     choose_in_the_menu(&mut window, "Details…");
     window.get_by_label("Authors").focus();
     window.run_steps(2);
-    write(&mut window, "Okabe");
-    assert!(is_kept_open(&mut window));
-    assert!(tells(&window, "Save the changes?"));
+    window.event(Event::Text("Okabe".into()));
+    window.step();
+    assert!(!is_kept_open(&mut window));
+    assert!(String::from_utf8(bench.folder.read("Esperanto/patch.toml")).unwrap().contains("Okabe"));
 }
 
 /// An orange “Reinstall” would do the opposite of what the player has just asked for.

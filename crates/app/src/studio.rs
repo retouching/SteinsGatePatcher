@@ -127,11 +127,21 @@ struct Former {
     refusal: Option<Error>,
 }
 
-/// What the translators write for themselves, while it is on the screen or not saved yet.
-struct Notes {
-    text: String,
+/// What is written in a dialog, while it is on the screen or not saved yet.
+struct Written<T> {
+    now: T,
     /// What the file had the last time.
-    known: String,
+    known: T,
+}
+
+impl<T: Clone + PartialEq> Written<T> {
+    fn of(known: T) -> Self {
+        Self { now: known.clone(), known }
+    }
+
+    fn is_saved(&self) -> bool {
+        self.now == self.known
+    }
 }
 
 pub struct Studio {
@@ -178,7 +188,7 @@ pub struct Studio {
     pub is_large: bool,
     pub stage: Stage,
     pub message: Option<Message>,
-    /// Why the texts or the notes could not be saved the last time.
+    /// Why the texts, the details or the notes could not be saved the last time.
     pub unsaved: Option<Error>,
     /// How many times someone was told that the last action failed: the same words are said again.
     pub told: u32,
@@ -186,7 +196,10 @@ pub struct Studio {
     pub placed: Option<String>,
     /// The folder could not be read the last time.
     is_unread: bool,
-    notes: Option<Notes>,
+    /// What `patch.toml` says about the translation.
+    details: Option<Written<Info>>,
+    /// What the translators write for themselves.
+    notes: Option<Written<String>>,
     turns: Turns,
     files: Vec<Progress>,
     menus: Vec<Progress>,
@@ -236,6 +249,7 @@ impl Studio {
             told: 0,
             placed: None,
             is_unread: false,
+            details: None,
             notes: None,
             turns,
             files: Vec::new(),
@@ -539,11 +553,15 @@ impl Studio {
     }
 
     pub fn is_saved(&self) -> bool {
-        !self.project.is_changed() && !self.has_unsaved_notes()
+        !self.project.is_changed() && !self.has_unsaved_details() && !self.has_unsaved_notes()
+    }
+
+    pub fn has_unsaved_details(&self) -> bool {
+        self.details.as_ref().is_some_and(|details| !details.is_saved())
     }
 
     pub fn has_unsaved_notes(&self) -> bool {
-        self.notes.as_ref().is_some_and(|notes| notes.text != notes.known)
+        self.notes.as_ref().is_some_and(|notes| !notes.is_saved())
     }
 
     pub fn save(&mut self) {
@@ -552,9 +570,9 @@ impl Studio {
             return;
         }
         let _turn = self.turns.texts();
-        let notes = self.save_notes();
+        let (details, notes) = (self.save_details(), self.save_notes());
         let was_told = self.unsaved.is_some();
-        self.unsaved = self.project.save().and(notes).err();
+        self.unsaved = self.project.save().and(details).and(notes).err();
         // The message comes with the first failure only, and leaves once everything is saved.
         match (&self.unsaved, was_told) {
             (Some(_), false) => self.tell(Message::NotSaved),
@@ -571,22 +589,53 @@ impl Studio {
         self.save();
     }
 
+    /// What the translation says about itself, with what could not be saved yet.
+    pub fn details(&self) -> &Info {
+        self.details.as_ref().map_or(self.project.info(), |details| &details.now)
+    }
+
+    /// Someone is about to change the details, and sees these ones.
+    pub fn open_details(&mut self, shown: Info) {
+        self.details.get_or_insert_with(|| Written::of(shown));
+    }
+
+    pub fn write_details(&mut self, info: Info) {
+        if let Some(details) = self.details.as_mut().filter(|details| details.now != info) {
+            details.now = info;
+            self.changed = Some(self.now);
+        }
+    }
+
+    /// The details leave the screen. They stay here if they cannot be saved.
+    pub fn close_details(&mut self) {
+        self.save();
+        self.details.take_if(|details| details.is_saved());
+    }
+
+    /// Saves what was changed in the details. The rest stays as another program wrote it.
+    fn save_details(&mut self) -> Result<()> {
+        if let Some(details) = self.details.as_mut().filter(|details| !details.is_saved()) {
+            self.project.set_info(&details.known, &details.now)?;
+            details.known.clone_from(&details.now);
+        }
+        Ok(())
+    }
+
     /// Reads the notes, unless some are still to be saved.
     pub fn open_notes(&mut self) -> Result<()> {
         if self.notes.is_none() {
-            let known = self.project.notes()?;
-            self.notes = Some(Notes { text: known.clone(), known });
+            self.notes = Some(Written::of(self.project.notes()?));
         }
         Ok(())
     }
 
     pub fn notes(&self) -> &str {
-        self.notes.as_ref().map_or("", |notes| &notes.text)
+        self.notes.as_ref().map_or("", |notes| &notes.now)
     }
 
     pub fn write_notes(&mut self, text: String) {
         if let Some(notes) = &mut self.notes {
-            notes.text = text;
+            notes.now = text;
             self.changed = Some(self.now);
         }
     }
@@ -594,26 +643,26 @@ impl Studio {
     /// The notes leave the screen. They stay here if they cannot be saved.
     pub fn close_notes(&mut self) {
         self.save();
-        self.notes.take_if(|notes| notes.text == notes.known);
+        self.notes.take_if(|notes| notes.is_saved());
     }
 
     /// Takes what an agent wrote in the notes, and saves what was typed here.
     fn save_notes(&mut self) -> Result<()> {
         let Some(notes) = &mut self.notes else { return Ok(()) };
         let found = self.project.notes()?;
-        if notes.text == notes.known {
-            notes.text.clone_from(&found);
+        if notes.is_saved() {
+            notes.now.clone_from(&found);
         } else if let Some(added) = found.strip_prefix(notes.known.trim_end()).filter(|_| found != notes.known) {
-            let gap = if added.starts_with(['\r', '\n']) || notes.text.trim().is_empty() { "" } else { "\n\n" };
-            notes.text = format!("{}{gap}{added}", notes.text.trim_end());
+            let gap = if added.starts_with(['\r', '\n']) || notes.now.trim().is_empty() { "" } else { "\n\n" };
+            notes.now = format!("{}{gap}{added}", notes.now.trim_end());
         } else if found != notes.known {
             // Both wrote at the same time: nothing is lost, and the translator sorts it out.
-            notes.text = format!("{}\n\n{found}", notes.text.trim_end());
+            notes.now = format!("{}\n\n{found}", notes.now.trim_end());
         }
-        if notes.text != found {
-            self.project.set_notes(&notes.text)?;
+        if notes.now != found {
+            self.project.set_notes(&notes.now)?;
         }
-        notes.known.clone_from(&notes.text);
+        notes.known.clone_from(&notes.now);
         Ok(())
     }
 
@@ -1047,11 +1096,6 @@ impl Studio {
                 Err(error) => Message::NotExported(error),
             });
         }
-    }
-
-    pub fn set_info(&mut self, old: &Info, new: &Info) -> Result<()> {
-        let _turn = self.turns.texts();
-        self.project.set_info(old, new)
     }
 
     pub fn folder(&self) -> &Path {

@@ -134,9 +134,12 @@ texts! {
 
     leave: "Back to the translations", "Retour aux traductions";
     saved: "Saved", "Enregistré";
+    saved_with_the_name: "Saved with the former name", "Enregistré avec l’ancien nom";
+    saved_with_the_language: "Saved with the former language", "Enregistré avec l’ancienne langue";
+    saved_with_the_version: "Saved with the former version", "Enregistré avec l’ancienne version";
     saving: "Saving…", "Enregistrement…";
     not_saved: "Not saved", "Non enregistré";
-    not_saved_title: "Your last texts are not saved", "Vos derniers textes ne sont pas enregistrés";
+    not_saved_title: "Your last changes are not saved", "Vos derniers changements ne sont pas enregistrés";
     try_again: "Try again", "Réessayer";
     quit_anyway: "Quit without saving", "Quitter sans enregistrer";
     back_to_the_studio: "Back to the studio", "Revenir au studio";
@@ -236,9 +239,6 @@ texts! {
     for_other_agents: "Settings for another agent (MCP)", "Réglages pour un autre agent (MCP)";
     copy: "Copy", "Copier";
     copied: "Copied", "Copié";
-    save: "Save", "Enregistrer";
-    save_changes: "Save the changes?", "Enregistrer les changements ?";
-    do_not_save: "Don’t save", "Ne pas enregistrer";
     new_title: "Start a translation", "Commencer une traduction";
     new_help: "All the texts of the game go in a draft, and the studio saves it as you write. Export it when you want to share it.",
         "Tous les textes du jeu vont dans un brouillon, que le studio enregistre au fur et à mesure. Exportez-le quand vous voulez le partager.";
@@ -569,22 +569,28 @@ impl Language {
         left
     }
 
-    /// What is lost if the window closes now.
-    pub fn would_be_lost(self, texts: usize, has_notes: bool) -> String {
-        let count = self.number(texts);
-        match (self, texts, has_notes) {
-            (English, 0, _) => "If you quit now, your last notes are lost.".into(),
-            (English, 1, false) => "If you quit now, 1 text is lost.".into(),
-            (English, _, false) => format!("If you quit now, {count} texts are lost."),
-            (English, 1, true) => "If you quit now, 1 text and your last notes are lost.".into(),
-            (English, _, true) => format!("If you quit now, {count} texts and your last notes are lost."),
-            (French, 0, _) => "Si vous quittez maintenant, vos dernières notes sont perdues.".into(),
-            (French, 1, false) => "Si vous quittez maintenant, 1 texte est perdu.".into(),
-            (French, _, false) => format!("Si vous quittez maintenant, {count} textes sont perdus."),
-            (French, 1, true) => "Si vous quittez maintenant, 1 texte et vos dernières notes sont perdus.".into(),
-            (French, _, true) => {
-                format!("Si vous quittez maintenant, {count} textes et vos dernières notes sont perdus.")
-            }
+    /// What is lost if the window closes now: some texts, and maybe the last changes of the details and of the notes.
+    pub fn would_be_lost(self, texts: usize, [has_details, has_notes]: [bool; 2]) -> String {
+        let [one, several, details, notes, and] = match self {
+            English => ["text", "texts", "your changes in the details", "your last notes", "and"],
+            French => ["texte", "textes", "vos changements dans la fiche", "vos dernières notes", "et"],
+        };
+        let count = format!("{} {}", self.number(texts), if texts == 1 { one } else { several });
+        let all = [(texts > 0, count.as_str()), (has_details, details), (has_notes, notes)];
+        let mut lost: Vec<_> = all.into_iter().filter(|(is_lost, _)| *is_lost).map(|(_, name)| name).collect();
+        let last = lost.pop().unwrap_or_default();
+        let is_alone = lost.is_empty();
+        let verb = match self {
+            English if is_alone && texts == 1 => "is",
+            English => "are",
+            French if is_alone && texts == 1 => "est perdu",
+            French if is_alone && texts == 0 && has_notes => "sont perdues",
+            French => "sont perdus",
+        };
+        let lost = if is_alone { last.to_owned() } else { format!("{} {and} {last}", lost.join(", ")) };
+        match self {
+            English => format!("If you quit now, {lost} {verb} lost."),
+            French => format!("Si vous quittez maintenant, {lost} {verb}."),
         }
     }
 
@@ -1310,6 +1316,25 @@ mod tests {
         assert_eq!([English.words(1, 0), English.words(2, 1)], ["0 of 1 translated", "1 of 2 translated"]);
         assert_eq!([French.words(1, 1), French.words(3, 2)], ["1 texte, 1 traduit", "3 textes, 2 traduits"]);
         assert_eq!([French.words_done(48, 1), French.words_done(3, 2)], ["1/48 traduit", "2/3 traduits"]);
+    }
+
+    #[test]
+    fn what_would_be_lost_is_told() {
+        assert_eq!(English.would_be_lost(1, [false, false]), "If you quit now, 1 text is lost.");
+        assert_eq!(English.would_be_lost(0, [false, true]), "If you quit now, your last notes are lost.");
+        assert_eq!(
+            English.would_be_lost(1234, [true, true]),
+            "If you quit now, 1,234 texts, your changes in the details and your last notes are lost."
+        );
+        assert_eq!(French.would_be_lost(1, [false, false]), "Si vous quittez maintenant, 1 texte est perdu.");
+        assert_eq!(
+            French.would_be_lost(0, [false, true]),
+            "Si vous quittez maintenant, vos dernières notes sont perdues."
+        );
+        assert_eq!(
+            French.would_be_lost(1, [true, false]),
+            "Si vous quittez maintenant, 1 texte et vos changements dans la fiche sont perdus."
+        );
     }
 
     #[test]

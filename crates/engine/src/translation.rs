@@ -87,7 +87,7 @@ impl Info {
                 .collect(),
             // Few fonts have the narrow space.
             description: cut(self.description.trim(), 3000).replace('\u{202F}', "\u{A0}"),
-            website: self.website.map(|address| line(&address)).filter(|address| !address.is_empty()),
+            website: self.website.map(|address| web_address(&line(&address))).filter(|address| !address.is_empty()),
         }
     }
 
@@ -334,6 +334,12 @@ fn is_plain(path: &str) -> bool {
     })
 }
 
+/// The address of a page, whole. Many people leave its start out, and it would not lead anywhere.
+pub fn web_address(address: &str) -> String {
+    let address = address.trim();
+    if address.is_empty() || address.contains("://") { address.to_owned() } else { format!("https://{address}") }
+}
+
 /// Puts a translation in one file for the players.
 pub fn pack(folder: &Path, file: &Path) -> Result<()> {
     let files = Files::open(&Location::new(folder.to_owned()))?;
@@ -440,6 +446,15 @@ mod tests {
         let info = Info::parse(Path::new(MANIFEST), INFO).unwrap();
         assert_eq!((info.name.as_str(), info.authors.len(), info.website.is_none()), ("Test", 2, true));
         assert_eq!(Info::parse(Path::new(MANIFEST), &info.to_toml()).unwrap(), info);
+        // An address that someone wrote as people say it still opens.
+        for (address, whole) in [
+            ("example.org/fr", "https://example.org/fr"),
+            ("http://example.org", "http://example.org"),
+            ("https://example.org", "https://example.org"),
+        ] {
+            let text = format!("{INFO}website = \"{address}\"\n");
+            assert_eq!(Info::parse(Path::new(MANIFEST), &text).unwrap().website.as_deref(), Some(whole));
+        }
 
         let reason = |text: &str| Info::parse(Path::new(MANIFEST), text).unwrap_err().to_string();
         assert!(reason(&INFO.replace("version", "verison")).contains("verison"));

@@ -280,7 +280,7 @@ impl App {
             self.notice = None;
         }
         self.receive(dropped);
-        if close && (self.asks_about_the_details() || !self.saves_everything(ctx)) {
+        if close && !self.saves_everything(ctx) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             // Closing it later is no longer to start again.
             self.next = None;
@@ -305,15 +305,7 @@ impl App {
         }
     }
 
-    /// The details that were changed are not lost without a word, and their dialog asks what to do.
-    fn asks_about_the_details(&mut self) -> bool {
-        match &mut self.dialog {
-            Some(Dialog::Details(form)) if !self.gives_up => form.asks(),
-            _ => false,
-        }
-    }
-
-    /// Saves the texts and the notes before the window closes, or asks what to do if they cannot be.
+    /// Saves what was written before the window closes, or asks what to do if it cannot be.
     fn saves_everything(&mut self, ctx: &Context) -> bool {
         let Some(studio) = self.studio.as_mut().filter(|_| !self.gives_up) else { return true };
         studio.save();
@@ -690,7 +682,8 @@ impl App {
         let Some(studio) = &mut self.studio else { return };
         match action {
             Action::Details => {
-                let form = Form::of(studio.project.info());
+                let form = Form::of(studio.details());
+                studio.open_details(form.written());
                 self.open_dialog(ctx, Dialog::Details(form));
             }
             Action::Notes => match studio.open_notes() {

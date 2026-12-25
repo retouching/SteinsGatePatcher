@@ -540,23 +540,52 @@ fn a_form_says_what_it_lacks_and_loses_nothing() {
     wait_for_the_studio(&mut window);
     let info = studio(&window).project.info().clone();
     assert_eq!([info.name, info.language], ["STEINS;GATE in Esperanto", "pt-BR"]);
+}
 
-    // What was changed in the details is not lost without a word, even if it cannot be saved.
+/// Like the notes and the texts, the details are saved as they are typed.
+#[test]
+fn the_details_are_saved_as_they_are_typed() {
+    let bench = Bench::new();
+    let mut window = open_the_studio(&bench, SCENE, USUAL);
+    let folder = studio(&window).folder().to_owned();
+    let details = || std::fs::read_to_string(folder.join("patch.toml")).unwrap();
     choose_in_the_menu(&mut window, "Details…");
-    window.get_by_label("Authors").focus();
-    window.run_steps(2);
-    write(&mut window, "Okabe, Daru");
-    press(&mut window, &[Key::Escape]);
-    assert!(tells(&window, "Save the changes?"));
-    let in_the_way = studio(&window).folder().join("patch.tmp");
+    assert_eq!(focused(&window), "Name");
+    let in_the_way = folder.join("patch.tmp");
     std::fs::create_dir(&in_the_way).unwrap();
-    click(&mut window, "Save");
-    assert!(tells(&window, "cannot be read or written"));
-    assert!(studio(&window).project.info().authors.is_empty());
+    window.get_by_label("Authors").focus();
+    press_with(&mut window, Modifiers::COMMAND, Key::A);
+    write(&mut window, "Okabe, Daru");
+    window.get_by_label("Saving…");
+    wait(&mut window);
+    window.get_by_label("Not saved");
+    assert!(!details().contains("Daru"));
     std::fs::remove_dir(&in_the_way).unwrap();
-    click(&mut window, "Save");
+    wait(&mut window);
+    window.get_by_label("Saved");
+    assert!(details().contains("Daru"));
+
+    // What another program changes meanwhile stays as it wrote it.
+    std::fs::write(folder.join("patch.toml"), details().replace("version = \"1\"", "version = \"2\"")).unwrap();
+    window.get_by_label("Website").focus();
+    window.run_steps(2);
+    write(&mut window, "https://example.org");
+    wait(&mut window);
+    assert!(details().contains("https://example.org") && details().contains("version = \"2\""));
+
+    // Without a name, the first try to leave says it. Then the name stays as it was.
+    window.get_by_label("Name").focus();
+    press_with(&mut window, Modifiers::COMMAND, Key::A);
+    press(&mut window, &[Key::Backspace]);
+    wait(&mut window);
+    window.get_by_label("Saved with the former name");
+    window.get_by_label("Authors").focus();
+    press(&mut window, &[Key::Enter]);
+    assert_eq!(focused(&window), "Name Write a name.");
+    press(&mut window, &[Key::Escape]);
     assert!(window.state().dialog.is_none());
-    assert_eq!(studio(&window).project.info().authors, ["Okabe", "Daru"]);
+    let info = studio(&window).project.info();
+    assert_eq!((info.name.as_str(), info.authors.len(), info.version.as_str()), ("Esperanto", 2, "2"));
 }
 
 #[test]
