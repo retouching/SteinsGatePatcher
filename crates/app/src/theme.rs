@@ -6,8 +6,8 @@ use eframe::egui::style::{ScrollAnimation, ScrollStyle};
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{
     self, Color32, Context, CornerRadius, CursorIcon, Event, FallbackRequest, FontData, FontDefinitions, FontFamily,
-    FontId, FontProvider, Id, Key, Painter, Pos2, Rect, Response, RichText, Shape, Stroke, TextStyle, Ui, Vec2, pos2,
-    vec2,
+    FontId, FontInsert, FontProvider, Id, Key, Painter, Pos2, Rect, Response, RichText, Shape, Stroke, TextStyle, Ui,
+    Vec2, pos2, vec2,
 };
 use egui_system_font_provider::SystemFontProvider;
 
@@ -71,7 +71,8 @@ pub fn install(ctx: &Context) {
     // The fonts of the other alphabets are looked for on the system, only when a text needs one.
     let system = OnceLock::new();
     ctx.add_font_provider(Arc::new(move |request: &FallbackRequest<'_>| {
-        system.get_or_init(SystemFontProvider::new).font_for(request)
+        let font = system.get_or_init(SystemFontProvider::new).font_for(request)?;
+        Some(with_its_weight(font, request.family))
     }));
     ctx.set_theme(egui::Theme::Dark);
     // A notch of the wheel moves the list of texts by two whole lines.
@@ -191,6 +192,21 @@ pub fn paint_title_bar(window: &winit::window::Window) {
     window.set_title_background_color(Some(color(WALL_TOP)));
     window.set_title_text_color(color(TEXT));
     window.set_border_color(Some(color(CASE_EDGE)));
+}
+
+/// A font of the system can have all its weights in one file, and it starts with the thinnest.
+fn with_its_weight(mut font: FontInsert, family: &FontFamily) -> FontInsert {
+    let weight = if *family == display() {
+        700
+    } else if *family == medium() {
+        500
+    } else {
+        400
+    };
+    // Otherwise the first weight would be the one of all the families.
+    font.name = format!("{} {weight}", font.name);
+    font.data.tweak.coords.push(b"wght", weight as f32);
+    font
 }
 
 fn fonts() -> FontDefinitions {
