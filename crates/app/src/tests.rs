@@ -724,8 +724,8 @@ fn a_filter_goes_on_in_the_other_files() {
     window.key_press_modifiers(Modifiers::COMMAND, Key::F);
     window.run_steps(2);
     write(&mut window, "who is");
-    window.get_by_label("No text of this filter has these words.");
-    click(&mut window, "Look in all the texts");
+    assert!(tells(&window, "No text in “To do” has these words."));
+    click(&mut window, "Search all texts");
     window.get_by_label_contains("“Who is it?”");
 }
 

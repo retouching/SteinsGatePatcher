@@ -150,8 +150,7 @@ texts! {
     to_review: "To review", "À revoir";
     with_problems: "Problems", "Problèmes";
     nothing_found: "No text has these words.", "Aucun texte ne contient ces mots.";
-    nothing_found_here: "No text of this filter has these words.", "Aucun texte de ce filtre ne contient ces mots.";
-    look_in_all: "Look in all the texts", "Chercher dans tous les textes";
+    look_in_all: "Search all texts", "Chercher dans tous les textes";
     nothing_to_do: "Nothing left to translate here.", "Plus rien à traduire ici.";
     nothing_to_review: "Nothing to review here.", "Rien à revoir ici.";
     no_problem: "No problem here.", "Aucun problème ici.";
@@ -163,7 +162,8 @@ texts! {
     next_help: "Enter or Ctrl + ↓\nCtrl + ↑: previous text\nShift + Enter: new line",
         "Entrée ou Ctrl + ↓\nCtrl + ↑\u{a0}: texte précédent\nMaj + Entrée\u{a0}: nouvelle ligne";
     last_text: "This is the last text.", "C’est le dernier texte.";
-    last_found: "This is the last text found.", "C’est le dernier texte trouvé.";
+    last_kept: "No text of this filter after this one.", "Aucun texte de ce filtre après celui-ci.";
+    last_found: "No text found after this one.", "Aucun texte trouvé après celui-ci.";
     copy_original: "Start from the original", "Partir de l’original";
     copy_original_help: "Replaces what you wrote with the original, for you to change. Ctrl + Z goes back.",
         "Remplace ce que vous avez écrit par l’original, à vous de le modifier. Ctrl + Z revient en arrière.";
@@ -192,8 +192,7 @@ texts! {
     shown_pictures: "Pictures to show", "Images à afficher";
     list_of_pictures: "List of pictures", "Liste des images";
     no_picture: "No picture has this name.", "Aucune image n’a ce nom.";
-    no_picture_here: "No picture of this filter has this name.", "Aucune image de ce filtre n’a ce nom.";
-    look_in_all_pictures: "Look in all the pictures", "Chercher dans toutes les images";
+    look_in_all_pictures: "Search all pictures", "Chercher partout";
     nothing_replaced: "No picture is replaced yet.", "Aucune image n’est encore remplacée.";
     is_replaced: "Replaced", "Remplacée";
     is_ignored: "Ignored", "Ignorée";
@@ -509,6 +508,21 @@ impl Language {
             (English, _) => format!("{} texts found", self.number(count)),
             (French, 0 | 1) => format!("{count} texte trouvé"),
             (French, _) => format!("{} textes trouvés", self.number(count)),
+        }
+    }
+
+    /// A search found nothing among the texts that a filter keeps.
+    pub fn nothing_found_in(self, filter: &str) -> String {
+        match self {
+            English => format!("No text in “{filter}” has these words."),
+            French => format!("Aucun texte ne contient ces mots dans «\u{A0}{filter}\u{A0}»."),
+        }
+    }
+
+    pub fn no_picture_in(self, filter: &str) -> String {
+        match self {
+            English => format!("No picture in “{filter}” has this name."),
+            French => format!("Aucune image n’a ce nom dans «\u{A0}{filter}\u{A0}»."),
         }
     }
 
@@ -1345,6 +1359,8 @@ mod tests {
             French.and_others(1),
             French.and_others(2),
             French.export_failure(&io(ErrorKind::AlreadyExists)).concat(),
+            French.nothing_found_in("a"),
+            French.no_picture_in("a"),
             French.texts_of("a"),
         ];
         let said = said.chain(others);

@@ -455,3 +455,60 @@ fn enter_goes_along_the_words_of_a_picture() {
     write(&mut window, "FERMÉ");
     window.get_by_label("Door, 2 of 2 translated");
 }
+
+/// The next text can be in another filter, and there can be others before this one.
+#[test]
+fn a_filter_says_where_it_ends() {
+    let (_folder, mut window) = open_the_studio_with_a_phone();
+    let place = |file: &str, line| Place { file: studio(&window).project.file(file).unwrap(), line };
+    let [first, here, last] = [Place { file: 0, line: 2 }, place("tips", 0), place("phone/boards", 0)];
+    state(&mut window).write(first, "« Moi. »", true);
+    state(&mut window).write(last, "Bonjour.", true);
+    state(&mut window).select(here);
+    state(&mut window).set_filter(Filter::ToReview);
+    window.run_steps(4);
+    assert!(tells(&window, "Nothing to review here."));
+    click(&mut window, "Go to the first one");
+    assert_eq!(studio(&window).current, first);
+    let next = |window: &Harness<'_, App>| {
+        let button = window.get_by_label("Next").accesskit_node();
+        if button.is_disabled() { button.description().unwrap() } else { String::new() }
+    };
+    assert_eq!(next(&window), "");
+    click(&mut window, "Next");
+    assert_eq!(studio(&window).current, last);
+    assert_eq!(next(&window), "No text of this filter after this one.");
+}
+
+/// The words of a search hide the list where it started.
+#[test]
+fn a_search_goes_back_where_it_started() {
+    let (_folder, mut window) = open_the_studio_with_a_phone();
+    let look_for = |window: &mut Harness<'_, App>, words: &str| {
+        press_with(window, Modifiers::COMMAND, Key::F);
+        for letter in words.chars() {
+            write(window, &letter.to_string());
+        }
+        assert!(!studio(window).is_choosing, "what was found is listed");
+    };
+    click(&mut window, "Phone");
+    wait_for_the_studio(&mut window);
+    assert!(studio(&window).is_choosing);
+    look_for(&mut window, "tuttu");
+    press(&mut window, &[Key::Escape]);
+    assert!(studio(&window).is_choosing);
+    // The list is still there after another part.
+    look_for(&mut window, "tuttu");
+    press_with(&mut window, Modifiers::COMMAND, Key::PageDown);
+    press_with(&mut window, Modifiers::COMMAND, Key::PageUp);
+    assert_eq!(studio(&window).part, Part::Texts(Section::Phone));
+    assert!(studio(&window).is_choosing);
+    // Whoever opens a text that was found is there from now on.
+    look_for(&mut window, "tuttu");
+    press(&mut window, &[Key::Enter]);
+    let found = studio(&window).current;
+    assert_eq!(studio(&window).project.original(found).text, "Tutturu!");
+    press_with(&mut window, Modifiers::COMMAND, Key::F);
+    press(&mut window, &[Key::Escape]);
+    assert!(!studio(&window).is_choosing && studio(&window).current == found);
+}

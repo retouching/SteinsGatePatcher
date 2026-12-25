@@ -140,6 +140,8 @@ pub struct Studio {
     shelves: Vec<Shelf>,
     /// The files or the menus are listed, and not the texts of one of them.
     pub is_choosing: bool,
+    /// It was open when someone started to search: it comes back once the search is cleared.
+    was_choosing: bool,
     pub chapters: Vec<Chapter>,
     /// The chapter whose files are listed.
     pub open_chapter: Option<usize>,
@@ -208,6 +210,7 @@ impl Studio {
             part,
             shelves,
             is_choosing: false,
+            was_choosing: false,
             chapters: chapters(&project),
             open_chapter: None,
             set: Set::File(0),
@@ -640,8 +643,8 @@ impl Studio {
     /// Goes to a place in a section. The keyboard goes to the translation, or to the list if it is open.
     fn stand_at(&mut self, section: Section, stop: Stop) {
         self.part = Part::Texts(section);
-        (self.set, self.current, self.screen, self.is_choosing) =
-            (stop.set, stop.current, stop.screen, stop.is_choosing);
+        (self.set, self.current, self.screen) = (stop.set, stop.current, stop.screen);
+        (self.is_choosing, self.was_choosing) = (stop.is_choosing, false);
         self.takes_focus = !self.is_choosing;
         self.is_list_waiting = self.is_choosing;
         self.open_chapter = self.chapter();
@@ -658,7 +661,8 @@ impl Studio {
     /// Keeps the place where someone is, for the next time that this part is open.
     fn remember(&mut self) {
         let section = self.section_of(self.set);
-        let stop = Stop { set: self.set, current: self.current, screen: self.screen, is_choosing: self.is_choosing };
+        let is_choosing = self.is_choosing || self.was_choosing;
+        let stop = Stop { set: self.set, current: self.current, screen: self.screen, is_choosing };
         if let Some(shelf) = self.shelves.iter_mut().find(|shelf| shelf.section == section) {
             shelf.stop = stop;
         }
@@ -666,7 +670,7 @@ impl Studio {
 
     /// Lists the files or the menus of the part.
     pub fn choose(&mut self) {
-        self.is_choosing = true;
+        (self.is_choosing, self.was_choosing) = (true, false);
         self.is_away = true;
         self.is_list_waiting = true;
         self.open_chapter = self.chapter();
@@ -731,7 +735,11 @@ impl Studio {
 
     /// Looks for the words written in the search field.
     pub fn search(&mut self) {
-        self.is_choosing = false;
+        if self.is_searching() {
+            self.was_choosing |= std::mem::take(&mut self.is_choosing);
+        } else {
+            self.is_choosing = std::mem::take(&mut self.was_choosing);
+        }
         self.is_away = true;
         self.list();
     }
@@ -772,6 +780,7 @@ impl Studio {
         }
         self.part = Part::Texts(self.section_of(set));
         (self.set, self.current) = (set, place);
+        self.was_choosing = false;
         if let Set::Menu(menu) = set {
             self.screen = self.project.menus()[menu].screen_with(place, self.screen).unwrap_or(0);
         }
@@ -821,11 +830,9 @@ impl Studio {
 
     /// Goes to the first text that the filter keeps, wherever it is in the game.
     pub fn go_to_wanted(&mut self) {
-        let next = self.next(true).or_else(|| {
-            let mut sets = self.shelves.iter().flat_map(|shelf| &shelf.sets);
-            sets.find_map(|&set| Some((set, texts_of(&self.project, set).find(|&place| self.is_wanted(set, place))?)))
-        });
-        if let Some((set, place)) = next {
+        let mut sets = self.shelves.iter().flat_map(|shelf| &shelf.sets);
+        let first = |&set: &Set| Some((set, texts_of(&self.project, set).find(|&place| self.is_wanted(set, place))?));
+        if let Some((set, place)) = sets.find_map(first) {
             self.go(set, place);
         }
     }

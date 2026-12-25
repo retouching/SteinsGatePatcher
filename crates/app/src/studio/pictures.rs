@@ -9,7 +9,7 @@ use super::texts::column;
 use super::view::{View, search_id};
 use crate::app::Action;
 use crate::button::{self, Button};
-use crate::language;
+use crate::language::{self, Language};
 use crate::system::Choice;
 use crate::theme;
 use crate::view::is_one_click;
@@ -42,11 +42,8 @@ impl View<'_> {
         let (filters, rows) = rest.split_top_bottom_at_y(rest.top() + button::HEIGHT);
         // Where the names of the pictures start.
         let filters = filters.shrink2(vec2(8.0, 0.0));
-        let names = [
-            (WantedPictures::WithWords, t.with_words()),
-            (WantedPictures::Replaced, t.replaced()),
-            (WantedPictures::All, t.all_pictures()),
-        ];
+        let names = [WantedPictures::WithWords, WantedPictures::Replaced, WantedPictures::All];
+        let names = names.map(|wanted| (wanted, name_of_the_filter(wanted, t)));
         let current = gallery.wanted;
         let chosen = within(ui, filters, |ui| widgets::choice(ui, filters, t.shown_pictures(), current, &names));
         if let Some(wanted) = chosen {
@@ -57,19 +54,26 @@ impl View<'_> {
             gallery.list();
             self.studio.is_away = true;
         }
-        let is_searching = !gallery.search.trim().is_empty();
-        let found = if is_searching { t.pictures_found(gallery.rows.len()) } else { String::new() };
+        let count = self.studio.gallery.rows.len();
+        let found = match self.why_no_picture() {
+            Some(why) => why,
+            None if self.is_searching_a_picture() => t.pictures_found(count),
+            None => String::new(),
+        };
         widgets::announce(ui, "found", &found, false);
         within(ui, rows.with_min_y(rows.top() + 2.0), |ui| self.picture_cards(ui));
+    }
+
+    fn is_searching_a_picture(&self) -> bool {
+        !self.studio.gallery.search.trim().is_empty()
     }
 
     /// The pictures of the list, as the menus are shown.
     fn picture_cards(&mut self, ui: &mut Ui) {
         let id = Id::unique("pictures");
         let takes_focus = std::mem::take(&mut self.studio.takes_focus);
-        let count = self.studio.gallery.rows.len();
-        if count == 0 {
-            self.no_picture(ui);
+        if let Some(why) = self.why_no_picture() {
+            self.no_picture(ui, &why);
             // The filter can have emptied the list, and what is not drawn cannot keep the keyboard.
             if takes_focus {
                 ui.memory_mut(|memory| memory.request_focus(search_id()));
@@ -78,6 +82,7 @@ impl View<'_> {
         }
         let gallery = &self.studio.gallery;
         let current = gallery.rows.iter().position(|&number| gallery.is_selected(number));
+        let count = gallery.rows.len();
         let is_away = std::mem::take(&mut self.studio.is_away);
         let grid = Grid { id, name: self.t.list_of_pictures(), count, current, is_away };
         let done = grid.show(ui, |ui, at, place| self.picture_card(ui, id, place, at));
@@ -102,18 +107,22 @@ impl View<'_> {
         }
     }
 
-    /// Why the list is empty: the picture can be among those that the filter leaves out.
-    fn no_picture(&mut self, ui: &mut Ui) {
-        let (t, gallery) = (self.t, &mut self.studio.gallery);
-        let is_filtered = gallery.wanted != WantedPictures::All;
-        let (text, way_out) = match gallery.search.trim().is_empty() {
-            true => (t.nothing_replaced(), None),
-            false if is_filtered => (t.no_picture_here(), Some(t.look_in_all_pictures())),
-            false => (t.no_picture(), None),
-        };
-        if widgets::nothing(ui, text, way_out) {
-            gallery.wanted = WantedPictures::All;
-            gallery.list();
+    /// The words of the empty list.
+    fn why_no_picture(&self) -> Option<String> {
+        let (t, gallery) = (self.t, &self.studio.gallery);
+        gallery.rows.is_empty().then(|| match gallery.wanted {
+            _ if !self.is_searching_a_picture() => t.nothing_replaced().to_owned(),
+            WantedPictures::All => t.no_picture().to_owned(),
+            wanted => t.no_picture_in(name_of_the_filter(wanted, t)),
+        })
+    }
+
+    /// The picture that someone looks for can be among those that the filter leaves out.
+    fn no_picture(&mut self, ui: &mut Ui, why: &str) {
+        let is_filtered = self.studio.gallery.wanted != WantedPictures::All && self.is_searching_a_picture();
+        if widgets::nothing(ui, why, is_filtered.then_some(self.t.look_in_all_pictures())) {
+            self.studio.gallery.wanted = WantedPictures::All;
+            self.studio.gallery.list();
             self.studio.is_away = true;
         }
     }
@@ -351,6 +360,14 @@ impl View<'_> {
             }
         }
         ui.add_space(if has_more { 3.0 * WORD_GAP } else { WORD_GAP } - CLOSE);
+    }
+}
+
+fn name_of_the_filter(wanted: WantedPictures, t: Language) -> &'static str {
+    match wanted {
+        WantedPictures::WithWords => t.with_words(),
+        WantedPictures::Replaced => t.replaced(),
+        WantedPictures::All => t.all_pictures(),
     }
 }
 

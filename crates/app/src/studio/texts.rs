@@ -14,7 +14,7 @@ use super::view::{View, search_id, writing, writing_font, written};
 use super::{Filter, Part};
 use crate::app::Action;
 use crate::button::{self, Button};
-use crate::language;
+use crate::language::{self, Language};
 use crate::theme;
 use crate::view::is_one_click;
 use crate::widgets::{self, Choices, Icon, Search, Way, caption, line_of, within, within_color};
@@ -35,11 +35,17 @@ impl View<'_> {
         }
         let rest = rest.with_min_y(rest.top() + 6.0);
         let (header, rest) = rest.split_top_bottom_at_y(rest.top() + self.height_of_the_header(ui));
-        let found = self.studio.is_searching().then(|| t.texts_found(self.studio.rows.len()));
-        let nothing = if self.studio.rows.is_empty() { self.why_no_row() } else { String::new() };
-        widgets::announce(ui, "found", found.as_deref().unwrap_or(&nothing), false);
+        let found = self.studio.is_searching().then(|| self.what_was_found());
+        let words = match &found {
+            Some(found) => found.clone(),
+            None if self.studio.is_choosing || !self.studio.rows.is_empty() => String::new(),
+            None => self.why_no_row(),
+        };
+        widgets::announce(ui, "found", &words, false);
         if let Some(found) = found {
-            caption(ui, theme::body(found), header.left_center() + vec2(8.0, 0.0), header.width() - 16.0);
+            let found = widgets::lines_of(ui, theme::body(found), header.width() - 16.0, 2);
+            let start = header.left_center() + vec2(8.0, -found.size().y / 2.0);
+            within(ui, Rect::from_min_size(start, found.size()), |ui| ui.add(Label::new(found)));
         } else {
             self.header(ui, header);
         }
@@ -54,12 +60,8 @@ impl View<'_> {
         let (filters, rows) = rest.split_top_bottom_at_y(rest.top() + button::HEIGHT);
         // Where the texts of the list start.
         let filters = filters.shrink2(vec2(8.0, 0.0));
-        let names = [
-            (Filter::All, t.all()),
-            (Filter::ToDo, t.to_do()),
-            (Filter::ToReview, t.to_review()),
-            (Filter::Problems, t.with_problems()),
-        ];
+        let names = [Filter::All, Filter::ToDo, Filter::ToReview, Filter::Problems];
+        let names = names.map(|filter| (filter, name_of_the_filter(filter, t)));
         let current = self.studio.filter;
         if let Some(filter) = within(ui, filters, |ui| widgets::choice(ui, filters, t.shown_texts(), current, &names)) {
             self.studio.set_filter(filter);
@@ -109,6 +111,16 @@ impl View<'_> {
         }
     }
 
+    /// The title of the results.
+    fn what_was_found(&self) -> String {
+        let (t, count) = (self.t, self.studio.rows.len());
+        match self.studio.filter {
+            _ if count > 0 => t.texts_found(count),
+            Filter::All => t.nothing_found().to_owned(),
+            filter => t.nothing_found_in(name_of_the_filter(filter, t)),
+        }
+    }
+
     /// The words of the empty list. What is looked for can be somewhere else in the game.
     fn why_no_row(&self) -> String {
         let (t, studio) = (self.t, &*self.studio);
@@ -132,9 +144,9 @@ impl View<'_> {
     fn no_row(&mut self, ui: &mut Ui) {
         let (t, studio) = (self.t, &mut *self.studio);
         if studio.is_searching() {
-            let is_filtered = studio.filter != Filter::All;
-            let text = if is_filtered { t.nothing_found_here() } else { t.nothing_found() };
-            if widgets::nothing(ui, text, is_filtered.then_some(t.look_in_all())) {
+            // The title of the results already says that there are none.
+            let way_out = (studio.filter != Filter::All).then_some(t.look_in_all());
+            if widgets::nothing(ui, "", way_out) {
                 studio.set_filter(Filter::All);
             }
             return;
@@ -407,7 +419,11 @@ impl View<'_> {
         let (is_draft, translation) = (line.is_draft, line.translation.clone());
         let original = self.studio.project.original(place).text.to_owned();
         let is_last = self.studio.next(true).is_none();
-        let last = if self.studio.is_searching() { t.last_found() } else { t.last_text() };
+        let last = match self.studio.filter {
+            _ if self.studio.is_searching() => t.last_found(),
+            Filter::All => t.last_text(),
+            _ => t.last_kept(),
+        };
         let next = Button::main(t.next()).help(t.next_help()).unless(is_last.then_some(last));
         let copy = Button::new(t.copy_original()).help(t.copy_original_help());
         let area = ui.max_rect();
@@ -472,6 +488,15 @@ impl View<'_> {
         state.cursor.set_char_range(Some(CCursorRange::one(cursor)));
         state.store(ui.ctx(), field_id(place));
         self.studio.takes_focus = true;
+    }
+}
+
+fn name_of_the_filter(filter: Filter, t: Language) -> &'static str {
+    match filter {
+        Filter::All => t.all(),
+        Filter::ToDo => t.to_do(),
+        Filter::ToReview => t.to_review(),
+        Filter::Problems => t.with_problems(),
     }
 }
 
