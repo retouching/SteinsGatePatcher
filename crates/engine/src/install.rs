@@ -431,7 +431,7 @@ mod tests {
         let bench = Bench::new();
         bench.install(&bench.translation).unwrap();
         // This one needs no new letter: the font goes back to the official one.
-        let plain = testing::translation(&bench.folder, "en", &SCENE.replace("là ?", "la ?"));
+        let plain = testing::translation(&bench.folder, "en", &SCENE.replace("là ?", "la?"));
         bench.install(&plain).unwrap();
         assert!(bench.is_translated("en"));
         assert!(bench.current()[1] == bench.official[1]);

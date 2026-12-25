@@ -93,7 +93,7 @@ pub fn letters_of(text: &str) -> u64 {
 /// Reads a translated text, or says why it cannot go in the game.
 pub fn read(unit: &Unit, translation: &str, style: Style) -> Result<Vec<Piece>, ProblemKind> {
     // Some keyboards and editors write an accent as a character of its own.
-    let translation: String = translation.nfc().collect();
+    let translation = bound(&translation.nfc().collect::<String>());
     let pieces = markup::parse(&translation, style)?;
     if translation.contains("{link}") || unit.source.contains("{link}") {
         let official = unit.source.matches("{link}").count();
@@ -102,6 +102,19 @@ pub fn read(unit: &Unit, translation: &str, style: Style) -> Result<Vec<Piece>, 
         }
     }
     Ok(pieces)
+}
+
+/// Keeps the signs that have a space next to them, as in French, on the line of their word. Few
+/// keyboards have the space for it.
+fn bound(text: &str) -> String {
+    let next = text.chars().skip(1).map(Some).chain([None]);
+    let mut previous = None;
+    let bind = |(c, next): (char, Option<char>)| {
+        let is_open = previous.replace(c) == Some('«');
+        let is_bound = c == ' ' && (is_open || next.is_some_and(|next| "?!:;%»".contains(next)));
+        if is_bound { '\u{A0}' } else { c }
+    };
+    text.chars().zip(next).map(bind).collect()
 }
 
 pub fn style_of_name(name: &[u16]) -> Style {
@@ -680,7 +693,7 @@ mod tests {
         let outcome =
             build(&[("text/any/folder/sg00_01.po", &scene), ("text/names.po", &entry("", "Mayuri", "Mayūri"))]);
         assert_eq!(problems(&outcome), []);
-        assert_eq!(outcome.string(0, 0), "Rintaro: « Qui est là ? »");
+        assert_eq!(outcome.string(0, 0), "Rintaro: «\u{A0}Qui est là\u{A0}?\u{A0}»");
         assert_eq!(outcome.string(0, 1), "I open the door.");
         assert_eq!(outcome.string(0, 2), "Mayūri: “Me.”");
         let story = outcome.report.sections[0].1;
@@ -804,6 +817,12 @@ mod tests {
             }
         }
         assert!(done > 10);
+    }
+
+    #[test]
+    fn signs_stay_with_their_word() {
+        assert_eq!(bound("« Quoi ? » dit-il : 50 %"), "«\u{A0}Quoi\u{A0}?\u{A0}» dit-il\u{A0}: 50\u{A0}%");
+        assert_eq!(bound("What? {left 12}No."), "What? {left 12}No.");
     }
 
     #[test]
