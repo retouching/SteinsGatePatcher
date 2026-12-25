@@ -358,6 +358,37 @@ impl Language {
         }
     }
 
+    /// A folder or a `.zip` file leaves the list with all its translations.
+    pub fn forget_all(self, count: usize, is_folder: bool) -> String {
+        match (self, is_folder) {
+            _ if count < 2 => self.forget().to_owned(),
+            (English, true) => format!("Remove the {count} translations of this folder"),
+            (English, false) => format!("Remove the {count} translations of this .zip"),
+            (French, true) => format!("Retirer les {count} traductions de ce dossier"),
+            (French, false) => format!("Retirer les {count} traductions de ce .zip"),
+        }
+    }
+
+    /// Some translations have left the list.
+    pub fn forgotten(self, count: usize) -> [String; 2] {
+        let texts = match (self, count) {
+            (English, 0 | 1) => ["Removed from the list", "Its files stay on your computer."],
+            (English, _) => ["Removed from the list", "Their files stay on your computer."],
+            (French, 0 | 1) => ["Retirée de la liste", "Ses fichiers restent sur votre ordinateur."],
+            (French, _) => ["Retirées de la liste", "Leurs fichiers restent sur votre ordinateur."],
+        };
+        texts.map(str::to_owned)
+    }
+
+    pub fn put_back(self, count: usize) -> &'static str {
+        match (self, count) {
+            (English, 0 | 1) => "Put it back",
+            (English, _) => "Put them back",
+            (French, 0 | 1) => "La remettre",
+            (French, _) => "Les remettre",
+        }
+    }
+
     /// The size that a picture must have.
     pub fn size_of_the_picture(self, (width, height): (usize, usize)) -> String {
         match self {

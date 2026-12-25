@@ -369,6 +369,22 @@ fn the_keyboard_is_never_lost() {
     assert_eq!(studio(&window).current, Place { file: 0, line: 0 }, "the first result");
 }
 
+#[test]
+fn takes_a_translation_out_of_the_list_and_back() {
+    let bench = Bench::new();
+    let translation = testing::translation(&bench.folder, "Esperanto", SCENE);
+    let mut window = open(bench.app(Language::English, vec![translation.path]), USUAL, true);
+    settle(&mut window);
+    click(&mut window, "Remove from the list");
+    settle(&mut window);
+    assert!(window.query_by_label_contains("Esperanto, ").is_none());
+    assert!(tells(&window, "Its files stay on your computer."));
+    click(&mut window, "Put it back");
+    settle(&mut window);
+    window.get_by_label_contains("Esperanto, ");
+    assert!(window.query_by_label("Removed from the list").is_none());
+}
+
 /// During the work, what would be in its way is out of use, and the rest is not.
 #[test]
 fn some_actions_wait_for_the_end_of_the_work() {

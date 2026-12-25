@@ -26,6 +26,8 @@ pub enum Action {
     /// Opens the list of problems.
     Review,
     Forget(PathBuf),
+    /// Puts back in the list what has just left it.
+    Remember(Vec<PathBuf>),
     Open(PathBuf),
     Speak(Language),
     /// Closes the message.
@@ -53,6 +55,11 @@ pub enum Notice {
     Installed,
     Failed(Error),
     Crashed,
+    /// Some translations left the list. They are still in these places.
+    Forgotten {
+        places: Vec<PathBuf>,
+        count: usize,
+    },
 }
 
 pub struct App {
@@ -138,6 +145,14 @@ impl App {
 
     pub fn report(&self, translation: &Location) -> Option<&Result<Report, Error>> {
         self.reports.get(translation)
+    }
+
+    /// How many translations leave the list if the player removes this one: a folder or a `.zip` file can have
+    /// several. None of them does if the player did not add it.
+    pub fn leaving_with(&self, path: &Path) -> usize {
+        let places: Vec<_> = self.config.translations.iter().filter(|added| path.starts_with(added)).collect();
+        let is_leaving = |location: &Location| places.iter().any(|place| location.path.starts_with(place));
+        self.translations().iter().filter(|(location, _)| is_leaving(location)).count()
     }
 
     /// The work the player waits for, and how far it is.
@@ -318,6 +333,7 @@ impl App {
         self.selected = added
             .and_then(|path| first(&|location, _| location.path.starts_with(&path)))
             .or_else(|| self.selected.take().filter(is_listed))
+            .or_else(|| first(&|_, info| info.zip(installed).is_some_and(|(info, other)| is_same_version(info, other))))
             .or_else(|| first(&|_, info| info.zip(installed).is_some_and(|(info, other)| is_same(info, other))))
             .or_else(|| first(&|_, _| true));
         self.reports.retain(|location, _| is_listed(location));
@@ -375,7 +391,10 @@ impl App {
 
     pub fn act(&mut self, ctx: &Context, action: Action) {
         match action {
-            Action::Select(translation) => self.selected = Some(translation),
+            Action::Select(translation) => {
+                self.selected = Some(translation);
+                self.notice.take_if(|notice| matches!(notice, Notice::Forgotten { .. }));
+            }
             Action::Install => {
                 let selection = self.selection().map(|(location, info)| (location.clone(), info.clone()));
                 if let (Some(game), Some((translation, info))) = (self.game().cloned(), selection) {
@@ -396,9 +415,14 @@ impl App {
             Action::Choose(choice) => self.choice = Some(choice),
             Action::Review => self.open_dialog(ctx, Dialog::Problems),
             Action::Forget(path) => {
-                self.config.change(|config| config.translations.retain(|added| !path.starts_with(added)));
+                let (mut places, count) = (Vec::new(), self.leaving_with(&path));
+                self.config.change(|config| {
+                    places = config.translations.extract_if(.., |added| path.starts_with(added)).collect();
+                });
+                self.notice = Some(Notice::Forgotten { places, count });
                 self.stale = true;
             }
+            Action::Remember(places) => places.into_iter().for_each(|place| self.add(place)),
             Action::Open(path) => system::open_folder(&path),
             Action::Speak(language) => {
                 self.language = language;
@@ -530,4 +554,8 @@ fn new_folder(parent: &Path, info: &Info) -> PathBuf {
 /// Whether two translations are two versions of the same one.
 pub fn is_same(a: &Info, b: &Info) -> bool {
     (&a.name, &a.language) == (&b.name, &b.language)
+}
+
+pub fn is_same_version(a: &Info, b: &Info) -> bool {
+    is_same(a, b) && a.version == b.version
 }

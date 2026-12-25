@@ -1,5 +1,6 @@
 //! What the window shows.
 
+use std::cmp::Ordering;
 use std::time::Duration;
 
 use eframe::egui::emath::easing;
@@ -11,7 +12,7 @@ use eframe::egui::{
 };
 use sgp_engine::{Error, Info, Location, Report, State};
 
-use crate::app::{self, Action, App, Notice, is_same};
+use crate::app::{self, Action, App, Notice, is_same, is_same_version};
 use crate::dialogs;
 use crate::language::{self, Language};
 use crate::meter::Meter;
@@ -220,6 +221,9 @@ impl View<'_> {
                 match (app.work(), app.state(), &app.notice) {
                     (Some((Job::Install(..), _)), ..) => self.button(ui, Kind::Secondary, t.cancel(), Action::Cancel),
                     (Some(_), ..) => {}
+                    (None, _, Some(Notice::Forgotten { places, count })) => {
+                        self.button(ui, Kind::Secondary, t.put_back(*count), Action::Remember(places.clone()));
+                    }
                     (None, State::Original, _) => {}
                     (None, ..) => self.button(ui, Kind::Secondary, t.restore(), Action::Restore),
                 }
@@ -385,10 +389,11 @@ impl View<'_> {
             }
             // Nothing is whole in the game while it changes.
             (Some((Job::Install(..) | Job::Restore(_), _)), _) => line(&about(info), theme::FAINT, None),
-            (_, State::Translated(installed)) if is_same(info, &installed.translation) => {
+            // Another version of the same translation is not in the game.
+            (_, State::Translated(installed)) if is_same_version(info, &installed.translation) => {
                 line(t.installed(), theme::FAINT, Some(true))
             }
-            (_, State::Incomplete(Some(installed))) if is_same(info, &installed.translation) => {
+            (_, State::Incomplete(Some(installed))) if is_same_version(info, &installed.translation) => {
                 line(t.is_incomplete(), theme::BAD, Some(false))
             }
             _ => line(&about(info), theme::FAINT, None),
@@ -489,8 +494,10 @@ impl View<'_> {
                 }
             }
             let mut quiet = vec![(t.open_folder().to_owned(), Action::Open(location.path.clone()))];
-            if app.config.translations.iter().any(|added| location.path.starts_with(added)) {
-                quiet.push((t.forget().to_owned(), Action::Forget(location.path.clone())));
+            let leaving = app.leaving_with(&location.path);
+            if leaving > 0 {
+                let label = t.forget_all(leaving, location.is_folder());
+                quiet.push((label, Action::Forget(location.path.clone())));
             }
             let gap = ui.spacing().item_spacing.x;
             let edit = info.map_or(0.0, |_| theme::button_width(ui, t.edit()) + gap);
@@ -540,11 +547,16 @@ impl View<'_> {
             return (Kind::Primary, t.install());
         };
         let has_failed = matches!(app.notice, Some(Notice::Failed(_) | Notice::Crashed));
-        if info.version != other.version {
-            return (Kind::Primary, t.update());
+        match compare(&info.version, &other.version) {
+            _ if info.version == other.version => {
+                let is_fine = matches!(app.state(), State::Translated(_)) && !has_failed;
+                (if is_fine { Kind::Secondary } else { Kind::Primary }, t.install_again())
+            }
+            Some(Ordering::Greater) => (Kind::Primary, t.update()),
+            // An older version can come back, but nothing calls for it.
+            Some(Ordering::Less | Ordering::Equal) => (Kind::Secondary, t.install()),
+            None => (Kind::Primary, t.install()),
         }
-        let is_fine = matches!(app.state(), State::Translated(_)) && !has_failed;
-        (if is_fine { Kind::Secondary } else { Kind::Primary }, t.install_again())
     }
 
     /// The folder of the game, and the language of the window.
@@ -742,12 +754,36 @@ impl Message {
             Notice::Installed => return None,
             Notice::Failed(error) => (t.failure(error), true),
             Notice::Crashed => ([t.crashed(), t.crashed_help()].map(str::to_owned), true),
+            Notice::Forgotten { count, .. } => (t.forgotten(*count), false),
         };
         Some(Self { words, is_bad })
     }
 }
 
+/// Compares two versions number by number: `0.10` comes after `0.9`. Some versions are made of words.
+fn compare(a: &str, b: &str) -> Option<Ordering> {
+    let numbers = |version: &str| {
+        let parts = version.trim_start_matches('v').split('.').map(|part| part.parse::<u32>().ok());
+        let mut numbers = parts.collect::<Option<Vec<_>>>()?;
+        numbers.truncate(numbers.iter().rposition(|&number| number > 0).map_or(0, |last| last + 1));
+        Some(numbers)
+    };
+    Some(numbers(a)?.cmp(&numbers(b)?))
+}
+
 /// Translations come from anyone: only links to the web are opened.
 fn is_web_address(address: &str) -> bool {
     ["https://", "http://"].iter().any(|scheme| address.starts_with(scheme))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions_are_compared_by_their_numbers() {
+        assert_eq!(compare("0.10", "0.9"), Some(Ordering::Greater));
+        assert_eq!(compare("v1.0", "1"), Some(Ordering::Equal));
+        assert_eq!(compare("0.7", "1.0-beta"), None);
+    }
 }
