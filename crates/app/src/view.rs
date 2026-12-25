@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use eframe::egui::{
-    Align, Align2, FontId, Frame, Id, Label, LayerId, Layout, Order, Popup, Rect, RectAlign, Response, RichText, Role,
+    Align, Align2, FontId, Frame, Id, Label, LayerId, Layout, Order, Rect, RectAlign, Response, RichText, Role,
     ScrollArea, Sense, Stroke, StrokeKind, TextStyle, TextWrapMode, Ui, WidgetInfo, WidgetText, lerp, pos2, vec2,
 };
 use sgp_engine::{Info, Location, Report, State};
@@ -62,6 +62,9 @@ impl App {
             view.case(ui, content(case));
             view.actions
         };
+        if !is_behind {
+            self.give_back_the_keyboard(ui.ctx());
+        }
         if let Some(mut dialog) = self.dialog.take() {
             let report = self.selected.as_ref().and_then(|selected| self.report(selected));
             let problems = report.and_then(|report| report.as_ref().ok()).map_or(&[][..], |report| &report.problems);
@@ -197,7 +200,7 @@ impl View<'_> {
         within(ui, header, |ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let add = theme::button(ui, Kind::Secondary, t.add());
-                Popup::menu(&add).align(RectAlign::BOTTOM_END).gap(4.0).show(|ui| {
+                widgets::menu(&add, RectAlign::BOTTOM_END, |ui| {
                     self.menu_item(ui, t.choose_zip(), Action::Choose(Choice::TranslationZip));
                     self.menu_item(ui, t.choose_folder(), Action::Choose(Choice::TranslationFolder));
                     ui.separator();
@@ -333,7 +336,7 @@ impl View<'_> {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if !has_room {
                     let more = widgets::icon_button(ui, Icon::More, t.more());
-                    Popup::menu(&more).align(RectAlign::TOP_END).gap(4.0).show(|ui| {
+                    widgets::menu(&more, RectAlign::TOP_END, |ui| {
                         self.menu_item(ui, t.open_folder(), open);
                         if let Some(forget) = forget {
                             self.menu_item(ui, t.forget(), forget);

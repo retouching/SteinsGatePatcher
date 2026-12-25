@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use eframe::egui::layers::PaintList;
 use eframe::egui::{Event, Key, LayerId, Modifiers, Role, UiBuilder, Vec2, ViewportEvent, ViewportId, vec2};
-use egui_kittest::kittest::{NodeT, Queryable};
+use egui_kittest::kittest::{AccessKitNode, NodeT, Queryable};
 use egui_kittest::wgpu::WgpuTestRenderer;
 use egui_kittest::{Harness, LazyRenderer};
 use sgp_engine::testing::{self, Folder};
@@ -210,6 +210,61 @@ fn creates_a_translation_and_shares_it() {
     click(&mut window, "Back to the translations");
     settle(&mut window);
     window.get_by_label("STEINS;GATE em português, Português (Brasil) · 0.1");
+}
+
+#[test]
+fn the_keyboard_is_enough() {
+    let press = |window: &mut Harness<'_, App>, keys: &[Key]| {
+        for &key in keys {
+            window.key_press(key);
+            window.run_steps(3);
+        }
+    };
+    let bench = Bench::new();
+    let translation = testing::translation(&bench.folder, "Esperanto", SCENE);
+    let mut window = open(bench.app(Language::English, vec![translation.path]), USUAL, true);
+    settle(&mut window);
+    assert_named(&window);
+    window.get_by_label("Add").focus();
+    press(&mut window, &[Key::Enter, Key::ArrowDown, Key::ArrowDown, Key::ArrowDown, Key::Enter]);
+    assert_eq!(focused(&window), "Name", "the first field of a new translation");
+    assert!(window.query_by_label("New translation…").is_none(), "the menu is closed");
+    press(&mut window, &[Key::Escape]);
+    assert_eq!(focused(&window), "Add");
+
+    window.get_by_label("Edit").focus();
+    press(&mut window, &[Key::Enter]);
+    wait_for_the_studio(&mut window);
+    assert_eq!(focused(&window), "Translation");
+    assert_named(&window);
+    window.get_by_label("Share").focus();
+    press(&mut window, &[Key::Enter, Key::ArrowDown, Key::Escape]);
+    assert_eq!(focused(&window), "Share");
+    click(&mut window, "Share");
+    click(&mut window, "Notes…");
+    write(&mut window, "Okabe says tu.");
+    press(&mut window, &[Key::Escape]);
+    assert_eq!(focused(&window), "Translation");
+    assert_eq!(window.state().studio.as_ref().unwrap().project.notes().unwrap(), "Okabe says tu.");
+    click(&mut window, "Pictures");
+    wait_for_the_studio(&mut window);
+    assert_named(&window);
+}
+
+/// The name of what has the keyboard, for a screen reader.
+fn focused(window: &Harness<'_, App>) -> String {
+    window.get_by(|node| node.is_focused() && !node.is_hidden()).accesskit_node().label().unwrap_or_default()
+}
+
+/// A screen reader can tell every control.
+#[track_caller]
+fn assert_named(window: &Harness<'_, App>) {
+    let controls =
+        [Role::Button, Role::CheckBox, Role::ListItem, Role::MultilineTextInput, Role::RadioButton, Role::TextInput];
+    let is_nameless = |node: &AccessKitNode<'_>| {
+        controls.contains(&node.role()) && node.label().is_none_or(|name| name.trim().is_empty())
+    };
+    assert_eq!(window.query_all_by(is_nameless).count(), 0);
 }
 
 #[test]

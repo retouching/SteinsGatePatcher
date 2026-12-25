@@ -1,8 +1,8 @@
 //! What the studio shows: a bar with the tubes, a list, the screen of the game, and what to write under it.
 
 use eframe::egui::{
-    Align, Color32, CursorIcon, FontId, Id, Key, KeyboardShortcut, Label, Layout, Modifiers, Popup, Rect, RectAlign,
-    RichText, Role, Sense, Shadow, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
+    Align, Color32, CursorIcon, FontId, Id, Key, KeyboardShortcut, Label, Layout, Modifiers, Rect, RectAlign, RichText,
+    Role, Sense, Shadow, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
 use eframe::epaint::RectShape;
 
@@ -71,7 +71,7 @@ impl View<'_> {
                     }
                 });
                 let share = theme::button(ui, Kind::Secondary, t.share());
-                Popup::menu(&share).align(RectAlign::BOTTOM_END).gap(4.0).show(|ui| {
+                widgets::menu(&share, RectAlign::BOTTOM_END, |ui| {
                     self.menu_item(ui, t.export_zip(), Action::Choose(Choice::Export));
                     self.menu_item(ui, t.open_folder(), Action::Open(self.studio.folder().to_owned()));
                     ui.separator();

@@ -271,6 +271,7 @@ impl View<'_> {
             .return_key(NEW_LINE);
         let room = area.with_max_y(area.bottom() - strip);
         let response = within(ui, room, |ui| widgets::write_text(ui, place, Margin::symmetric(12, 10), field));
+        let response = response.accessible_name(self.t.translation());
         let edge = if response.has_focus() { theme::SOFT } else { theme::LINE };
         ui.painter().rect_stroke(area, 14, Stroke::new(1.0, edge), StrokeKind::Inside);
         if std::mem::take(&mut self.studio.takes_focus) {

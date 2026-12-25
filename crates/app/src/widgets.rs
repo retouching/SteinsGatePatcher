@@ -1,9 +1,9 @@
 //! The controls that the patcher and the studio share.
 
 use eframe::egui::{
-    Align, AsIdSalt, Button, Color32, Frame, Id, Key, Label, Layout, Margin, Modal, Pos2, Rect, Response, RichText,
-    Role, ScrollArea, Sense, Shape, Stroke, StrokeKind, TextEdit, TextStyle, TextWrapMode, Ui, UiBuilder, WidgetInfo,
-    WidgetText, pos2, vec2,
+    Align, AsIdSalt, Button, Color32, Frame, Id, Key, Label, Layout, Margin, Modal, Popup, Pos2, Rect, RectAlign,
+    Response, RichText, Role, ScrollArea, Sense, Shape, Stroke, StrokeKind, TextEdit, TextStyle, TextWrapMode, Ui,
+    UiBuilder, WidgetInfo, WidgetText, pos2, vec2,
 };
 
 use crate::theme::{self, Kind};
@@ -22,14 +22,14 @@ pub fn case_front(ui: &Ui, rect: Rect) {
 }
 
 /// A dialog in the middle of the window: a title, a content that scrolls if needed, and buttons.
-/// Returns the result of the content, and whether the player leaves the dialog.
-pub fn dialog<R>(
+/// The content gives the field to write in first, if there is one. Returns whether the player leaves the dialog.
+pub fn dialog(
     ui: &Ui,
     title: &str,
     width: f32,
-    content: impl FnOnce(&mut Ui) -> R,
+    content: impl FnOnce(&mut Ui) -> Option<Response>,
     buttons: impl FnOnce(&mut Ui),
-) -> (R, bool) {
+) -> bool {
     let window = ui.max_rect();
     let frame = Frame::new()
         .fill(theme::CASE_TOP)
@@ -49,8 +49,11 @@ pub fn dialog<R>(
     });
     // The dialog is centred from its last height.
     remember(ui, response.response.id.with("height"), response.response.rect.height());
-    let is_left = response.should_close();
-    (response.inner, is_left)
+    let was_there = ui.memory(|memory| memory.areas().visible_last_frame(&response.response.layer_id));
+    if let Some(field) = response.inner.as_ref().filter(|_| !was_there) {
+        field.request_focus();
+    }
+    response.should_close()
 }
 
 /// A message in the middle of a part of the window, with what to do next.
@@ -106,10 +109,24 @@ pub fn message(ui: &mut Ui, area: Rect, text: &str, is_bad: bool, button: Option
     Answer { height: rect.height(), is_closed, is_button_clicked }
 }
 
+/// A menu next to its button. The keyboard goes back to the button when it closes.
+pub fn menu(button: &Response, align: RectAlign, items: impl FnOnce(&mut Ui)) {
+    let popup = Popup::menu(button).align(align).gap(4.0);
+    let (id, was_open) = (popup.get_id(), popup.is_open());
+    popup.show(items);
+    if was_open && !Popup::is_id_open(&button.ctx, id) {
+        button.request_focus();
+    }
+}
+
 /// A line of a menu.
 pub fn menu_item(ui: &mut Ui, label: &str) -> Response {
     let response = ui.add(Button::new(label).min_size(vec2(210.0, 34.0)));
     theme::focus_ring(ui, &response, 7);
+    if response.clicked() {
+        // egui only does it for the mouse.
+        ui.close();
+    }
     response
 }
 
@@ -268,10 +285,10 @@ pub fn choice<T: Copy + PartialEq>(ui: &mut Ui, area: Rect, current: T, choices:
 }
 
 /// A hollow where a text is written on one line, under its name.
-pub fn field(ui: &mut Ui, name: &str, text: &mut String, hint: &str) -> Response {
+pub fn field(ui: &mut Ui, name: &str, edit: TextEdit<'_>) -> Response {
     let name = ui.label(theme::small(name));
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::hover());
-    let response = write_line(ui, rect, (12, 12), line_edit(text, hint)).labelled_by(name.id);
+    let response = write_line(ui, rect, (12, 12), edit).labelled_by(name.id);
     ui.add_space(4.0);
     response
 }
@@ -316,7 +333,7 @@ pub fn hollow(ui: &mut Ui, area: Rect, write: impl FnOnce(&mut Ui) -> Response) 
 pub fn search_field(ui: &mut Ui, area: Rect, id: Id, words: &mut String, hint: &str, clear: &str) -> bool {
     let has_words = !words.is_empty();
     let sides = (34, if has_words { 36 } else { 10 });
-    let response = write_line(ui, area, sides, line_edit(words, hint).id(id));
+    let response = write_line(ui, area, sides, line_edit(words, hint).id(id)).accessible_name(hint);
     Icon::Search.paint(ui, area.left_center() + vec2(18.0, 0.0), theme::FAINT);
     if has_words {
         let cross = area.with_min_x(area.right() - 36.0);

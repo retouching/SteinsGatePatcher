@@ -172,7 +172,8 @@ impl View<'_> {
         let middle = rect.left() + (rect.width() * 0.4).round();
         caption(ui, theme::body(&original), rect.left_center(), middle - rect.left() - 12.0);
         let edit = widgets::line_edit(&mut text, &original).id_salt(place);
-        if widgets::write_line(ui, rect.with_min_x(middle), (10, 10), edit).changed() {
+        let response = widgets::write_line(ui, rect.with_min_x(middle), (10, 10), edit).accessible_name(&original);
+        if response.changed() {
             self.studio.write(place, &text, is_draft);
         }
         if let Some(problem) = problem {

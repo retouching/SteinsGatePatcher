@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use eframe::egui::{Context, Event, Key, ViewportCommand};
+use eframe::egui::{Context, Event, Id, Key, Memory, ViewportCommand};
 use sgp_engine::{Error, Game, Info, Location, Project, Report, State, find_translations};
 
 use crate::config::Config;
@@ -69,6 +69,8 @@ pub struct App {
     pub selected: Option<Location>,
     pub notice: Option<Notice>,
     pub dialog: Option<Dialog>,
+    /// What had the keyboard before the dialog.
+    opener: Option<Id>,
     /// What the checks said.
     pub reports: HashMap<Location, Result<Report, Error>>,
     /// The translation whose report is up to date.
@@ -102,6 +104,7 @@ impl App {
             selected: None,
             notice: None,
             dialog: None,
+            opener: None,
             reports: HashMap::new(),
             checked: None,
             added: None,
@@ -386,7 +389,7 @@ impl App {
                 }
             }
             Action::Choose(choice) => self.choice = Some(choice),
-            Action::Review => self.dialog = Some(Dialog::Problems),
+            Action::Review => self.open_dialog(ctx, Dialog::Problems),
             Action::Forget(path) => {
                 self.config.change(|config| config.translations.retain(|added| !path.starts_with(added)));
                 self.stale = true;
@@ -398,7 +401,7 @@ impl App {
                 self.config.change(|config| config.language = Some(language));
             }
             Action::Dismiss => self.notice = None,
-            Action::New => self.dialog = Some(Dialog::New(Form { version: "0.1".into(), ..Form::default() })),
+            Action::New => self.open_dialog(ctx, Dialog::New(Form { version: "0.1".into(), ..Form::default() })),
             Action::Create(info) => {
                 self.draft = Some(info);
                 self.choice = Some(Choice::NewTranslation);
@@ -423,23 +426,40 @@ impl App {
                 }
             }
             Action::Details | Action::Notes | Action::Agent | Action::SetDetails(_) | Action::SetNotes(_) => {
-                self.act_in_studio(action);
+                self.act_in_studio(ctx, action);
             }
         }
     }
 
-    fn act_in_studio(&mut self, action: Action) {
+    fn act_in_studio(&mut self, ctx: &Context, action: Action) {
         let Some(studio) = &mut self.studio else { return };
         match action {
-            Action::Details => self.dialog = Some(Dialog::Details(Form::of(studio.project.info()))),
+            Action::Details => {
+                let form = Form::of(studio.project.info());
+                self.open_dialog(ctx, Dialog::Details(form));
+            }
             Action::Notes => match studio.project.notes() {
-                Ok(notes) => self.dialog = Some(Dialog::Notes(notes)),
+                Ok(notes) => self.open_dialog(ctx, Dialog::Notes(notes)),
                 Err(error) => studio.message = Some(Message::Failed(error)),
             },
-            Action::Agent => self.dialog = Some(Dialog::Agent),
+            Action::Agent => self.open_dialog(ctx, Dialog::Agent),
             Action::SetDetails(info) => studio.set_info(info),
             Action::SetNotes(notes) => studio.set_notes(&notes),
             _ => {}
+        }
+    }
+
+    fn open_dialog(&mut self, ctx: &Context, dialog: Dialog) {
+        self.dialog = Some(dialog);
+        self.opener = ctx.memory(Memory::focused);
+    }
+
+    /// After a dialog, the translator goes on writing, and the others are back on the button that opened it.
+    pub fn give_back_the_keyboard(&mut self, ctx: &Context) {
+        let Some(opener) = self.opener.take() else { return };
+        match self.open_studio() {
+            Some(studio) if studio.tab == Tab::Texts => studio.takes_focus = true,
+            _ => ctx.memory_mut(|memory| memory.request_focus(opener)),
         }
     }
 
