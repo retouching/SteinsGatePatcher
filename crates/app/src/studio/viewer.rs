@@ -32,6 +32,8 @@ pub struct Drawn {
 pub struct Lit {
     pub image: ColorImage,
     pub light: Color32,
+    /// A text alone, without the screen around it.
+    pub is_page: bool,
 }
 
 struct Request {
@@ -64,7 +66,8 @@ impl Viewer {
         let (queue, mut screen, ctx) = (shared.clone(), Screen::new(game), ctx.clone());
         std::thread::spawn(move || {
             while let Some(Request { subject, preview, room }) = queue.next() {
-                let result = screen.draw(&preview, room).map(|image| Lit::new(&image));
+                let is_page = preview.page().is_some();
+                let result = screen.draw(&preview, room).map(|image| Lit::new(&image, is_page));
                 if sender.send(Drawn { subject, result }).is_err() {
                     return;
                 }
@@ -147,7 +150,7 @@ impl Shared {
 }
 
 impl Lit {
-    fn new(image: &Image) -> Self {
+    fn new(image: &Image, is_page: bool) -> Self {
         // A few pixels are enough to know the color of the light.
         let mut sum = [0u64; 3];
         let sample = image.pixels.as_chunks::<4>().0.iter().step_by(97);
@@ -161,6 +164,7 @@ impl Lit {
         Self {
             image: ColorImage::from_rgba_unmultiplied([image.width, image.height], &image.pixels),
             light: Color32::from_rgb(r, g, b),
+            is_page,
         }
     }
 }

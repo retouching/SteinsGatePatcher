@@ -12,7 +12,7 @@ To go on with a translation that exists, add its folder to the list and click **
 
 The list on the left has the texts of one scene. An orange dot marks what is translated, a ring what you want to review, and a red **!** what has a problem. Click the name of the chapter above the list to open another scene, or to find the characters, the glossary, the mails and the menus. The characters are a good start, because their names are above every dialogue.
 
-The original is at the bottom, and you write next to it. Above them, the studio draws the scene with its background, its characters and your text in the dialogue box. Click this screen to enlarge it. It does not start the game, so some colors and the exact place of the letters can differ a little.
+The original is at the bottom, and you write next to it. Above them, the studio draws the scene with its background, its characters and your text in the dialogue box. Click this screen to enlarge it. It does not start the game, so some colors and the exact place of the letters can differ a little. The glossary, the mails and the message boards have no scene, so the studio only shows your text in the font of the game.
 
 The studio saves as you type. It writes under your text what is wrong with it: too long for the box, a broken tag, a letter that the font lacks.
 

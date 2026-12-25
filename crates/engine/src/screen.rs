@@ -32,8 +32,9 @@ const CHARACTERS: &str = "chara";
 const GROUND: [[u8; 4]; 2] = [[74, 65, 59, 255], [87, 76, 69, 255]];
 /// Squares along the longest side of a picture.
 const SQUARES: usize = 64;
-/// Behind the texts whose place on the screen is not known.
+/// Behind the texts whose place on the screen is not known, and room around them.
 const PAGE: [u8; 4] = [9, 7, 6, 255];
+const MARGIN: usize = 24;
 /// Around the words to look at.
 const FRAME: [u8; 4] = [255, 160, 60, 255];
 /// Part of a picture shown around some words.
@@ -50,6 +51,14 @@ pub(crate) enum Content {
     /// A text whose place on the screen is not known.
     Page(Overlay),
     Picture(Shown),
+}
+
+impl Preview {
+    /// Real size of a text whose place on the screen is not known.
+    pub fn page(&self) -> Option<(usize, usize)> {
+        let Content::Page(text) = &self.0 else { return None };
+        Some((text.image.width + 2 * MARGIN, text.image.height + 2 * MARGIN))
+    }
 }
 
 /// A picture, with the translated words or with the one that takes its place.
@@ -304,13 +313,11 @@ fn show_part(screen: &mut Image, picture: &Image, view: View) {
     }
 }
 
-/// A text in the middle of an empty screen, smaller if it does not fit.
+/// A text alone.
 fn page(text: &Image) -> Image {
-    const MARGIN: usize = 80;
-    let mut screen = Image::filled(WIDTH, HEIGHT, PAGE);
-    let text = text.shrunk((WIDTH - 2 * MARGIN, HEIGHT - 2 * MARGIN));
-    screen.lay(&text, ((WIDTH - text.width) / 2) as i32, ((HEIGHT - text.height) / 2) as i32);
-    screen
+    let mut page = Image::filled(text.width + 2 * MARGIN, text.height + 2 * MARGIN, PAGE);
+    page.lay(text, MARGIN as i32, MARGIN as i32);
+    page
 }
 
 /// What shows through a transparent picture.

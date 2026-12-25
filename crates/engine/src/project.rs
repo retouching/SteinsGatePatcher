@@ -392,6 +392,11 @@ impl Project {
         &self.catalog.files[place.file].units[place.line]
     }
 
+    /// Whether what the screen shows around a text is known.
+    pub fn has_screen(&mut self, place: Place) -> bool {
+        matches!(self.unit(place).target, Target::Words(_)) || self.shot(place).is_some()
+    }
+
     /// What the game shows for the official text, or for its translation.
     pub fn preview(&mut self, place: Place, is_translated: bool) -> Result<Preview> {
         if let Target::Words(places) = &self.unit(place).target {
@@ -980,6 +985,7 @@ mod tests {
     fn draws_the_texts_where_the_game_shows_them() {
         let bench = Bench::new(SCENE);
         let mut project = bench.open();
+        assert!(project.has_screen(place(0)));
         assert_eq!(project.shot(place(0)).unwrap().layers.len(), 1);
         let [official, translated] = [false, true].map(|is_translated| project.draw(place(0), is_translated).unwrap());
         assert_eq!((official.image.width, official.left), (1920, 0));
@@ -989,8 +995,11 @@ mod tests {
 
         let interface = project.documents().iter().position(|document| document.section == Section::Interface);
         let place = Place { file: interface.unwrap(), line: 0 };
-        assert!(project.shot(place).is_none());
+        assert!(!project.has_screen(place));
         assert!(project.draw(place, false).unwrap().image.width < 1920);
+        let preview = project.preview(place, false).unwrap();
+        let drawn = Screen::new(&bench.game).draw(&preview, (4000, 4000)).unwrap();
+        assert_eq!(preview.page(), Some((drawn.width, drawn.height)));
     }
 
     #[test]

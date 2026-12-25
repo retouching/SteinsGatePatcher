@@ -10,11 +10,11 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use eframe::egui::{Color32, Context, TextureHandle, TextureOptions};
-use sgp_engine::{Coverage, Error, Game, Info, Place, Preview, ProblemKind, Project, Result, Section};
+use sgp_engine::{Coverage, Error, Game, Info, Place, Preview, ProblemKind, Project, Result};
 
 use self::gallery::{Gallery, Wanted as WantedPictures};
 pub use self::view::{BAR, GLASS, View};
-use self::viewer::{Drawn, Subject, Viewer};
+use self::viewer::{Drawn, Lit, Subject, Viewer};
 use crate::config::Turns;
 
 /// Time without a change before the texts are saved, in seconds.
@@ -444,9 +444,17 @@ pub struct Stage {
     /// Number of the last request, then of the last picture.
     asked: u64,
     drawn: u64,
-    /// What is on the screen, and the color of its light.
-    picture: Option<(TextureHandle, Color32)>,
+    picture: Option<Picture>,
     failure: Option<Error>,
+}
+
+/// What is on the screen.
+struct Picture {
+    texture: TextureHandle,
+    /// Color of the light that it gives.
+    light: Color32,
+    /// A text alone, without the screen around it.
+    is_page: bool,
 }
 
 impl Stage {
@@ -471,7 +479,10 @@ impl Stage {
         self.wanted = Some(wanted.clone());
         self.asked += 1;
         match preview(&wanted.subject) {
-            Ok(preview) => self.viewer.draw(Subject::Screen(self.asked), preview, wanted.room),
+            Ok(preview) => {
+                let room = preview.page().map_or(wanted.room, |page| self.room_of_a_page(page, wanted.room.0));
+                self.viewer.draw(Subject::Screen(self.asked), preview, room);
+            }
             Err(error) => {
                 self.failure = Some(error);
                 self.drawn = self.asked;
@@ -479,8 +490,14 @@ impl Stage {
         }
     }
 
+    /// A text alone has the letters of a screen 960 points wide, or smaller ones if its lines are too long.
+    fn room_of_a_page(&self, (width, height): (usize, usize), room: usize) -> (usize, usize) {
+        let scale = (0.5 * self.ctx.pixels_per_point()).min(room as f32 / width as f32);
+        ((width as f32 * scale).round() as usize, (height as f32 * scale).ceil() as usize)
+    }
+
     /// Takes what was drawn. The thumbnails are for someone else.
-    fn receive(&mut self) -> Vec<(String, Result<viewer::Lit>)> {
+    fn receive(&mut self) -> Vec<(String, Result<Lit>)> {
         let Some(drawn) = self.viewer.drawn() else {
             self.viewer = Viewer::start(&self.ctx, &self.game);
             self.drawn = self.asked;
@@ -497,14 +514,14 @@ impl Stage {
             };
             self.drawn = number;
             match result {
-                Ok(lit) => {
+                Ok(Lit { image, light, is_page }) => {
                     self.failure = None;
-                    if let Some((texture, light)) = &mut self.picture {
-                        texture.set(lit.image, TextureOptions::LINEAR);
-                        *light = lit.light;
+                    if let Some(picture) = &mut self.picture {
+                        picture.texture.set(image, TextureOptions::LINEAR);
+                        (picture.light, picture.is_page) = (light, is_page);
                     } else {
-                        let texture = self.ctx.load_texture("screen", lit.image, TextureOptions::LINEAR);
-                        self.picture = Some((texture, lit.light));
+                        let texture = self.ctx.load_texture("screen", image, TextureOptions::LINEAR);
+                        self.picture = Some(Picture { texture, light, is_page });
                     }
                 }
                 Err(error) => self.failure = Some(error),
@@ -531,9 +548,4 @@ fn chapters(project: &Project) -> Vec<Chapter> {
         }
     }
     chapters
-}
-
-/// Whether the place of the texts of a section on the screen is known.
-fn has_scenes(section: Section) -> bool {
-    section == Section::Story
 }

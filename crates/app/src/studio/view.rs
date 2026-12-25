@@ -1,12 +1,13 @@
 //! What the studio shows: a bar with the tubes, a list, the screen of the game, and what to write under it.
 
+use eframe::egui::emath::GuiRounding;
 use eframe::egui::{
     Align, Color32, CursorIcon, FontId, Id, Key, KeyboardShortcut, Label, Layout, Modifiers, Rect, RectAlign, RichText,
-    Role, Sense, Shadow, Shape, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
+    Role, ScrollArea, Sense, Shadow, Shape, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
 use eframe::epaint::RectShape;
 
-use super::{Message, Studio, Tab, has_scenes};
+use super::{Message, Studio, Tab};
 use crate::app::Action;
 use crate::language::Language;
 use crate::meter::Meter;
@@ -25,6 +26,8 @@ const EDITOR: f32 = 212.0;
 const SMALLEST_EDITOR: f32 = 186.0;
 /// Edge of the simulated screen.
 const BEZEL: f32 = 7.0;
+/// Height of a text alone, when its place on the screen is not known.
+const BAND: f32 = 120.0;
 /// Width of the list: a share of the window, and more when the screen has all it can use.
 const LIST: f32 = 0.29;
 const LISTS: [f32; 3] = [240.0, 350.0, 530.0];
@@ -216,14 +219,16 @@ impl View<'_> {
 
     /// The screen, and what goes under it. Returns where the screen is.
     fn workspace(&mut self, ui: &mut Ui, area: Rect) -> Rect {
-        let section = self.studio.project.documents()[self.studio.current.file].section;
-        // The texts that have no scene are often long, and need room.
-        let needs_room = self.studio.tab == Tab::Texts && !has_scenes(section);
-        let editor = if needs_room { (area.height() * 0.5).max(EDITOR) } else { EDITOR };
         let widest = (area.width() - 2.0 * BEZEL) * 9.0 / 16.0 + 2.0 * BEZEL;
-        // Better a little less room for the texts than a screen a little narrower than them.
-        let room = area.height() - GAP - editor;
-        let height = if widest <= room + EDITOR - SMALLEST_EDITOR { widest } else { room.max(80.0) };
+        let room = area.height() - GAP - EDITOR;
+        let height = if !self.has_screen() {
+            BAND
+        } else if widest <= room + EDITOR - SMALLEST_EDITOR {
+            // Better a little less room for the texts than a screen a little narrower than them.
+            widest
+        } else {
+            room.max(80.0)
+        };
         let (screen, rest) = area.split_top_bottom_at_y((area.top() + height).round());
         let screen = self.screen(ui, screen);
         let rest = rest.with_min_y(rest.top() + 8.0);
@@ -234,8 +239,51 @@ impl View<'_> {
         screen
     }
 
-    /// The simulated screen, as large as it can be. A click enlarges it. Returns where it is.
+    /// Whether what the game shows is known. Otherwise, there is only a text.
+    fn has_screen(&mut self) -> bool {
+        self.studio.tab == Tab::Pictures || self.studio.project.has_screen(self.studio.current)
+    }
+
+    /// What the game shows. Returns where it is.
     fn screen(&mut self, ui: &mut Ui, area: Rect) -> Rect {
+        // In its own part: what it shows must not take the keyboard away from what is under it.
+        within(ui, area, |ui| if self.has_screen() { self.simulation(ui, area) } else { self.band(ui, area) })
+    }
+
+    /// The font of the game on a dark band: the glossary and the mails have a screen that is not known.
+    fn band(&mut self, ui: &mut Ui, area: Rect) -> Rect {
+        let pixels = ui.pixels_per_point();
+        if self.is_settled {
+            let side = |length: f32| (length * pixels).round().max(1.0) as usize;
+            self.studio.show_on_screen((side(area.width()), side(area.height())));
+        }
+        ui.painter().rect_filled(area, theme::PANEL, theme::WALL_TOP);
+        let stage = &self.studio.stage;
+        if let Some(picture) = stage.picture.as_ref().filter(|picture| picture.is_page) {
+            let size = picture.texture.resolution_vec2() / pixels;
+            let list = ScrollArea::vertical().auto_shrink(false).id_salt(("band", self.studio.current));
+            list.show(ui, |ui| {
+                let room = vec2(ui.available_width(), size.y.max(area.height()));
+                let (room, _) = ui.allocate_exact_size(room, Sense::hover());
+                let start = pos2(room.left(), room.center().y - size.y / 2.0).round_to_pixels(pixels);
+                let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+                ui.painter().image(picture.texture.id(), Rect::from_min_size(start, size), uv, Color32::WHITE);
+            });
+        }
+        self.failure(ui, area);
+        area
+    }
+
+    /// Why nothing can be drawn.
+    fn failure(&self, ui: &mut Ui, area: Rect) {
+        if let Some(error) = &self.studio.stage.failure {
+            let text = RichText::new(self.t.error(error)).color(theme::BAD);
+            within(ui, area.shrink(20.0), |ui| ui.add(Label::new(text).wrap()));
+        }
+    }
+
+    /// The simulated screen, as large as it can be. A click enlarges it.
+    fn simulation(&mut self, ui: &mut Ui, area: Rect) -> Rect {
         let room = area.shrink(BEZEL).size();
         let width = room.x.min(room.y * 16.0 / 9.0).max(16.0);
         let inner = Rect::from_center_size(area.center(), vec2(width, width * 9.0 / 16.0));
@@ -248,25 +296,23 @@ impl View<'_> {
         let name = if self.studio.is_large { self.t.reduce() } else { self.t.enlarge() };
         let response = ui.interact(rect, ui.scope_id().with("screen"), Sense::click());
         response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
-        let picture = self.studio.stage.picture.as_ref();
-        if let Some((_, light)) = picture {
+        let picture = self.studio.stage.picture.as_ref().filter(|picture| !picture.is_page);
+        if let Some(picture) = picture {
             // The screen lights the case around it.
-            let glow = Shadow { offset: [0, 4], blur: 70, spread: 2, color: light.gamma_multiply(0.45) };
+            let glow = Shadow { offset: [0, 4], blur: 70, spread: 2, color: picture.light.gamma_multiply(0.45) };
             ui.painter().add(glow.as_shape(rect, 20));
         }
         ui.painter().rect_filled(rect, 13, theme::WALL_TOP);
         ui.painter().rect_stroke(rect, 13, Stroke::new(1.0, theme::CASE_EDGE), StrokeKind::Inside);
-        if let Some((texture, _)) = picture {
+        if let Some(picture) = picture {
+            let texture = &picture.texture;
             let size = texture.resolution_vec2();
             let scale = (inner.width() / size.x).min(inner.height() / size.y);
             let place = Rect::from_center_size(inner.center(), size * scale);
             let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
             ui.painter().add(RectShape::filled(place, 7, Color32::WHITE).with_texture(texture.id(), uv));
         }
-        if let Some(error) = &self.studio.stage.failure {
-            let text = RichText::new(self.t.error(error)).color(theme::BAD);
-            within(ui, inner.shrink(20.0), |ui| ui.add(Label::new(text).wrap()));
-        }
+        self.failure(ui, inner);
         theme::focus_ring(ui, &response, 13);
         let cursor = if self.studio.is_large { CursorIcon::ZoomOut } else { CursorIcon::ZoomIn };
         if response.on_hover_cursor(cursor).clicked() {
@@ -287,13 +333,14 @@ impl View<'_> {
         let choices = [(false, self.t.official()), (true, self.t.translation())];
         let chosen = within(ui, area, |ui| choice(ui, area, self.studio.is_translated, &choices));
         self.studio.is_translated = chosen.unwrap_or(self.studio.is_translated);
+        let name = if self.has_screen() { self.t.on_screen() } else { self.t.game_font() };
         let font = FontId::proportional(13.0);
-        let width = ui.painter().layout_no_wrap(self.t.on_screen().into(), font, theme::FAINT).size().x.ceil() + 1.0;
+        let width = ui.painter().layout_no_wrap(name.into(), font, theme::FAINT).size().x.ceil() + 1.0;
         let rest = line.with_max_x(area.left() - GAP);
         if rest.width() - width < NAME {
             return rest;
         }
-        caption(ui, theme::small(self.t.on_screen()), pos2(rest.right() - width, line.center().y), width);
+        caption(ui, theme::small(name), pos2(rest.right() - width, line.center().y), width);
         rest.with_max_x(rest.right() - width - GAP)
     }
 }
