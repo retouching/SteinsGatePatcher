@@ -8,7 +8,8 @@ use std::time::Duration;
 use eframe::egui::emath::GuiRounding;
 use eframe::egui::epaint::{PathShape, PathStroke, RectShape};
 use eframe::egui::{
-    Color32, ColorImage, Context, CornerRadius, Painter, Pos2, Rect, TextureHandle, TextureOptions, Vec2, pos2, vec2,
+    Color32, ColorImage, Context, CornerRadius, Id, Painter, Pos2, Rect, TextureHandle, TextureOptions, Vec2, pos2,
+    vec2,
 };
 
 use crate::nixie::{self, Tube};
@@ -21,7 +22,7 @@ const LARGEST: f32 = 140.0;
 /// Room above the tubes, and on both sides.
 const ABOVE: f32 = 8.0;
 const SIDES: f32 = 12.0;
-/// Light of the tubes when something is missing.
+/// Light of the tubes when they are weak.
 const WEAK: f32 = 0.4;
 
 /// Time a digit stays lit while the meter looks for its value.
@@ -39,8 +40,6 @@ pub enum Reading {
     Standby,
     /// Translated part of the game, from 0 to 1.
     Value(f64),
-    /// The same with little light: a part of the installation is missing.
-    Weak(f64),
     /// Work in progress: the digits run.
     Running,
 }
@@ -51,8 +50,8 @@ impl Reading {
         let text = match self {
             Self::Standby => return std::array::from_fn(|tube| (tube == 1).then_some(nixie::POINT)),
             Self::Running => return [Some(0); TUBES],
-            Self::Value(share) | Self::Weak(share) if share >= 1.0 => STEINS_GATE.to_owned(),
-            Self::Value(share) | Self::Weak(share) => format!("{:.6}", share.clamp(0.0, 0.999_999)),
+            Self::Value(share) if share >= 1.0 => STEINS_GATE.to_owned(),
+            Self::Value(share) => format!("{:.6}", share.clamp(0.0, 0.999_999)),
         };
         let mut symbols =
             text.bytes().map(|byte| Some(if byte == b'.' { nixie::POINT } else { usize::from(byte - b'0') }));
@@ -68,6 +67,8 @@ pub struct Meter {
     /// What the tubes showed before the last change.
     previous: Reading,
     changed: f64,
+    /// Light of all the tubes, from 0 to 1.
+    power: f32,
 }
 
 struct Pictures {
@@ -84,7 +85,8 @@ type Lit = [Option<(usize, f32)>; 2];
 
 impl Meter {
     pub fn new() -> Self {
-        Self { pictures: None, drawing: None, reading: Reading::Standby, previous: Reading::Standby, changed: f64::MIN }
+        let (reading, previous) = (Reading::Standby, Reading::Standby);
+        Self { pictures: None, drawing: None, reading, previous, changed: f64::MIN, power: 1.0 }
     }
 
     /// Part of a socket that stands above the front of the case, in widths of the glass.
@@ -108,9 +110,10 @@ impl Meter {
     }
 
     /// Draws the tubes standing on the case, whose front starts at the bottom of `rect`.
-    pub fn show(&mut self, painter: &Painter, rect: Rect, glass: f32, reading: Reading) {
+    pub fn show(&mut self, painter: &Painter, rect: Rect, glass: f32, reading: Reading, is_weak: bool) {
         let ctx = painter.ctx().clone();
         let now = ctx.input(|input| input.time);
+        self.power = ctx.animate_value_with_time(Id::unique("tubes"), if is_weak { WEAK } else { 1.0 }, 0.15);
         if reading != self.reading {
             self.previous = std::mem::replace(&mut self.reading, reading);
             self.changed = now;
@@ -159,7 +162,7 @@ impl Meter {
             let rect = Rect::from_min_size(origin - margin, vec2(1.0, nixie::HEIGHT) * glass + 2.0 * margin);
             image(&pictures.back, rect, Color32::WHITE);
             for &(symbol, light) in lit.iter().flatten() {
-                image(&pictures.symbols[symbol], rect, Color32::WHITE.gamma_multiply(light));
+                image(&pictures.symbols[symbol], rect, tint(light));
             }
             image(&pictures.front, rect, Color32::WHITE);
             image(&pictures.spill, rect, Color32::WHITE.gamma_multiply(brightness(lit) * strength_of(lit)));
@@ -232,8 +235,7 @@ impl Meter {
 
     /// Whether the meter goes from a value to another one.
     fn is_a_value(&self) -> bool {
-        let is_a_value = |reading| matches!(reading, Reading::Value(_) | Reading::Weak(_));
-        is_a_value(self.previous) && is_a_value(self.reading)
+        matches!((self.previous, self.reading), (Reading::Value(_), Reading::Value(_)))
     }
 
     fn is_moving(&self, now: f64) -> bool {
@@ -241,8 +243,7 @@ impl Meter {
     }
 
     fn lit(&self, tube: usize, now: f64) -> Lit {
-        let power = if matches!(self.reading, Reading::Weak(_)) { WEAK } else { 1.0 };
-        self.at_full_power(tube, now).map(|lit| lit.map(|(symbol, light)| (symbol, light * power)))
+        self.at_full_power(tube, now).map(|lit| lit.map(|(symbol, light)| (symbol, light * self.power)))
     }
 
     fn at_full_power(&self, tube: usize, now: f64) -> Lit {
@@ -323,6 +324,12 @@ impl Pictures {
     }
 }
 
+/// Color of a symbol for its light: a weak wire is dark orange. The yellow would become green.
+fn tint(light: f32) -> Color32 {
+    let [red, green, blue] = [0.36, 1.24, 2.07].map(|fall| (light.powf(fall) * 255.0).round() as u8);
+    Color32::from_rgb(red, green, blue)
+}
+
 /// How much light a tube gives, from 0 to 1.
 fn brightness(lit: &Lit) -> f32 {
     lit.iter().flatten().map(|(_, light)| light).sum::<f32>().min(1.0)
@@ -371,7 +378,7 @@ mod tests {
         assert!(!meter.is_moving(12.0));
         assert_eq!(meter.lit(2, 12.0), [Some((2, 1.0)), None]);
         assert_eq!(meter.lit(0, 10.1), [Some((0, 1.0)), None], "this digit does not change");
-        meter.reading = Reading::Weak(0.25);
+        meter.power = WEAK;
         assert_eq!(meter.lit(2, 12.0), [Some((2, WEAK)), None]);
         meter.reading = Reading::Running;
         assert!(meter.is_moving(1e6));

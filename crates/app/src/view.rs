@@ -53,8 +53,10 @@ impl App {
         let (wall, case) = window.split_top_bottom_at_y((window.top() + height).round());
         case_front(ui, case);
         theme::vertical_gradient(ui.painter(), wall, theme::WALL_TOP, theme::WALL);
+        // The tubes leave the light to a dialog.
+        let is_weak = self.dialog.is_some() || self.is_incomplete() && !is_in_studio;
         let reading = self.reading();
-        self.meter.show(ui.painter(), wall, glass, reading);
+        self.meter.show(ui.painter(), wall, glass, reading, is_weak);
         self.meter.light_the_case(ui.painter(), case, glass);
         if let Some((_, share)) = self.work().filter(|(_, share)| *share > 0.0) {
             // The light runs along the edge of the case as the work goes on.
