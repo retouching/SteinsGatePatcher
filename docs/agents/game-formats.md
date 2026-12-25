@@ -116,13 +116,15 @@ The code that lays them out is in `Game.exe` too. `menus/` puts them together ag
 
 ## Words in pictures
 
-`captions.toml` lists the words of 19 pictures of `system` and `manual`. Left out on purpose: the large ghost words behind the titles, the Japanese words, the logos, the artwork of the galleries, `ACTIVE USER`, `DLC Ver.`, and the days of the phone.
+`captions.toml` lists the words of 19 pictures of `system` and `manual`, with the size and the SHA-256 of each one. Left out on purpose: the large ghost words behind the titles, the Japanese words, the logos, the artwork of the galleries, `ACTIVE USER`, `DLC Ver.`, and the days of the phone.
 
 ## Font
 
 `FONT.PNG` and `FONT2.PNG` are 3072 × 2208, 64 × 46 cells of 48 pixels, and only their alpha matters. A glyph number is a cell number. In `FONT2` the glyphs from 128 on are centered in their cell.
 
 The width of each glyph is in `Game.exe`, and copied in the table `WIDTHS` of `charset.rs`. One unit is 1/32 of the font size, or 1.5 pixels of the sheet.
+
+The other letters are Japanese ones, and symbols as wide as them: the Greek letters without the final sigma, `Å` and `Д`.
 
 There are two alphabets, and a string uses only one:
 

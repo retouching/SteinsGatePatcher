@@ -7,9 +7,9 @@
 | `cargo test -p steins-gate-patcher pictures_of_the_window -- --ignored` | Draws the window in each of its states, as PNG files to look at |
 | `cargo test -p steins-gate-patcher pictures_of_the_studio -- --ignored` | The same for the studio, with the installed game and a copy of the translation of `$SGP_TRANSLATION` |
 
-The tests that need the game find it like the program does, or in `$STEINSGATE_DIR`. They only write in temporary folders, on copies.
+The tests that need the game find it like the program does, or in `$STEINSGATE_DIR`. When a translation is installed there, they read the official archives that the program kept. They only write in temporary folders, on copies. The tests of the window never look for this game.
 
-`testing.rs` makes a very small game (one scene, one font, a few pictures) for the tests of both crates. `game_with_a_phone` adds mails, words of the glossary, a page of the message boards and the messages of the system. It is behind the feature `testing`, which also adds the picture `system/SIGN` to the table of the captions.
+`testing.rs` makes a very small game (one scene, one font, a few pictures) for the tests of both crates. `game_with_a_phone` adds mails, words of the glossary, a page of the forums and the messages of the system. It is behind the feature `testing`, which also adds the picture `system/SIGN` to the table of the captions.
 
 The window is tested with egui_kittest: `Bench` opens it on the small game, finds the buttons by their accessible name and clicks them. A text that is only painted has no such name.
 
@@ -27,7 +27,7 @@ The window is tested with egui_kittest: `Bench` opens it on the small game, find
 
 `mcp/tests.rs` is an agent that translates the small game. `crates/app/tests/program.rs` starts the program itself and talks to it. `crates/app/tests/release.rs` compares the version with the links of the README and with the changelog. `crates/app/tests/licenses.rs` looks for each library in the list of the licenses.
 
-No test goes on the network. Those of the updates ask a server that they open on `127.0.0.1`, whose programs are scripts. A test that clicks on **Update and restart** gives a file of its own to `App::program`: otherwise the program of the tests is replaced.
+No test goes on the network. Those of the updates ask a server that they open on `127.0.0.1`, whose programs are scripts. A test that clicks on **Update and relaunch** gives a file of its own to `App::program`: otherwise the program of the tests is replaced.
 
 ## Pictures
 

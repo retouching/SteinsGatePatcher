@@ -40,15 +40,25 @@ When more than half of at least 100 entries match nothing, the translation is re
 - A picture with words: `captions.toml` has the SHA-256 of the picture that the words were measured on. With another picture, the words are not written.
 - A picture that a PNG replaces: `images/fingerprints.toml` has the SHA-256 of the official one. With another one, the PNG is left out.
 
+### Letters
+
+`Composer` draws the accents on the letters of the game. The others come from the fonts of the translation (`Fonts`), each from the first one that has it. The Greek letters, `Å` and `Д` of the game are symbols, as wide as a Japanese character (`is_a_symbol`): they only stand in a word when nothing else draws them. New letters take the place of glyphs that the English version does not use.
+
+In a picture, all the words of one place have the same font. `retouch` writes them on the line of the official ones: longer words get narrower, then smaller, and an accent or a tail that has no room gets flatter.
+
 ### Project
 
-`Project` holds the texts of the game and those of a translation folder. `write` changes a text in memory and checks it, `save` writes the changed entries in the files as they are now on the disk. Comments, references, unknown entries and what other programs changed stay. `refresh` reads again the files whose size or date changed, and keeps what is not saved. `patch.toml` goes through `toml_edit`: its comments and its order stay.
+`Project` holds the texts of the game and those of a translation folder. `write` changes a text in memory and checks it, `save` writes the changed entries in the files as they are now on the disk. Comments, references, unknown entries and what other programs changed stay. `refresh` reads again the files whose size or date changed, and keeps what is not saved. `patch.toml` goes through `toml_edit`, and `set_info` only writes the details that changed: its comments, its order and what another program wrote stay.
 
 When the folder of the translation is away, nothing is read nor written: the texts stay in memory, and the folder is not made again.
 
 `project/menus.rs` sorts the texts that are in no scene by screen. The section of a text is the one of the first menu that shows it, whatever its file is. The studio, the report of an installation and the agents all count this way.
 
-`preview` gives what a text shows, `preview_of_menu` a screen of a menu with the place of its texts, and a `Screen` draws them on any thread. The archives are closed after each drawing: Windows does not replace a file that is open.
+`preview` gives what a text shows, `preview_of_menu` a screen of a menu with the place of its texts, `preview_to_point_at` a picture with the place of its words, and a `Screen` draws them on any thread. The archives are closed after each drawing: Windows does not replace a file that is open.
+
+The PNG of a translation is checked from its first bytes. When the rest cannot be read, only its drawing tells: the studio then calls `leave_out`, and the original shows, as in the game. `import_picture` and `remove_picture` give back the drawing that they took away (`Kept`). The studio has it until the translation is closed, for whoever wants it back.
+
+`Report::to_review` counts the translated texts that nobody has accepted yet. When there is nothing else, the translation cannot be installed, and the window says why.
 
 ### Drawings
 
@@ -70,7 +80,7 @@ A `.sgpatch` is a zip whose files are at the root, `patch.toml` first. `Files::s
 
 A draft is a folder, and the only place where texts are written. The program keeps them in `%LOCALAPPDATA%\SteinsGatePatcher\drafts` on Windows and `$XDG_DATA_HOME/SteinsGatePatcher/drafts` on Linux, by default `~/.local/share`. A folder that the user adds from elsewhere is a draft too. The program never deletes one.
 
-**Edit the texts** on a file opens its draft: the one that has the same name, the same language, and the same version or a later one. Without any, `unpack` makes one. If the file is more recent than the draft, the window asks.
+**Edit the texts** on a file opens its draft: the one that has the same name, the same language, and the same version or a later one. A draft that left the list is looked for where the program keeps them, and comes back to it. Without any, `unpack` makes one. If the file is more recent than the draft, the window asks.
 
 ### Files in the game folder
 
@@ -94,7 +104,7 @@ An archive of the game is only replaced by renaming a complete file over it. An 
 |---|---|
 | `app` | The state of the window. `Action`s are the only way to change it |
 | `view` | Draws the state and returns the actions |
-| `studio` | The state of the studio. Its submodules draw it: `view` (bar, screen), `parts` (Dialogue, Menus…), `sets` (chapters and scenes), `menus` (the cards), `texts`, `pictures` |
+| `studio` | The state of the studio. Its submodules draw it: `view` (bar, screen), `parts` (Dialogue, Menus…), `sets` (chapters and scenes), `menus` and `pictures` with their `cards`, `texts` |
 | `studio/viewer`, `studio/gallery` | A thread that draws the screen, the cards and the thumbnails, and what is known of each picture |
 | `studio/watch` | A thread that looks at the files of the translation |
 | `dialogs` | What opens in the middle of the window |
@@ -110,7 +120,7 @@ An archive of the game is only replaced by renaming a complete file over it. An 
 
 The window does not repaint when nothing moves, and `tests/rest.rs` checks it. The tubes are drawn once by threads, then shown as textures. When the system asks for less motion, `theme::calm` stops the animations.
 
-`Watch` looks at the files of the open translation every 1.5 seconds, and only wakes the window up when they changed. The studio saves 1.5 seconds after the last change, or when the window is left. What cannot be saved stays in memory: the studio says why and tries again, and the window asks before it closes.
+`Watch` looks at the files of the open translation every 1.5 seconds, and only wakes the window up when they changed. The studio saves the texts, the details and the notes 1.5 seconds after the last change, or when the window is left. What cannot be saved stays in memory: the studio says why and tries again, and the window asks before it closes.
 
 After 10 seconds:
 
@@ -118,13 +128,17 @@ After 10 seconds:
 - without a key, the cursor of the text stops blinking
 - behind the translations, the studio stops `Watch` and forgets its thumbnails. Its texts stay in memory
 
-Under 640 × 420 points (`SMALLEST`), everything scrolls together.
+The window opens at 980 × 750 points (`USUAL`). Under 640 × 420 (`SMALLEST`), everything scrolls together. egui makes everything larger with Ctrl and +, and the settings keep this zoom.
 
 egui numbers the widgets in their order. What is not always there goes in its own `within`: otherwise the widgets after it get other numbers, and the keyboard loses its place.
 
 Each part of the studio lists its texts by `Set`: a file of the story, or a menu. The studio draws the scene of a text when the scripts tell which one it is, or its menu. The other texts are alone on a band, in the font of the game.
 
-The cards are drawn one at a time, from the last one that came into view, and again when one of their texts changes.
+The cards are drawn one at a time, from the last one that came into view, and again when one of their texts changes. At most 120 thumbnails of pictures stay in memory.
+
+A picture with words has the name of its screen, from `SCREENS` in `language.rs`. The screens of `captions.toml` are the contexts of the entries in the PO files: they never change.
+
+In a narrow list, the name and the marks of what is left to look at come before the translated share. A narrow card says its state in fewer words. Words that are cut, or left out, are in a tooltip.
 
 The bright orange belongs to the tubes, the bars, what is translated or installed, and the next thing to click. Red is for problems. Each state also has its own shape. The tubes are weak when the installation is incomplete, and while a dialog is open.
 
@@ -138,15 +152,18 @@ The bright orange belongs to the tubes, the bars, what is translated or installe
 - One choice among a few is words without a box, with the current one lit from below: `choice`, and the parts of the studio
 - `switch` is for what is on or off, `link` for an address
 - The lines of a list or of a menu have no box. A button inside a field is a part of the field
-- The words of a button start with a verb. They end with `…` when it asks for something before it does it
-- The buttons of a dialog take up to three lines in a narrow window, and the orange one ends the last
+- The words of a button start with a verb. They end with `…` when it asks for something before it does it. A button that only opens something to read has its name (**About**, **3 problems**), and one that goes back can have the name of the place
+- `is_one_click` instead of `clicked` where something else comes in the place of what was clicked: the second click of a double-click is not for it
+- A dialog is 540 points wide when it asks something, and 620 when it has something to read. Its buttons take up to three lines in a narrow window, and the orange one ends the last
 
 ### Keyboard and screen readers
 
 - `theme::focus_ring` outlines the control that the keyboard is on. It does not show after a click
-- `Choices` is a list or a row of options: one stop for Tab, then the arrows. Screen readers get a list box or a radio group, and its current option
+- `Choices` is a list or a row of options: one stop for Tab, then the arrows. Screen readers get a list box or a radio group, and its current option. The chapters are a tree
+- What a control says under the mouse shows for the keyboard too, above it, or beside the list of the chapters. Escape and the mouse take it away until the next key, and a click goes through it
+- Enter or Space held down answers once, except in a field
 - `announce` tells what changes by itself: the state of the game, a message, the number of results
-- `dialog` keeps the keyboard until it closes, and gives it back
+- `dialog` keeps the keyboard until it closes. Then it goes to the text in the studio, or back to the button that opened the dialog
 - Tab goes from left to right, then down: the controls of a line are added in this order
 - A control drawn by hand needs a name (`widget_info`), and `theme::touch` for the hand of the mouse
 
@@ -165,6 +182,10 @@ The versions that are already out expect this from the next ones. Without it, th
 - the answer `SteinsGatePatcher 1.2.3` to `--version`
 
 Windows gives the TLS, the certificates and the proxy. On Linux they are in the program, with rustls and `ring`.
+
+## Command line
+
+`SteinsGatePatcher [translation]…` opens the window and adds the translations to the list: this is how a file manager opens a `.sgpatch`. `--help` and `--version` only answer. Any other option is an error, and no window opens.
 
 ## Agents
 
