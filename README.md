@@ -1,49 +1,58 @@
-<p align="center"><img src="crates/app/assets/icon/icon.png" width="128" alt=""></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/images/hero-dark-still.svg">
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/hero-light-still.svg">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.svg">
+    <img src="docs/images/hero-light.svg" width="830" alt="SteinsGatePatcher">
+  </picture>
+</p>
 
-# SteinsGatePatcher
+<h3 align="center">El Psy Kongroo, in your language.</h3>
 
-Play STEINS;GATE in your language, or translate it.
+<p align="center">Install a fan translation into the Steam version of STEINS;GATE, or write your own.</p>
 
-![The window of SteinsGatePatcher, with a French translation installed](docs/images/window.png)
+<p align="center">
+  <a href="https://github.com/retouching/SteinsGatePatcher/releases/download/v0.1.0/SteinsGatePatcher.0.1.0.Win.x86_64.exe"><img src="docs/images/download-windows.svg" height="48" alt="Download for Windows"></a>
+  <a href="https://github.com/retouching/SteinsGatePatcher/releases/download/v0.1.0/SteinsGatePatcher.0.1.0.Linux.x86_64"><img src="docs/images/download-linux.svg" height="48" alt="Download for Linux"></a>
+</p>
 
-## Features
-
-- Finds the game in your Steam libraries
-- Installs a translation in one click, from a `.sgpatch` file
-- Puts the original game back in one click
-- Shows how much of the game is translated
-
-And to translate:
-
-- A studio with the original, your text, and the screen of the game: scenes, menus, phone, glossary, message boards
-- The words drawn in the pictures: title screen, options, help
-- Warnings for broken tags, missing letters and lines too long for the dialogue box
-- The accented letters that the game does not have
-- Tools for AI agents such as Claude Code (MCP)
-
-It runs on Windows and Linux, in English and French.
-
-## Download
-
-Get the latest version for [Windows](https://github.com/retouching/SteinsGatePatcher/releases/latest/download/SteinsGatePatcher-windows.zip) or [Linux](https://github.com/retouching/SteinsGatePatcher/releases/latest/download/SteinsGatePatcher-linux.tar.gz), unzip it and run `SteinsGatePatcher`.
+<p align="center">Run the file, there is nothing to install. On Linux, make it executable first.<br>The program is in English and French. See <a href="CHANGELOG.md">what is new</a>.</p>
 
 ## Play
 
-1. Download a translation: it is a `.sgpatch` file. This project does not include any.
-2. Click **Add** and choose the file.
-3. Click **Install**, then start the game.
+You also need a translation. It is a `.sgpatch` file, and this project does not include any.
 
-**Restore the original** removes it. Your saves are never touched.
+1. Click **Choose a .sgpatch file…** and open it. For the next ones, use **Add**.
+2. Click **Install**, then start the game.
 
-If something goes wrong, see the [guide for players](docs/playing.md).
+<p align="center"><img src="docs/images/window.webp" width="830" alt="The window of SteinsGatePatcher before an installation. A French translation is selected. 1 marks the Add button, 2 marks the Install button."></p>
+
+The program finds the game in your Steam libraries. After the installation, the tubes show how much of the game is translated. `0.571046` means 57%, and the rest stays in English.
+
+**Restore the original** puts the game back exactly as it was. The program never touches your saves.
+
+See the [guide for players](docs/playing.md) if Windows blocks the program, if the game is not found or if you get an error message.
 
 ## Translate
 
-1. Click **Add** > **Start a translation…**. The program takes all the texts out of your copy of the game.
-2. Write in the studio, alone, with others or with an AI agent. It saves as you type.
+You write in a studio that shows the original, your text, and the screen of the game with your words on it.
+
+<p align="center"><img src="docs/images/studio.webp" width="830" alt="The studio with a scene in Akihabara. The original line is in English, its French translation is next to it and in the dialogue box of the game. In front, the menu of the phone and the title screen, both in French."></p>
+
+1. Click **Start a translation…**, which is in the **Add** menu once you have a translation. The program copies all the texts of your game, about 317,000 words, into a draft.
+2. Write alone, with others or with an AI agent such as Claude Code. The studio saves as you type.
 3. Try it in the game, then export a `.sgpatch` file for the players.
 
-The [guide for translators](docs/translating.md) explains the rest.
+The studio warns you about broken `{tags}`, missing letters and lines too long for the dialogue box. It also redraws the pictures of the title screen, the options and the help with your words.
+
+| Letters | Support |
+|---|---|
+| English, Greek, Japanese | Already in the game |
+| Accents, from `é` to `ễ` | Drawn by the program |
+| Cyrillic, Chinese, Korean and others | With a `.ttf` or `.otf` font that you add to the translation |
+| Arabic, Hebrew, Hindi, Thai | None, because the game writes the letters one by one, from left to right |
+
+The [guide for translators](docs/translating.md) covers the keyboard shortcuts, the pictures, and how to work with others or with an AI agent.
 
 ## Credits
 

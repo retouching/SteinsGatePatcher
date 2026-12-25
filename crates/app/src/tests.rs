@@ -980,9 +980,10 @@ fn pictures_of_the_window() {
     let played = |name, set, play| Picture { name, language: French, size: USUAL, set, play };
     let pictures = [
         still("installed-fr", French, USUAL, |_| {}),
-        // The picture of the README.
-        still("window", English, USUAL, |app| {
-            app.found.as_mut().unwrap().translations.truncate(2);
+        still("readme-window", English, vec2(980.0, 744.0), |app| {
+            let found = app.found.as_mut().unwrap();
+            found.translations.truncate(2);
+            found.state = State::Original;
         }),
         still("original-en", English, USUAL, |app| app.found.as_mut().unwrap().state = State::Original),
         still("small-fr", French, vec2(760.0, 560.0), |_| {}),
@@ -1124,6 +1125,20 @@ fn pictures_of_the_studio() {
     let scene = |name, language, size, play| Scene { name, language, size, play };
     let scenes = [
         scene("studio-fr", French, large, |window| go_to(window, "SG00_01", 18)),
+        scene("readme-studio", English, large, |window| {
+            go_to(window, "SG00_01", 18);
+            window.remove_cursor();
+        }),
+        scene("readme-menus", English, large, |window| {
+            window.get_by_label("Menus").click();
+            window.run_steps(4);
+            window.remove_cursor();
+        }),
+        scene("readme-phone", English, large, |window| {
+            open_a_menu(window, "Phone", "Phone menu");
+            window.run_steps(4);
+            window.remove_cursor();
+        }),
         scene("studio-usual-fr", French, USUAL, |_| {}),
         scene("studio-small-fr", French, vec2(760.0, 560.0), |_| {}),
         scene("studio-large-en", English, vec2(1920.0, 1080.0), |_| {}),
