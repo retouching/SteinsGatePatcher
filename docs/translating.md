@@ -69,14 +69,14 @@ If a file is damaged, for example by a merge in Git, the studio shows the line t
 An AI agent such as Claude Code can use the studio by itself. It reads the scenes with who speaks, writes the translations, looks at the screen to check the line breaks, searches the game, translates the pictures and makes the `.sgpatch` file.
 
 1. Click **More**, then **Translate with an AI agent…**.
-2. Copy the command for Claude Code and run it in a terminal. For another agent, copy the settings instead (MCP).
+2. Copy the commands for Claude Code and run them in a terminal. The first one removes the former settings. When there are none, it answers with an error that you can ignore. For another agent, copy the settings instead (MCP).
 3. Ask it for something, for example “Translate the prologue, then show me its first scene”.
 
 Its texts appear in the studio as it writes them, and you can translate others at the same time. If you want to read them before they go in the game, ask the agent to mark them to review. The game keeps the original until you accept them.
 
 Write your choices in the notes first. The agent reads them before it starts.
 
-After the first update of SteinsGatePatcher, copy the command again: the file of the program gets another name.
+After the first update of SteinsGatePatcher, copy the commands again: the file of the program gets another name. Each draft has its own commands.
 
 ## Try it in the game
 

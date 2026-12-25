@@ -464,17 +464,20 @@ fn show_unsaved(ui: &Ui, t: Language, studio: &mut Studio, actions: &mut Vec<Act
 /// How to give the studio to an agent.
 fn show_agent(ui: &Ui, t: Language, folder: &Path) -> bool {
     let program = std::env::current_exe().unwrap_or_else(|_| "SteinsGatePatcher".into());
+    let name = name_for_an_agent(folder);
     let (program, folder) = (program.display().to_string(), folder.display().to_string());
-    let command = format!("claude mcp add steins-gate -- \"{program}\" mcp \"{folder}\"");
+    // Claude Code refuses a name that it knows already, even for the new file of a program that was updated.
+    let commands = format!("claude mcp remove {name}\nclaude mcp add {name} -- \"{program}\" mcp \"{folder}\"");
     let settings = format!(
-        "{{\n  \"mcpServers\": {{\n    \"steins-gate\": {{\n      \"command\": {},\n      \"args\": [\"mcp\", {}]\n    }}\n  }}\n}}",
+        "{{\n  \"mcpServers\": {{\n    \"{name}\": {{\n      \"command\": {},\n      \"args\": [\"mcp\", {}]\n    }}\n  }}\n}}",
         quoted(&program),
         quoted(&folder)
     );
     let content = |ui: &mut Ui| {
         ui.set_width(ui.available_width());
         ui.add(Label::new(theme::body(t.agent_help())).wrap());
-        for (name, text) in [(t.for_claude_code(), &command), (t.for_other_agents(), &settings)] {
+        let help = Some(t.for_claude_code_help());
+        for (name, text, help) in [(t.for_claude_code(), &commands, help), (t.for_other_agents(), &settings, None)] {
             ui.add_space(6.0);
             let line = vec2(ui.available_width(), button::HEIGHT);
             ui.allocate_ui_with_layout(line, Layout::right_to_left(Align::Center), |ui| {
@@ -491,6 +494,9 @@ fn show_agent(ui: &Ui, t: Language, folder: &Path) -> bool {
                 ui.add(Label::new(indented(text)).wrap().selectable(true));
             });
             ui.painter().set(background, Shape::rect_filled(shown.response.rect, theme::RADIUS, theme::WALL_TOP));
+            if let Some(help) = help {
+                ui.add(Label::new(theme::small(help)).wrap());
+            }
         }
         None
     };
@@ -626,6 +632,14 @@ fn with_titles(text: &str) -> LayoutJob {
     job
 }
 
+/// The studio of each draft has a name of its own for an agent. Claude Code only takes these letters in a name.
+fn name_for_an_agent(folder: &Path) -> String {
+    let name = folder.file_name().unwrap_or_default().to_string_lossy();
+    let words = name.split(|letter: char| !letter.is_ascii_alphanumeric() && letter != '_');
+    let words: Vec<_> = words.filter(|word| !word.is_empty()).collect();
+    if words.is_empty() { "steins-gate".to_owned() } else { words.join("-") }
+}
+
 /// A text of a file, whose lines start far enough from each other to see what is inside of what.
 fn indented(text: &str) -> LayoutJob {
     let format = |extra_letter_spacing| TextFormat {
@@ -649,6 +663,19 @@ fn quoted(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_agent_can_have_several_drafts() {
+        for (folder, name) in [
+            ("/drafts/steins-gate-fr", "steins-gate-fr"),
+            ("/drafts/steins-gate-pt-br-2", "steins-gate-pt-br-2"),
+            ("/home/me/Ma traduction (relue)/", "Ma-traduction-relue"),
+            ("/home/me/翻訳", "steins-gate"),
+            ("/", "steins-gate"),
+        ] {
+            assert_eq!(name_for_an_agent(Path::new(folder)), name, "{folder}");
+        }
+    }
 
     #[test]
     fn a_form_needs_a_name_and_a_language() {

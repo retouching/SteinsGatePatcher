@@ -157,7 +157,7 @@ fn a_button_says_that_it_has_copied() {
     let mut window = open_the_studio(&bench, SCENE, USUAL);
     choose_in_the_menu(&mut window, "Translate with an AI agent…");
     assert_eq!([shows(&window, "Copy"), shows(&window, "Copied")], [2, 0]);
-    window.get_by_label("Copy, Command for Claude Code").click();
+    window.get_by_label("Copy, Commands for Claude Code").click();
     window.run_steps(3);
     assert_eq!([shows(&window, "Copy"), shows(&window, "Copied")], [1, 1]);
     assert!(tells(&window, "Copied"));

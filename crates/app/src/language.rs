@@ -242,9 +242,11 @@ texts! {
         "Noms, ton, mots à traduire toujours de la même façon. Les joueurs ne les voient pas. Un agent IA les lit avant de traduire.";
     with_an_agent: "Translate with an AI agent…", "Traduire avec un agent IA…";
     agent_title: "Translate with an AI agent", "Traduire avec un agent IA";
-    agent_help: "An AI agent such as Claude Code can use the studio by itself. Copy the command, run it in a terminal, then ask the agent to translate. Its translations appear here as it works.",
-        "Un agent IA comme Claude Code peut se servir du studio tout seul. Copiez la commande, lancez-la dans un terminal, puis demandez-lui de traduire. Ses traductions apparaissent ici au fur et à mesure.";
-    for_claude_code: "Command for Claude Code", "Commande pour Claude Code";
+    agent_help: "An AI agent such as Claude Code can use the studio by itself. Copy the commands, run them in a terminal, then ask the agent to translate. Its translations appear here as it works.",
+        "Un agent IA comme Claude Code peut se servir du studio tout seul. Copiez les commandes, lancez-les dans un terminal, puis demandez-lui de traduire. Ses traductions apparaissent ici au fur et à mesure.";
+    for_claude_code: "Commands for Claude Code", "Commandes pour Claude Code";
+    for_claude_code_help: "The first one removes the former settings. When there are none, it answers with an error that you can ignore.",
+        "La première efface l’ancien réglage. S’il n’y en a pas, elle répond par une erreur que vous pouvez ignorer.";
     for_other_agents: "Settings for another agent (MCP)", "Réglages pour un autre agent (MCP)";
     copy: "Copy", "Copier";
     copied: "Copied", "Copié";
