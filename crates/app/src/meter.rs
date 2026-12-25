@@ -30,6 +30,9 @@ const FLICKER: f64 = 0.075;
 /// The tubes find their digit one after the other.
 const FIRST: f64 = 0.35;
 const NEXT: f64 = 0.11;
+/// A value that is nearly the same, after a text or two: the digits take the place of the others in this time.
+const NEAR: f64 = 0.001;
+const FADE: f64 = 0.15;
 
 /// The world line where the story ends well, for the complete translations.
 const STEINS_GATE: &str = "1.048596";
@@ -49,7 +52,7 @@ impl Reading {
     fn symbols(self) -> [Option<usize>; TUBES] {
         let text = match self {
             Self::Standby => return std::array::from_fn(|tube| (tube == 1).then_some(nixie::POINT)),
-            Self::Running => return [Some(0); TUBES],
+            Self::Running => return std::array::from_fn(|tube| Some(if tube == 1 { nixie::POINT } else { 0 })),
             Self::Value(share) if share >= 1.0 => STEINS_GATE.to_owned(),
             Self::Value(share) => format!("{:.6}", share.clamp(0.0, 0.999_999)),
         };
@@ -247,6 +250,11 @@ impl Meter {
         matches!((self.previous, self.reading), (Reading::Value(_), Reading::Value(_)))
     }
 
+    /// Whether it goes so little further that nobody has to see it look for the digits.
+    fn is_a_small_step(&self) -> bool {
+        matches!((self.previous, self.reading), (Reading::Value(old), Reading::Value(new)) if (new - old).abs() < NEAR)
+    }
+
     fn is_moving(&self, now: f64) -> bool {
         self.reading == Reading::Running || !self.is_calm && now < self.changed + FIRST + NEXT * TUBES as f64
     }
@@ -278,10 +286,14 @@ impl Meter {
             }
             // The decimal point does not move.
             (Some(nixie::POINT), _) | (_, Some(nixie::POINT)) => [Some((nixie::POINT, 1.0)), None],
-            (_, Some(_)) if tube == 1 => [Some((nixie::POINT, 1.0)), None],
             (_, Some(symbol)) if self.reading != Reading::Running && settled >= 0.0 => [Some((symbol, 1.0)), None],
             // Between two values, only the digits that change have to look for the new one.
             (Some(old), Some(new)) if old == new && self.is_a_value() => [Some((new, 1.0)), None],
+            // Someone is writing under the tubes: they do not call for the eye at each text.
+            (Some(old), Some(new)) if self.is_a_small_step() => {
+                let fresh = (since / FADE).clamp(0.0, 1.0) as f32;
+                [Some((new, fresh)), Some((old, 1.0 - fresh))]
+            }
             _ => {
                 let turn = now / FLICKER + tube as f64 * 0.37;
                 let fresh = ((turn.fract() / 0.4) as f32).min(1.0);
@@ -388,6 +400,9 @@ mod tests {
         assert!(!meter.is_moving(12.0));
         assert_eq!(meter.lit(2, 12.0), [Some((2, 1.0)), None]);
         assert_eq!(meter.lit(0, 10.1), [Some((0, 1.0)), None], "this digit does not change");
+        meter.reading = Reading::Value(0.000_05);
+        assert_eq!(meter.lit(6, 10.2), [Some((5, 1.0)), Some((0, 0.0))], "a text more: the digit is already there");
+        meter.reading = Reading::Value(0.25);
         meter.power = WEAK;
         assert_eq!(meter.lit(2, 12.0), [Some((2, WEAK)), None]);
         meter.reading = Reading::Running;
