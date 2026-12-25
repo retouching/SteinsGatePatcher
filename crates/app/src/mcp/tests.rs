@@ -38,7 +38,8 @@ impl Agent {
     }
 
     fn path(&self, name: &str) -> String {
-        self.folder.path.join(name).display().to_string()
+        // With the separators of the system.
+        self.folder.path.join(name).components().collect::<PathBuf>().display().to_string()
     }
 
     fn ask(&mut self, method: &str, params: &Value) -> Value {
