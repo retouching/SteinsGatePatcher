@@ -1629,6 +1629,8 @@ dependencies = [
  "num-traits",
  "png",
  "tiff",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -3191,6 +3193,7 @@ dependencies = [
  "eframe",
  "egui_kittest",
  "egui_system_font_provider",
+ "image",
  "pollster",
  "rfd",
  "serde",

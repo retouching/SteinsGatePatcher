@@ -16,8 +16,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
+use image::ExtendedColorType;
+use image::codecs::jpeg::JpegEncoder;
 use serde_json::{Value, json};
-use sgp_engine::{Error, Game, Location, Place, Progress, Project, Screen, find_translations};
+use sgp_engine::{Error, Game, Image, Location, Place, Progress, Project, Screen, find_translations};
 
 use self::tools::{Arguments, TOOLS, Tool};
 use crate::config::{Config, Turns};
@@ -58,8 +60,7 @@ type Answer = Result<Vec<Content>, Refusal>;
 #[derive(Debug, PartialEq)]
 enum Content {
     Text(String),
-    /// A PNG file.
-    Picture(Vec<u8>),
+    Picture(Image),
 }
 
 fn said(text: impl Into<String>) -> Answer {
@@ -219,8 +220,8 @@ impl Server {
         let contents = answer.unwrap_or_else(|Refusal(reason)| vec![Content::Text(reason)]);
         let contents = contents.into_iter().map(|content| match content {
             Content::Text(text) => json!({ "type": "text", "text": text }),
-            Content::Picture(png) => {
-                json!({ "type": "image", "data": BASE64_STANDARD.encode(png), "mimeType": "image/png" })
+            Content::Picture(picture) => {
+                json!({ "type": "image", "data": BASE64_STANDARD.encode(jpeg(&picture)), "mimeType": "image/jpeg" })
             }
         });
         json!({ "content": contents.collect::<Vec<_>>(), "isError": is_error })
@@ -294,6 +295,16 @@ impl Open {
         let _turn = self.turns.texts();
         Ok(self.project.save()?)
     }
+}
+
+/// A picture for the eyes of an agent. A conversation cannot hold many megabytes, and a scene in PNG weighs one.
+fn jpeg(picture: &Image) -> Vec<u8> {
+    let colors: Vec<u8> = picture.pixels.as_chunks::<4>().0.iter().flat_map(|pixel| &pixel[..3]).copied().collect();
+    let mut file = Vec::new();
+    let (width, height) = (picture.width as u32, picture.height as u32);
+    let written = JpegEncoder::new_with_quality(&mut file, 85).encode(&colors, width, height, ExtendedColorType::Rgb8);
+    written.expect("the pictures of the game are small enough for a JPEG");
+    file
 }
 
 /// The answer to the first request.

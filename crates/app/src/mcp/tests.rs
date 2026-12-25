@@ -75,11 +75,10 @@ fn assert_has(text: &str, parts: &[&str]) {
     }
 }
 
-/// Width and height of a PNG file.
-fn size(png: &[u8]) -> (u32, u32) {
-    let side = |at: usize| u32::from_be_bytes(png[at..at + 4].try_into().unwrap());
-    assert!(png.starts_with(b"\x89PNG"));
-    (side(16), side(20))
+/// Width and height of a JPEG file.
+fn size(file: &[u8]) -> (u32, u32) {
+    let picture = image::load_from_memory_with_format(file, image::ImageFormat::Jpeg).unwrap();
+    (picture.width(), picture.height())
 }
 
 #[test]
@@ -197,7 +196,7 @@ fn looks_at_the_scenes_and_at_the_pictures() {
     agent.call("write_texts", json!({ "file": "SG00_01", "texts": { "1": "“Kiu estas?”" } }));
     let (texts, scenes) = agent.answer("show_texts", &json!({ "file": "SG00_01", "line": 1, "count": 9 }), false);
     assert_has(&texts, &["1 Rintaro", "= “Kiu estas?”", "3 Mayuri"]);
-    assert_eq!(scenes.iter().map(|png| size(png)).collect::<Vec<_>>(), [(1024, 576); 3]);
+    assert_eq!(scenes.iter().map(|scene| size(scene)).collect::<Vec<_>>(), [(1024, 576); 3]);
     let original = agent.answer("show_texts", &json!({ "file": "SG00_01", "line": 1, "original": true }), false).1;
     assert_ne!(original[0], scenes[0]);
 

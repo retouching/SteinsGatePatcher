@@ -201,7 +201,7 @@ pub fn show_texts(server: &mut Server, arguments: &Arguments) -> Answer {
         write_text(&mut text, &open.project, place);
         let preview = open.project.preview(place, is_translated)?;
         contents.push(Content::Text(text));
-        contents.push(Content::Picture(open.screen.draw(&preview, ROOM)?.to_png()));
+        contents.push(Content::Picture(open.screen.draw(&preview, ROOM)?));
     }
     Ok(contents)
 }

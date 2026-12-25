@@ -74,7 +74,7 @@ pub fn show_picture(server: &mut Server, arguments: &Arguments) -> Answer {
     describe(&mut text, open, &picture);
     let preview = open.project.preview_of(&picture.name, !arguments.flag("original"));
     let image = open.screen.draw(&preview, ROOM)?;
-    Ok(vec![Content::Text(text), Content::Picture(image.to_png())])
+    Ok(vec![Content::Text(text), Content::Picture(image)])
 }
 
 pub fn save_picture(server: &mut Server, arguments: &Arguments) -> Answer {
