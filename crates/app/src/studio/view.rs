@@ -100,13 +100,18 @@ impl View<'_> {
         let room = (area.width() - Meter::width(GLASS)) / 2.0 - SIDE - GAP;
         let left = Rect::from_min_size(line.min + vec2(SIDE, 0.0), vec2(room, line.height()));
         let across = Layout::left_to_right(Align::Center);
-        within(ui, left, |ui| {
-            let back = ui.with_layout(across, |ui| ui.add(Button::icon(Icon::Back, t.leave()))).inner;
+        let back = Button::back(t.translations()).named(t.leave());
+        let has_room = back.width(ui) + GAP + self.width_of_the_identity(ui) <= left.width();
+        let back = if has_room { back } else { Button::icon(Icon::Back, t.leave()) };
+        let (place, rest) = left.split_left_right_at_x(left.left() + back.width(ui));
+        // On the large screen, there is another way back. The name does not move.
+        if !self.studio.is_large {
+            let back = within(ui, place, |ui| ui.with_layout(across, |ui| ui.add(back)).inner);
             if back.clicked() {
                 self.actions.push(Action::Leave);
             }
-            self.identity(ui, left.with_min_x(back.rect.right() + GAP));
-        });
+        }
+        self.identity(ui, rest.with_min_x(rest.left() + GAP));
         let right = Rect::from_min_max(pos2(line.right() - SIDE - room, line.top()), line.max - vec2(SIDE, 0.0));
         within(ui, right, |ui| {
             ui.with_layout(across, |ui| if self.studio.is_large { self.reduced(ui) } else { self.main_actions(ui) });
@@ -138,14 +143,15 @@ impl View<'_> {
         let t = self.t;
         let reason = (!self.studio.has_content()).then_some(t.nothing_translated());
         let (install, export) = (Button::new(t.install()).unless(reason), Button::new(t.export()));
-        let gap = ui.spacing().item_spacing.x;
-        let least = button::HEIGHT + gap + install.width(ui);
-        let all = least + gap + export.width(ui);
+        let (room, gap) = (ui.available_width(), ui.spacing().item_spacing.x);
+        let all = install.width(ui) + gap + export.width(ui) + gap;
         // What does not fit there is in the menu.
-        let is_narrow = ui.available_width() < all;
-        button::at_the_end(ui, if is_narrow { least } else { all });
-        let more = ui.add(Button::icon(Icon::More, t.more()));
-        widgets::menu(&more, t.more(), RectAlign::BOTTOM_END, |ui| {
+        let is_narrow = room < button::HEIGHT + all;
+        let end = if is_narrow { install.width(ui) + gap } else { all };
+        let more = Button::more(ui, t, room - end);
+        button::at_the_end(ui, more.width(ui) + end);
+        let more = ui.add(more);
+        widgets::menu(&more, t.more_actions(), RectAlign::BOTTOM_END, |ui| {
             if is_narrow {
                 self.menu_item(ui, t.export(), Action::Choose(Choice::Export));
                 ui.separator();
@@ -162,6 +168,14 @@ impl View<'_> {
         if is_one_click(&ui.add(install)) {
             self.actions.push(Action::InstallProject);
         }
+    }
+
+    /// Room that the identity can take: what it says of the texts does not change the way back next to it.
+    fn width_of_the_identity(&self, ui: &Ui) -> f32 {
+        let t = self.t;
+        let states = [t.saved(), t.saving(), t.not_saved()].map(|state| format!("{} · {state}", t.translated(1.0)));
+        let name = widgets::width_of(ui, theme::strong(&self.studio.project.info().name));
+        states.into_iter().map(|state| widgets::width_of(ui, theme::small(state))).fold(name, f32::max)
     }
 
     /// The name of the translation, how far it is, and whether it is on the disk.

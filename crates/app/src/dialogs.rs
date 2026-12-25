@@ -207,7 +207,8 @@ fn show_problems(ui: &Ui, t: Language, problems: &[Problem]) -> bool {
             ui.ctx().copy_text(t.problem_list(problems));
         }
     };
-    dialog(ui, ("problems", &t.problems(problems.len())), 560.0, content, aside, (t.close(), None)).is_none()
+    dialog(ui, ("problems", &t.problems(problems.len())), 560.0, content, aside, (Button::new(t.close()), None))
+        .is_none()
 }
 
 /// A new translation, or the details of the one of the studio.
@@ -284,7 +285,7 @@ fn show_form(ui: &Ui, t: Language, form: &mut Form, studio: Option<&mut Studio>,
     };
     let main = Button::main(if is_new { t.start() } else { t.save() });
     let way_out = if is_leaving { t.do_not_save() } else { t.cancel() };
-    let mut answer = dialog(ui, ("form", title), 520.0, content, aside, (way_out, Some(main)));
+    let mut answer = dialog(ui, ("form", title), 520.0, content, aside, (Button::new(way_out), Some(main)));
     if is_on_a_line && ui.input(|input| input.key_pressed(Key::Enter)) {
         answer = Some(Answer::Main);
     }
@@ -372,7 +373,8 @@ fn show_notes(ui: &Ui, t: Language, studio: &mut Studio) -> bool {
         Some(response)
     };
     let aside = |ui: &mut Ui| _ = ui.label(theme::small(state).color(color));
-    let is_left = dialog(ui, ("notes", t.notes_title()), 620.0, content, aside, (t.close(), None)).is_some();
+    let is_left =
+        dialog(ui, ("notes", t.notes_title()), 620.0, content, aside, (Button::new(t.close()), None)).is_some();
     if is_typed {
         studio.write_notes(notes);
     }
@@ -397,7 +399,7 @@ fn show_other_draft(
     };
     let mut opens_the_draft = false;
     let aside = |ui: &mut Ui| opens_the_draft = ui.add(Button::new(t.open_draft())).clicked();
-    let answers = (t.cancel(), Some(Button::main(t.start_from_file())));
+    let answers = (Button::new(t.cancel()), Some(Button::main(t.start_from_file())));
     let answer = dialog(ui, ("other draft", t.other_draft()), 520.0, content, aside, answers);
     if opens_the_draft {
         actions.push(Action::Edit(draft.clone()));
@@ -435,7 +437,7 @@ fn show_unsaved(ui: &Ui, t: Language, studio: &mut Studio, actions: &mut Vec<Act
     };
     let mut quits = false;
     let aside = |ui: &mut Ui| quits = ui.add(Button::new(t.quit_anyway())).clicked();
-    let answers = (t.back_to_the_studio(), Some(Button::main(t.try_again())));
+    let answers = (Button::back(t.back_to_the_studio()), Some(Button::main(t.try_again())));
     let answer = dialog(ui, ("unsaved", title), 520.0, content, aside, answers);
     match answer {
         _ if quits => actions.push(Action::Quit),
@@ -480,7 +482,7 @@ fn show_agent(ui: &Ui, t: Language, folder: &Path) -> bool {
         }
         None
     };
-    dialog(ui, ("agent", t.agent_title()), 620.0, content, |_| {}, (t.close(), None)).is_none()
+    dialog(ui, ("agent", t.agent_title()), 620.0, content, |_| {}, (Button::new(t.close()), None)).is_none()
 }
 
 /// What the program is: its version, the next one, who made it.
@@ -536,7 +538,7 @@ fn show_about(ui: &Ui, t: Language, around: &Around, view: &mut Option<Work>, ac
     let mut reads = false;
     let aside = |ui: &mut Ui| reads = ui.add(Button::new(t.licenses())).clicked();
     let title = format!("{} {}", update::NAME, update::VERSION);
-    let answer = dialog(ui, ("about", &title), 540.0, content, aside, (t.close(), main));
+    let answer = dialog(ui, ("about", &title), 540.0, content, aside, (Button::new(t.close()), main));
     if reads {
         *view = Some(Work::Program);
     }
@@ -567,7 +569,7 @@ fn show_licenses(ui: &Ui, t: Language, view: &mut Option<Work>, work: Work) -> b
         let height = widgets::room_in_a_dialog(ui) - (ui.cursor().top() - top);
         Some(widgets::long_text(ui, name, with_titles(text), height.clamp(90.0, 380.0)))
     };
-    let answer = dialog(ui, ("licenses", t.licenses()), 640.0, content, |_| {}, (t.back(), None));
+    let answer = dialog(ui, ("licenses", t.licenses()), 640.0, content, |_| {}, (Button::back(t.back()), None));
     *view = answer.is_none().then(|| chosen.unwrap_or(work));
     true
 }

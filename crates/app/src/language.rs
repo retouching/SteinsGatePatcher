@@ -98,7 +98,8 @@ texts! {
         "La traduction est dans la liste de l’autre fenêtre. Une fois qu’elle est fermée, celle-ci prend le relais.";
     open_folder: "Open the folder", "Ouvrir le dossier";
     forget: "Remove from the list", "Retirer de la liste";
-    more: "More actions", "Autres actions";
+    more: "More", "Plus";
+    more_actions: "More actions", "Plus d’actions";
     window_language: "Language of the window", "Langue de la fenêtre";
     about: "About", "À propos";
     about_help: "© 2026 retouching. You can copy, change and share this program under its license, the GNU AGPL version 3. It comes without any warranty.",

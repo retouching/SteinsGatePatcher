@@ -28,7 +28,7 @@ fn a_double_click_is_one_answer() {
     settle(&mut window);
     window.get_by_label_contains("Lojban, ").click();
     settle(&mut window);
-    click(&mut window, "Remove from the list");
+    choose_in_the_menu(&mut window, "Remove from the list");
     settle(&mut window);
     let is_installed = |window: &Harness<'_, App>| matches!(window.state().state(), State::Translated(_));
     let place = window.get_by_label("Put it back").rect().center();
@@ -65,7 +65,7 @@ fn every_translation_that_left_the_list_can_come_back() {
     let mut window = open(bench.app(Language::English, translations.to_vec()), USUAL, true);
     settle(&mut window);
     for _ in 0..2 {
-        click(&mut window, "Remove from the list");
+        choose_in_the_menu(&mut window, "Remove from the list");
         settle(&mut window);
     }
     click(&mut window, "Put them back");

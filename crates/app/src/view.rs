@@ -400,10 +400,10 @@ impl View<'_> {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let add = ui.add(Button::new(t.add()).opens_a_menu().unless(self.why_wait()));
                 widgets::menu(&add, t.add(), RectAlign::BOTTOM_END, |ui| {
-                    self.menu_item(ui, t.choose_translation(), Action::Choose(Choice::Translation));
+                    self.menu_item(ui, t.choose_translation(), None, Action::Choose(Choice::Translation));
                     ui.separator();
-                    self.menu_item(ui, t.new_translation(), Action::New);
-                    self.menu_item(ui, t.choose_folder(), Action::Choose(Choice::Folder));
+                    self.menu_item(ui, t.new_translation(), None, Action::New);
+                    self.menu_item(ui, t.choose_folder(), None, Action::Choose(Choice::Folder));
                 });
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     let title = ui.add(Label::new(theme::strong(t.translations())).truncate());
@@ -552,10 +552,10 @@ impl View<'_> {
         }
     }
 
-    /// What can be done with the selected translation. The line ends with what there is to do next.
+    /// What can be done with the selected translation. The line ends with what puts something new in the game.
     fn actions(&mut self, ui: &mut Ui, location: &Location, info: &Result<Info, Error>) {
         let (app, t) = (self.app, self.t);
-        let main = match info {
+        let mut main = match info {
             Ok(info) => {
                 let (label, is_main, reason) = self.install(location, info);
                 Some((label, is_main, reason, Action::Install))
@@ -563,10 +563,20 @@ impl View<'_> {
             Err(Error::NewerFormat(_)) => Some((t.update_the_program(), true, None, Action::About)),
             Err(_) => None,
         };
-        let open = (t.open_folder().to_owned(), Action::Open(location.path.clone()));
+        // The rest, each with what it waits for.
+        let mut others = vec![(t.open_folder().to_owned(), None, Action::Open(location.path.clone()))];
         let leaving = app.leaving_with(&location.path);
-        let forget = (t.forget_all(leaving, location.is_folder()), Action::Forget(location.path.clone()));
-        let others: Vec<_> = [open].into_iter().chain((leaving > 0).then_some(forget)).collect();
+        if leaving > 0 {
+            let reason = self.why_wait().map(str::to_owned);
+            others.push((t.forget_all(leaving, location.is_folder()), reason, Action::Forget(location.path.clone())));
+        }
+        // All that a file has is already there. The texts of a draft may have changed since.
+        let is_there =
+            |info: &Info| matches!(app.state(), State::Translated(other) if is_same_version(info, &other.translation));
+        let is_done = !location.is_folder() && info.as_ref().is_ok_and(is_there);
+        if let Some((label, _, reason, action)) = main.take_if(|_| is_done) {
+            others.insert(0, (label.to_owned(), reason, action));
+        }
         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
             let gap = ui.spacing().item_spacing.x;
             let end = main.as_ref().map_or(0.0, |(label, ..)| Button::new(label).width(ui) + 2.0 * gap);
@@ -574,19 +584,19 @@ impl View<'_> {
                 let edit = Button::new(t.edit()).unless(self.why_wait());
                 self.button(ui, edit, Action::Edit(location.clone()));
             }
-            let room = others.iter().map(|(label, _)| Button::new(label).width(ui) + gap).sum::<f32>() - gap;
-            if room + end <= ui.available_width() {
-                for (label, action) in others {
-                    let reason = if self.can(&action) { None } else { self.why_wait() };
-                    self.button(ui, Button::new(&label).unless(reason), action);
+            let room = others.iter().map(|(label, ..)| Button::new(label).width(ui) + gap).sum::<f32>() - gap;
+            if info.is_err() && room + end <= ui.available_width() {
+                for (label, reason, action) in others {
+                    self.button(ui, Button::new(&label).unless(reason.as_deref()), action);
                 }
             } else {
-                let more = ui.add(Button::icon(Icon::More, t.more()));
-                widgets::menu(&more, t.more(), RectAlign::TOP_START, |ui| {
-                    for (label, action) in others {
-                        self.menu_item(ui, &label, action);
+                let more = ui.add(Button::more(ui, t, ui.available_width() - end));
+                widgets::menu(&more, t.more_actions(), RectAlign::TOP_START, |ui| {
+                    let reason = others.iter().find_map(|(_, reason, _)| reason.clone());
+                    for (label, reason, action) in others {
+                        self.menu_item(ui, &label, reason.as_deref(), action);
                     }
-                    if let Some(reason) = self.why_wait() {
+                    if let Some(reason) = reason {
                         // Why some lines are gray: no words show next to them for the keyboard.
                         ui.label(theme::small(reason));
                     }
@@ -686,18 +696,13 @@ impl View<'_> {
         self.app.work().is_some().then_some(self.t.wait())
     }
 
-    /// Whether nothing is in the way of an action: the work in progress leaves little to do.
-    fn can(&self, action: &Action) -> bool {
-        self.app.work().is_none() || matches!(action, Action::Open(_))
-    }
-
-    fn menu_item(&mut self, ui: &mut Ui, label: &str, action: Action) {
-        let is_ready = self.can(&action);
-        let item = widgets::menu_item(ui, is_ready, label);
+    /// A line of a menu, gray as long as there is a reason for it.
+    fn menu_item(&mut self, ui: &mut Ui, label: &str, reason: Option<&str>, action: Action) {
+        let item = widgets::menu_item(ui, reason.is_none(), label);
         if item.clicked() {
             self.actions.push(action);
-        } else if !is_ready {
-            item.on_hover_text(self.t.wait());
+        } else if let Some(reason) = reason {
+            item.on_hover_text(reason);
         }
     }
 }

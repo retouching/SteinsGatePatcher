@@ -31,9 +31,8 @@ fn tab_goes_round_every_control() {
     settle(&mut window);
     window.get_by_label("Add").focus();
     window.run_steps(2);
-    let page = ["Add", "Esperanto, Français · 1 · draft", "Edit the texts", "Open the folder"];
-    let rest = ["Remove from the list", "Install", "Change the folder of the game…", "About", "English"];
-    assert_eq!(stops(&mut window), [&page[..], &rest].concat());
+    let page = ["Add", "Esperanto, Français · 1 · draft", "Edit the texts", "More actions", "Install"];
+    assert_eq!(stops(&mut window), [&page[..], &["Change the folder of the game…", "About", "English"]].concat());
 
     click(&mut window, "Add");
     click(&mut window, "Start a translation…");
@@ -58,9 +57,10 @@ fn a_lost_keyboard_goes_to_the_list() {
     let translations = names.map(|name| testing::translation(&bench.folder, name, SCENE).path);
     let mut window = open(bench.app(Language::English, translations.to_vec()), USUAL, true);
     settle(&mut window);
-    // The button leaves with the last translation that it was for.
-    window.get_by_label("Remove from the list").focus();
+    // The button of the menu leaves with the translation that it was for.
+    window.get_by_label("More actions").focus();
     press(&mut window, &[Key::Enter]);
+    click(&mut window, "Remove from the list");
     window.state_mut().notice = Some(Notice::Failed(Error::GameRunning));
     window.run_steps(2);
     window.get_by_label("Close").focus();

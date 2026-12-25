@@ -9,6 +9,7 @@ use eframe::egui::{
     vec2,
 };
 
+use crate::language::Language;
 use crate::theme;
 use crate::widgets::{self, Icon};
 
@@ -72,6 +73,12 @@ impl<'a> Button<'a> {
     /// The same button once its words have no room left.
     pub fn without_words(self, icon: Icon) -> Self {
         Self { sign: Sign::Alone(icon), least: HEIGHT, ..self }
+    }
+
+    /// Opens what has no button of its own. Its words leave when they have no room.
+    pub fn more(ui: &Ui, t: Language, room: f32) -> Button<'static> {
+        let more = Button::new(t.more()).opens_a_menu().named(t.more_actions());
+        if more.width(ui) <= room { more } else { Button::icon(Icon::More, t.more_actions()) }
     }
 
     pub fn opens_a_menu(self) -> Self {

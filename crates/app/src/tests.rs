@@ -180,7 +180,7 @@ fn drop_on(window: &mut Harness<'_, App>, path: &Path) {
     window.run_steps(4);
 }
 
-/// Does something with the whole translation, from the menu at the top of the studio.
+/// Does something with the whole translation, from the menu of the page or of the studio.
 fn choose_in_the_menu(window: &mut Harness<'_, App>, label: &str) {
     click(window, "More actions");
     click(window, label);
@@ -508,7 +508,7 @@ fn takes_a_translation_out_of_the_list_and_back() {
     let translation = testing::translation(&bench.folder, "Esperanto", SCENE);
     let mut window = open(bench.app(Language::English, vec![translation.path]), USUAL, true);
     settle(&mut window);
-    click(&mut window, "Remove from the list");
+    choose_in_the_menu(&mut window, "Remove from the list");
     settle(&mut window);
     assert!(window.query_by_label_contains("Esperanto, ").is_none());
     assert!(tells(&window, "Nothing was deleted: "));
@@ -1088,7 +1088,7 @@ fn pictures() -> Vec<Picture> {
             size: vec2(760.0, 560.0),
             set: |_| {},
             play: |window| {
-                window.get_by_label("Autres actions").click();
+                window.get_by_label("Plus d’actions").click();
                 window.run_steps(3);
             },
         },
@@ -1319,7 +1319,7 @@ fn ask_for_a_new_translation(window: &mut Harness<'_, App>) {
 
 /// Opens the menu at the top of the studio.
 fn open_the_menu(window: &mut Harness<'_, App>) {
-    window.get_by_label("Autres actions").click();
+    window.get_by_label("Plus d’actions").click();
 }
 
 /// Shows a text of a file.

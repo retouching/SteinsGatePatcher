@@ -310,7 +310,7 @@ pub fn dialog(
     width: f32,
     content: impl FnOnce(&mut Ui) -> Option<Response>,
     aside: impl FnOnce(&mut Ui),
-    (way_out, main): (&str, Option<Button<'_>>),
+    (way_out, main): (Button<'_>, Option<Button<'_>>),
 ) -> Option<Answer> {
     let window = ui.ctx().content_rect();
     let frame = Frame::new()
@@ -331,7 +331,6 @@ pub fn dialog(
         is_a_title(&shown, title);
         // The answers end the last line. In a narrow window, what has no room before them goes above.
         let (all, gap) = (ui.available_width(), ui.spacing().item_spacing.x);
-        let way_out = Button::new(way_out);
         let widths = [way_out.width(ui), main.map_or(0.0, |main| main.width(ui))];
         let answers = widths[0] + main.map_or(0.0, |_| gap) + widths[1];
         let are_apart = answers > all;
