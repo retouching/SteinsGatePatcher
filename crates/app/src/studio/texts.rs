@@ -231,31 +231,44 @@ impl View<'_> {
 
     /// Who speaks, and what the screen shows.
     fn editor_header(&mut self, ui: &mut Ui, area: Rect) {
+        const GAP: f32 = 10.0;
+        /// Room that the start of a title needs.
+        const LEAST: f32 = 60.0;
         let rest = self.screen_choice(ui, area);
-        let studio = &*self.studio;
-        let place = studio.current;
-        let mut at = area.left_center() + vec2(2.0, 0.0);
-        if let Some(title) = self.title_of(place) {
-            let shown = caption(ui, theme::strong(&title), at, rest.right() - at.x - 80.0);
-            widgets::is_a_title(&shown, &title);
-            at.x = shown.rect.right() + 10.0;
-        }
-        let (number, count) = studio.number(place);
+        let place = self.studio.current;
+        let (number, count) = self.studio.number(place);
         let count = format!("{} / {}", self.t.number(number), self.t.number(count));
         // The light of the screen falls there: a faint text would not be read.
-        caption(ui, theme::small_figures(ui, &count, theme::SOFT), at, rest.right() - at.x);
+        let count = theme::small_figures(ui, &count, theme::SOFT);
+        let mut at = area.left_center() + vec2(2.0, 0.0);
+        if let Some(title) = self.title_of(place) {
+            let width = ui.painter().layout_job(count.clone()).size().x + GAP;
+            // Without enough room for both, the title comes first.
+            let room = rest.right() - at.x;
+            let has_count = room - width >= LEAST;
+            let shown = caption(ui, theme::strong(&title), at, if has_count { room - width } else { room });
+            widgets::is_a_title(&shown, &title);
+            if !has_count {
+                return;
+            }
+            at.x = shown.rect.right() + GAP;
+        }
+        caption(ui, count, at, rest.right() - at.x);
     }
 
-    /// Who says a text, what it is in the glossary or in the mails, or the menu where it is.
+    /// Who says a text, what it is in the glossary or in the mails, or else the menu or the list where it is.
     fn title_of(&self, place: Place) -> Option<String> {
         let project = &self.studio.project;
         let original = project.original(place);
         if let Some(speaker) = original.speaker {
             return Some(speaker.to_owned());
         }
-        let section = project.documents()[place.file].section;
+        let document = &project.documents()[place.file];
+        let section = document.section;
         match (section, self.studio.set_of(place)) {
             (Section::Interface, set @ super::Set::Menu(_)) => Some(self.name_of(set)),
+            // The characters, which are not a scene.
+            (Section::Story, set) if !document.name.contains('/') => Some(self.name_of(set)),
             // The contexts of the scenes are numbers, which say nothing.
             _ => {
                 let context = original.context.filter(|context| context.parse::<u32>().is_err())?;

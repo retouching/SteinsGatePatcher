@@ -15,7 +15,7 @@ Play STEINS;GATE in your language, or translate it.
 
 And to translate:
 
-- A studio with the original, your text, and the scene as the game shows it
+- A studio with the original, your text, and the screen of the game: scenes, menus, phone, glossary, message boards
 - The words drawn in the pictures: title screen, options, help
 - Warnings for broken tags, missing letters and lines too long for the dialogue box
 - The accented letters that the game does not have

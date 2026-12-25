@@ -58,9 +58,7 @@ impl View<'_> {
 
     fn picture_rows(&mut self, ui: &mut Ui) {
         let id = Id::unique("pictures");
-        if std::mem::take(&mut self.studio.takes_focus) {
-            ui.memory_mut(|memory| memory.request_focus(id));
-        }
+        let takes_focus = std::mem::take(&mut self.studio.takes_focus);
         let count = self.studio.gallery.rows.len();
         if count == 0 {
             self.no_picture(ui);
@@ -91,6 +89,10 @@ impl View<'_> {
                 }
             });
         });
+        // Once the list is there: the click that opened it would take the keyboard away from it.
+        if takes_focus {
+            ui.memory_mut(|memory| memory.request_focus(id));
+        }
         if let Some(row) = chosen.or(moved) {
             let number = self.studio.gallery.rows[row];
             self.studio.gallery.select(number);

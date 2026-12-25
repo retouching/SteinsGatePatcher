@@ -9,7 +9,7 @@
 
 The tests that need the game find it like the program does, or in `$STEINSGATE_DIR`. They only write in temporary folders, on copies.
 
-`testing.rs` makes a very small game (one scene, one font, a few pictures) for the tests of both crates. It is behind the feature `testing`, which also adds the picture `system/SIGN` to the table of the captions.
+`testing.rs` makes a very small game (one scene, one font, a few pictures) for the tests of both crates. `game_with_a_phone` adds mails, words of the glossary, a page of the message boards and the messages of the system. It is behind the feature `testing`, which also adds the picture `system/SIGN` to the table of the captions.
 
 The window is tested with egui_kittest: `Bench` opens it on the small game, finds the buttons by their accessible name and clicks them. A text that is only painted has no such name.
 

@@ -24,6 +24,7 @@
 | `template` | Writes a new translation from the texts of the game |
 | `project` | A translation open in the studio: reads, checks, writes, searches |
 | `scene`, `letters`, `screen` | Draws what the game shows for a text or a picture |
+| `menus` | The screens outside of the scenes: which pictures and which texts they show, and where. One submodule for each part of the game |
 | `report`, `progress` | What the window shows after and during the work |
 
 An installation goes through `Patch::prepare` (read the translation, check it, plan the letters), then writes the archives. `check` stops after the first part.
@@ -40,7 +41,9 @@ An entry of a PO file belongs to a text when the file name, the context and the 
 
 `Project` holds the texts of the game and those of a translation folder. `write` changes a text in memory and checks it, `save` writes the changed entries in the files as they are now on the disk. Comments, references, unknown entries and what other programs changed stay. `refresh` reads again the files whose size or date changed, and keeps what is not saved.
 
-`preview` gives what a text shows, and a `Screen` draws it on any thread. The archives are closed after each drawing: Windows does not replace a file that is open.
+`project/menus.rs` sorts the texts that are in no scene by screen. The section of a text is the one of the first menu that shows it, whatever its file is. The studio, the report of an installation and the agents all count this way.
+
+`preview` gives what a text shows, `preview_of_menu` a screen of a menu with the place of its texts, and a `Screen` draws them on any thread. The archives are closed after each drawing: Windows does not replace a file that is open.
 
 ### Files in the game folder
 
@@ -64,8 +67,8 @@ An archive of the game is only replaced by renaming a complete file over it. An 
 |---|---|
 | `app` | The state of the window. `Action`s are the only way to change it |
 | `view` | Draws the state and returns the actions |
-| `studio` | The state of the studio. Its submodules draw it: `view` (bar, screen), `texts`, `pictures` |
-| `studio/viewer` | A thread that draws the screen and the thumbnails |
+| `studio` | The state of the studio. Its submodules draw it: `view` (bar, screen), `parts` (Dialogue, Menus…), `sets` (chapters and scenes), `menus` (the cards), `texts`, `pictures` |
+| `studio/viewer` | A thread that draws the screen, the cards and the thumbnails |
 | `dialogs`, `widgets` | What opens in the middle of the window, and the parts that several pages share |
 | `task` | One worker thread, one job at a time: `Look`, `Check`, `Install`, `Restore`, `Create`, `Edit` |
 | `meter`, `nixie` | The divergence meter that shows the translated share |
@@ -83,7 +86,9 @@ Under 640 × 420 points (`SMALLEST`), everything scrolls together.
 
 egui numbers the widgets in their order. What is not always there goes in its own `within`: otherwise the widgets after it get other numbers, and the keyboard loses its place.
 
-The studio draws the scene of a text when the scripts tell which one it is. The other texts are alone on a band, in the font of the game.
+Each part of the studio lists its texts by `Set`: a file of the story, or a menu. The studio draws the scene of a text when the scripts tell which one it is, or its menu. The other texts are alone on a band, in the font of the game.
+
+The cards are drawn one at a time, from the last one that came into view, and again when one of their texts changes.
 
 The bright orange belongs to the tubes, the bars, what is translated or installed, and the next thing to click. Red is for problems. Each state also has its own shape. The tubes are weak when the installation is incomplete, and while a dialog is open.
 
@@ -102,7 +107,7 @@ The bright orange belongs to the tubes, the bars, what is translated or installe
 
 - `mcp.rs`: the protocol, the instructions that an agent reads first (2,048 bytes at most), the open translation
 - `mcp/tools.rs`: the table of the tools. The JSON schema and the checks of the arguments come from it
-- `mcp/texts.rs`, `mcp/pictures.rs`, `mcp/translation.rs`: the tools
+- `mcp/texts.rs`, `mcp/pictures.rs`, `mcp/translation.rs`: the tools. The texts of one screen are on one picture, with a frame around those that the agent asks for
 
 Each call reads the files again before its work and saves before its answer. The answers are in English, and the pictures are JPEG files. A mistake of the agent is an answer with `isError` that says what to do.
 

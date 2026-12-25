@@ -102,7 +102,17 @@ Each background and character has 40 variables: backgrounds 0 to 7 from `0x1194`
 - parts: u32 id, u32 first block, u32 number of blocks. The id is 1 for the body, `0x20000000 \| e` for the expression e, `0x40000000 \| e << 8 \| m` for its mouth m
 - blocks: 4 × f32, where a square of 30 pixels goes, then where it comes from
 
-The exact place of the texts and of the name in the dialogue box, and the colors, are in `Game.exe`. Those of `letters.rs` are approximations. How the phone, the message boards, the glossary and the menus place their texts is not known: the studio draws these texts alone.
+The exact place of the texts and of the name in the dialogue box, and the colors, are in `Game.exe`. Those of `letters.rs` are approximations.
+
+## Menus
+
+The code that lays them out is in `Game.exe` too. `menus/` puts them together again from the pictures of `system`, in pixels. Their empty boxes, their lists and the size of their buttons tell most of the places. The others are approximations, and so are the sizes and the colors of the letters.
+
+- `DATA01` has the menu of the scenes, and the bars of keys at the bottom of the menus
+- `PHONE` has the phone, its bars and its icons, `PWCG` its wallpapers
+- The pages of the message boards are @channel from 1 to 10 and from 24 to 27, and a site about RaiNet from 11 to 23. The last four are wide: a computer shows them, in the browser of the background 95
+- 619 mails have a text that those before them do not have. The others are the steps of a mail that Okabe writes
+- The 189 words of the glossary have 216 pages
 
 ## Words in pictures
 

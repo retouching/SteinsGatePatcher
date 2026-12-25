@@ -10,9 +10,23 @@ To go on with a translation that exists, add its folder to the list and click **
 
 ## Translate
 
-The list on the left has the texts of one scene. An orange dot marks what is translated, a ring what you want to review, and a red **!** what has a problem. Click the name of the chapter above the list to open another scene, or to find the characters, the glossary, the mails and the menus. The characters are a good start, because their names are above every dialogue.
+The buttons at the top left open the parts of the game: **Dialogue**, **Menus**, **Phone**, **Glossary**, **Boards** and **Pictures**. Each part opens where you left it.
 
-The original is at the bottom, and you write next to it. Above them, the studio draws the scene with its background, its characters and your text in the dialogue box. Click this screen to enlarge it. It does not start the game, so some colors and the exact place of the letters can differ a little. The glossary, the mails and the message boards have no scene, so the studio only shows your text in the font of the game.
+### Dialogue
+
+The list has the texts of one scene. An orange dot marks what is translated, a ring what you want to review, and a red **!** what has a problem. Click **All the chapters** above the list to open another scene. **Characters**, under the last chapter, is a good start, because these names are above every dialogue.
+
+The original is at the bottom, and you write next to it. Above them, the studio draws the scene with its background, its characters and your text in the dialogue box. Click this screen to enlarge it.
+
+### Menus, phone, glossary and boards
+
+These parts open on small pictures of the screens of the game: the title screen, the options, a mail, a word of the glossary. They change as you write. Click one to see its texts.
+
+On the screen, a frame shows the text that you translate. Click another text there to translate it. When a menu has several screens, the arrows under the picture go from one to the next.
+
+The studio does not start the game. Some colors and the exact place of the letters can differ a little, mostly in the menus.
+
+### While you write
 
 The studio saves as you type. It writes under your text what is wrong with it: too long for the box, a broken tag, a letter that the font lacks.
 
@@ -22,6 +36,7 @@ The studio saves as you type. It writes under your text what is wrong with it: t
 | Ctrl + Enter | Accepts a text to review, then goes to the next one |
 | Shift + Enter | Breaks the line |
 | Ctrl + ↓ and Ctrl + ↑ | Next text, previous text |
+| Ctrl + Page Down and Ctrl + Page Up | Next part, previous part |
 | Ctrl + F | Searches the whole game |
 
 The search looks in the original and in your translation. Use it to see how you translated a word three chapters ago.
@@ -32,9 +47,9 @@ Some texts have `{tags}`, and each place on the screen has a limit. [Texts, pict
 
 ## Pictures
 
-The words of the title screen, the options and the help are drawn in pictures. Open **Words in pictures** in the list of files and translate them like the rest. The program redraws the pictures with your words.
+The words of the title screen, the options and the help are drawn in pictures. They are in **Menus** with the rest, and the program redraws the pictures with your words.
 
-For anything else, open the **Pictures** tab, choose a picture and click **Save as a PNG**. Draw yours from it at the same size, then click **Replace…**.
+For anything else, open **Pictures**, choose a picture and click **Save as a PNG**. Draw yours from it at the same size, then click **Replace…**.
 
 ## Work with others
 

@@ -1141,7 +1141,7 @@ fn open_a_menu(window: &mut Harness<'_, App>, part: &str, name: &str) {
     window.get_by_label(part).click();
     window.run_steps(4);
     let is_card = |node: &AccessKitNode<'_>| {
-        node.role() == Role::ListBoxOption && node.label().is_some_and(|label| label.starts_with(name))
+        node.role() == Role::ListBoxOption && node.label().is_some_and(|label| label.starts_with(&format!("{name}, ")))
     };
     window.get_by(is_card).click();
 }
