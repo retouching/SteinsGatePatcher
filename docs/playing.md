@@ -1,5 +1,16 @@
 # Guide for players
 
+## Starting it on Linux
+
+A file that you download is not allowed to run. Open a terminal in its folder and type:
+
+```sh
+chmod +x SteinsGatePatcher.*
+./SteinsGatePatcher.*
+```
+
+Most file managers can do it too, in the properties of the file.
+
 ## Windows says that it protected your PC
 
 Windows shows this message for programs that it does not know yet. Click **More info**, then **Run anyway**.
@@ -16,9 +27,9 @@ STEINS;GATE 0, STEINS;GATE ELITE and the other games of the series do not work.
 
 ## Adding a translation
 
-A translation is a `.sgpatch` file. Click **Add** and choose it. You can also drop it on the window, except on Linux with Wayland.
+A translation is a `.sgpatch` file. Click **Choose a .sgpatch file…**, or **Add** when your list already has one. You can also drop the file on the window, except on Linux with Wayland.
 
-To open these files with a double-click, right-click one of them, then **Open with**, and choose SteinsGatePatcher.
+To open these files with a double-click, right-click one of them, then **Open with**, and choose SteinsGatePatcher. Do it again when you change to a newer version of the program, because its file has another name.
 
 Do not move the file afterwards: SteinsGatePatcher reads it from where it is. If you moved it, add it again.
 

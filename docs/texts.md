@@ -23,6 +23,8 @@ A draft is a folder with these files:
 
 The studio sorts the texts by screen. Those of `interface.po` and `pictures.po` are in **Menus**, **Phone** or **Glossary**.
 
+You can put the text files in other folders, but keep their names. If two of them have the same name, only one goes in the game, and the list of problems tells which one is left out.
+
 The `.sgpatch` file for the players is a zip of this folder, without `notes.md`, `originals/` and what your other programs leave there. Never share `originals/`: these pictures belong to the game.
 
 The texts are PO files. [Poedit](https://poedit.net) opens them, and so do Weblate and most translation tools:
@@ -85,7 +87,7 @@ For anything else, put a PNG with the same name and the same size in one of thes
 | `images/chara` | Characters, in pieces |
 | `images/mask` | Transitions |
 
-When you replace a picture in the studio, it remembers which version of the original it was made for, in `images/fingerprints.toml`. If the game changes this picture one day, yours is left out until you look at it again.
+When you replace a picture in the studio, it remembers which version of the original it was made for, in `images/fingerprints.toml`. If the game changes this picture one day, yours is left out until you make it again from the new one and replace it.
 
 ## patch.toml
 
@@ -102,6 +104,6 @@ website = "https://example.org/steins-gate-pt"
 ```
 
 - `format` is always `1`.
-- `name` must stay the same from one version to the next: this is how an update is recognized.
+- `name` and `language` must stay the same from one version to the next: this is how an update is recognized.
 - `language` is a code like `fr`, `pt-BR` or `zh-Hant`.
 - `authors`, `description` and `website` are optional.

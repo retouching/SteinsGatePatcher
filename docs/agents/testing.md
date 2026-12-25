@@ -13,7 +13,7 @@ The tests that need the game find it like the program does, or in `$STEINSGATE_D
 
 The window is tested with egui_kittest: `Bench` opens it on the small game, finds the buttons by their accessible name and clicks them. A text that is only painted has no such name.
 
-`mcp/tests.rs` is an agent that translates the small game. `crates/app/tests/agent.rs` starts the program itself and talks to it.
+`mcp/tests.rs` is an agent that translates the small game. `crates/app/tests/agent.rs` starts the program itself and talks to it. `crates/app/tests/release.rs` compares the version with the links of the README and with the changelog.
 
 ## Pictures
 
@@ -25,4 +25,4 @@ Two tests of the engine use them too: `pictures_of_the_scenes` draws texts of th
 
 Those of the window need Vulkan, and Mesa's software driver is enough. One process draws its pictures one after the other: several Vulkan instances that start together crash.
 
-`window` is the picture of the README, copied to `docs/images/window.png`.
+The pictures of the README and of the changelog come from the scenes `readme-window`, `installed-en`, `readme-studio`, `readme-menus` and `readme-phone`, drawn at twice their size and put together outside of the project.

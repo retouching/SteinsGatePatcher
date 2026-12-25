@@ -18,7 +18,15 @@ macOS is not built or tested. The game does not exist there.
 
 ## Release
 
-1. Set `version` in `Cargo.toml`, build once so that `Cargo.lock` follows, commit.
-2. Tag the commit `v` and the version, for example `v0.2.0`, and push the tag.
+1. Write what is new in `CHANGELOG.md`, in a new section at the top: `## 0.2.0`. This section is the page of the release: a picture, two sentences, then what changes for players and for translators. Its pictures go in `docs/images/0.2.0/`.
+2. Run `scripts/release.sh 0.2.0`. It writes the version in `Cargo.toml` and in the links of the README, and the date in the changelog. Then it runs the tests, commits and puts the tag `v0.2.0`.
+3. Push the branch and the tag, with the command that it prints.
 
-`.github/workflows/release.yml` then runs on GitHub. It refuses a tag that does not match the version, tests and builds on Windows and Ubuntu 22.04, and publishes a release with `SteinsGatePatcher-windows.zip` and `SteinsGatePatcher-linux.tar.gz`. The README links to these names. A tag with a dash, like `v0.2.0-beta.1`, gives a prerelease.
+`.github/workflows/release.yml` then runs on GitHub. It tests and builds on Windows and on Ubuntu 22.04, and publishes the programs under names that the README links to:
+
+- `SteinsGatePatcher.0.2.0.Win.x86_64.exe`
+- `SteinsGatePatcher.0.2.0.Linux.x86_64`
+
+`scripts/release-notes.sh` writes the page, with the download buttons and the SHA-256 of the files. A tag that does not match the version, the README or the changelog is refused.
+
+A version with a dash, like `0.2.0-beta.1`, gives a prerelease, and the README keeps its links to the version before.
