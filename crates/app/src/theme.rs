@@ -2,10 +2,11 @@
 
 use std::sync::{Arc, OnceLock};
 
+use eframe::egui::style::ScrollAnimation;
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{
     self, Button, Color32, Context, CornerRadius, CursorIcon, FallbackRequest, FocusDirection, FontData,
-    FontDefinitions, FontFamily, FontId, FontProvider, Painter, Pos2, Rect, Response, RichText, Shape, Stroke,
+    FontDefinitions, FontFamily, FontId, FontProvider, Id, Painter, Pos2, Rect, Response, RichText, Shape, Stroke,
     TextStyle, Ui, Vec2, pos2, vec2,
 };
 use egui_system_font_provider::SystemFontProvider;
@@ -108,6 +109,25 @@ pub fn install(ctx: &Context) {
             widget.expansion = 0.0;
         }
     });
+}
+
+/// Stops what moves without being needed: some people feel sick when things move.
+pub fn calm(ctx: &Context) {
+    ctx.data_mut(|data| data.insert_temp(Id::unique("calm"), true));
+    ctx.all_styles_mut(|style| {
+        style.animation_time = 0.0;
+        style.scroll_animation = ScrollAnimation::none();
+        style.visuals.text_cursor.blink = false;
+    });
+}
+
+pub fn is_calm(ctx: &Context) -> bool {
+    ctx.data(|data| data.get_temp(Id::unique("calm"))).unwrap_or(false)
+}
+
+/// How long a change takes, in seconds.
+pub fn time(ctx: &Context, usual: f32) -> f32 {
+    if is_calm(ctx) { 0.0 } else { usual }
 }
 
 /// Without these colors, the title bar can be as light as its buttons.
@@ -290,7 +310,7 @@ pub fn neon(painter: &Painter, start: Pos2, end: Pos2, glow: f32) {
 /// A gas-filled gauge: a glass rod where the light goes as far as the value.
 pub fn gauge(ui: &mut Ui, size: Vec2, share: f32) -> Response {
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
-    let shown = ui.ctx().animate_value_with_time(response.id, share, 0.35);
+    let shown = ui.ctx().animate_value_with_time(response.id, share, time(ui.ctx(), 0.35));
     let painter = ui.painter();
     let radius = rect.height() / 2.0;
     painter.rect_filled(rect, radius, Color32::from_rgb(32, 25, 20));

@@ -46,6 +46,7 @@ fn main() -> eframe::Result {
         options,
         Box::new(|creation| {
             theme::install(&creation.egui_ctx);
+            system::respect_the_wish_for_calm(&creation.egui_ctx);
             #[cfg(windows)]
             if let Some(window) = creation.winit_window() {
                 theme::paint_title_bar(window);

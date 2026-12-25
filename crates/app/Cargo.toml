@@ -28,8 +28,10 @@ toml = "1.2.3"
 [target.'cfg(target_os = "linux")'.dependencies]
 # Only for its features: a title bar on the desktops that draw none, and no hard link to libwayland.
 winit = { version = "0.30.13", default-features = false, features = ["wayland-csd-adwaita", "wayland-dlopen"] }
+zbus = "5.19.0"
 
 [target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = ["UI_ViewManagement"] }
 winit = { version = "0.30.13", default-features = false }
 
 [dev-dependencies]

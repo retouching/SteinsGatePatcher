@@ -1,4 +1,4 @@
-//! What the window asks from the desktop: file choosers, file manager, drag and drop.
+//! What the window asks from the desktop: file choosers, file manager, drag and drop, less motion.
 
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -6,6 +6,8 @@ use std::process::Command;
 use std::sync::mpsc::{Receiver, channel};
 
 use eframe::egui::Context;
+
+use crate::theme;
 
 /// What the player is choosing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,6 +77,43 @@ pub fn open_folder(path: &Path) {
         // Wait for it, or it would stay as a zombie process.
         std::thread::spawn(move || child.wait());
     }
+}
+
+/// Stops the motion if the player asked the system for it. The answer can take a while.
+pub fn respect_the_wish_for_calm(ctx: &Context) {
+    let ctx = ctx.clone();
+    std::thread::spawn(move || {
+        if is_motion_unwanted() == Some(true) {
+            theme::calm(&ctx);
+            ctx.request_repaint();
+        }
+    });
+}
+
+#[cfg(windows)]
+fn is_motion_unwanted() -> Option<bool> {
+    let settings = windows::UI::ViewManagement::UISettings::new().ok()?;
+    Some(!settings.AnimationsEnabled().ok()?)
+}
+
+/// The desktops have a common setting, and GNOME an older one of its own.
+#[cfg(target_os = "linux")]
+fn is_motion_unwanted() -> Option<bool> {
+    let bus = zbus::blocking::Connection::session().ok()?;
+    let read = |group: &str, name: &str| {
+        let (portal, path) = ("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop");
+        let answer =
+            bus.call_method(Some(portal), path, Some("org.freedesktop.portal.Settings"), "ReadOne", &(group, name));
+        answer.ok()?.body().deserialize::<zbus::zvariant::OwnedValue>().ok()
+    };
+    let wish = read("org.freedesktop.appearance", "reduced-motion").and_then(|wish| u32::try_from(wish).ok());
+    let has_animations = || bool::try_from(read("org.gnome.desktop.interface", "enable-animations")?).ok();
+    wish.filter(|&wish| wish == 1).map(|_| true).or_else(|| Some(!has_animations()?))
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn is_motion_unwanted() -> Option<bool> {
+    None
 }
 
 /// Whether files can be dropped on the window. The window library does not support it on Wayland.

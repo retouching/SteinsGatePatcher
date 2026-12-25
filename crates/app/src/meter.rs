@@ -69,6 +69,8 @@ pub struct Meter {
     changed: f64,
     /// Light of all the tubes, from 0 to 1.
     power: f32,
+    /// The digits change at once, without looking for their value.
+    is_calm: bool,
 }
 
 struct Pictures {
@@ -86,7 +88,7 @@ type Lit = [Option<(usize, f32)>; 2];
 impl Meter {
     pub fn new() -> Self {
         let (reading, previous) = (Reading::Standby, Reading::Standby);
-        Self { pictures: None, drawing: None, reading, previous, changed: f64::MIN, power: 1.0 }
+        Self { pictures: None, drawing: None, reading, previous, changed: f64::MIN, power: 1.0, is_calm: false }
     }
 
     /// Part of a socket that stands above the front of the case, in widths of the glass.
@@ -113,7 +115,12 @@ impl Meter {
     pub fn show(&mut self, painter: &Painter, rect: Rect, glass: f32, reading: Reading, is_weak: bool) {
         let ctx = painter.ctx().clone();
         let now = ctx.input(|input| input.time);
-        self.power = ctx.animate_value_with_time(Id::unique("tubes"), if is_weak { WEAK } else { 1.0 }, 0.15);
+        self.is_calm = theme::is_calm(&ctx);
+        // Digits that stand still would look like a value.
+        let reading = if self.is_calm && reading == Reading::Running { Reading::Standby } else { reading };
+        // They leave the light at once to what comes in front of them, and take it back slowly.
+        let time = if is_weak { 0.0 } else { theme::time(&ctx, 0.15) };
+        self.power = ctx.animate_value_with_time(Id::unique("tubes"), if is_weak { WEAK } else { 1.0 }, time);
         if reading != self.reading {
             self.previous = std::mem::replace(&mut self.reading, reading);
             self.changed = now;
@@ -241,7 +248,7 @@ impl Meter {
     }
 
     fn is_moving(&self, now: f64) -> bool {
-        self.reading == Reading::Running || now < self.changed + FIRST + NEXT * TUBES as f64
+        self.reading == Reading::Running || !self.is_calm && now < self.changed + FIRST + NEXT * TUBES as f64
     }
 
     fn lit(&self, tube: usize, now: f64) -> Lit {
@@ -253,6 +260,7 @@ impl Meter {
         let since = now - self.changed;
         let settled = since - FIRST - NEXT * tube as f64;
         match (from, to) {
+            _ if self.is_calm => [to.map(|symbol| (symbol, 1.0)), None],
             (_, None) => {
                 [from.map(|symbol| (symbol, 1.0 - (since / 0.25) as f32)).filter(|(_, light)| *light > 0.0), None]
             }
@@ -384,5 +392,14 @@ mod tests {
         assert_eq!(meter.lit(2, 12.0), [Some((2, WEAK)), None]);
         meter.reading = Reading::Running;
         assert!(meter.is_moving(1e6));
+    }
+
+    #[test]
+    fn stays_calm() {
+        let mut meter = Meter::new();
+        (meter.previous, meter.reading, meter.changed) = (Reading::Standby, Reading::Value(0.25), 10.0);
+        meter.is_calm = true;
+        assert!(!meter.is_moving(10.0));
+        assert_eq!(meter.lit(2, 10.0), [Some((2, 1.0)), None], "at once, without a flicker");
     }
 }

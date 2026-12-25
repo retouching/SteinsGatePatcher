@@ -45,7 +45,7 @@ impl App {
         let way = ui.ctx().animate_bool_with_time_and_easing(
             Id::unique("studio"),
             is_in_studio,
-            0.3,
+            theme::time(ui.ctx(), 0.3),
             eframe::emath::easing::cubic_in_out,
         );
         let glass = Meter::glass(content(window).width(), window.height() * 0.36);

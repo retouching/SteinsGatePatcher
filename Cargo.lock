@@ -3201,8 +3201,10 @@ dependencies = [
  "sgp-engine",
  "sys-locale",
  "toml",
+ "windows",
  "winit",
  "winresource",
+ "zbus",
 ]
 
 [[package]]
