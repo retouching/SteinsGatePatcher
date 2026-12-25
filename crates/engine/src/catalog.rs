@@ -380,7 +380,7 @@ impl<'a> Texts<'a> {
                 target: Target::Title { strings, sort_key: id(*sort_key) },
             });
             if spoken != heading {
-                units.single(format!("{number} reading"), vec![format!("Reading of: {heading}")], spoken, id(*reading));
+                units.single(format!("{number} reading"), vec![heading.clone()], spoken, id(*reading));
             }
             for (page, &text) in texts.iter().enumerate() {
                 let context = if page == 0 { format!("{number} text") } else { format!("{number} text {}", page + 1) };

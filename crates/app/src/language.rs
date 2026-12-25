@@ -149,6 +149,7 @@ texts! {
     copy_original_help: "Replaces what you wrote with the original, for you to change. Ctrl + Z goes back.",
         "Remplace ce que vous avez écrit par l’original, à vous de le modifier. Ctrl + Z revient en arrière.";
     insert_tag: "Insert this tag", "Insérer cette balise";
+    more_tags: "Other tags", "Autres balises";
     to_review_help: "The game keeps the original as long as this text is to review. Ctrl + Enter accepts it and goes to the next one.",
         "Le jeu garde l’original tant que ce texte est à revoir. Ctrl + Entrée l’accepte et passe au suivant.";
     accept_help: "The game keeps the original as long as this text is to review. A click accepts it.",
@@ -161,7 +162,7 @@ texts! {
     game_font: "Game font", "Police du jeu";
     enlarge: "Enlarge the screen", "Agrandir l’écran";
     reduce: "Reduce (Esc)", "Réduire (Échap)";
-    large_help: "Ctrl + ↓ and Ctrl + ↑ go to another text", "Ctrl + ↓ et Ctrl + ↑ changent de texte";
+    large_help: "Ctrl + ↓ or ↑: other text", "Ctrl + ↓ ou ↑ : autre texte";
     previous_screen: "Previous screen", "Écran précédent";
     next_screen: "Next screen", "Écran suivant";
 
@@ -600,6 +601,16 @@ impl Language {
         }
     }
 
+    /// How long a message of the forums can be.
+    pub fn room(self, lines: usize, letters: u32) -> String {
+        match (self, lines) {
+            (English, 1) => format!("1 line of {letters} characters at most"),
+            (English, _) => format!("{lines} lines of {letters} characters at most"),
+            (French, 1) => format!("1 ligne de {letters} caractères au plus"),
+            (French, _) => format!("{lines} lignes de {letters} caractères au plus"),
+        }
+    }
+
     /// What a text is among those of the glossary and of the phone: a term, a definition, a contact.
     pub fn kind(self, section: Section, context: &str) -> Option<&'static str> {
         let word = context.split(' ').find(|word| !is_number(word))?;
@@ -646,7 +657,18 @@ impl Language {
 
     pub fn failure_in_the_studio(self, error: &Error) -> [String; 2] {
         let [title, help] = self.failure(error);
+        let title = match (error, self) {
+            (Error::BadTranslation { file, .. }, English) if is_a_picture(file) => "This picture cannot be read".into(),
+            (Error::BadTranslation { file, .. }, French) if is_a_picture(file) => "Cette image est illisible".into(),
+            _ => title,
+        };
         let help = match (error, self) {
+            (Error::BadTranslation { file, reason }, English) if is_a_picture(file) => {
+                format!("Save it again as a PNG, and it comes back by itself: {}, {reason}", short_name(file))
+            }
+            (Error::BadTranslation { file, reason }, French) if is_a_picture(file) => {
+                format!("Enregistrez-la à nouveau en PNG, et elle revient toute seule : {}, {reason}", short_name(file))
+            }
             (Error::BadTranslation { file, reason }, English) => {
                 format!("Repair this file, and the studio reads it again by itself: {}, {reason}", short_name(file))
             }
@@ -1054,6 +1076,10 @@ pub fn short(path: &Path) -> String {
 /// The same for a file that the engine names.
 fn short_name(file: &str) -> String {
     short(Path::new(file))
+}
+
+fn is_a_picture(file: &str) -> bool {
+    Path::new(file).extension().is_some_and(|extension| extension.eq_ignore_ascii_case("png"))
 }
 
 /// Title of a chapter, from the name of its folder: `01-time-travel-paranoia`.

@@ -7,10 +7,10 @@ use eframe::egui::{
 use eframe::epaint::RectShape;
 use sgp_engine::Result;
 
-use super::Set;
 use super::sets::{marks, thread};
 use super::view::View;
 use super::viewer::Lit;
+use super::{Set, can_come_back};
 use crate::theme;
 use crate::widgets::{self, Choices, Way, line_of, within};
 
@@ -35,6 +35,8 @@ struct Thumbnail {
     drawn: Option<u64>,
     /// Nothing for a menu that cannot be drawn.
     texture: Option<TextureHandle>,
+    /// It may be, a little later.
+    can_come_back: bool,
 }
 
 impl Thumbnails {
@@ -55,12 +57,13 @@ impl Thumbnails {
 
     /// The game may be back: what could not be drawn is drawn again.
     pub fn try_again(&mut self) {
-        self.0.iter_mut().filter(|thumbnail| thumbnail.texture.is_none()).for_each(|thumbnail| thumbnail.drawn = None);
+        self.0.iter_mut().filter(|thumbnail| thumbnail.can_come_back).for_each(|thumbnail| thumbnail.drawn = None);
     }
 
     pub fn keep(&mut self, ctx: &Context, menu: usize, version: u64, result: Result<Lit>) {
         let thumbnail = &mut self.0[menu];
         thumbnail.drawn = Some(version);
+        thumbnail.can_come_back = result.as_ref().is_err_and(can_come_back);
         match (result, &mut thumbnail.texture) {
             (Ok(lit), Some(texture)) => texture.set(lit.image, TextureOptions::LINEAR),
             (Ok(lit), None) => {

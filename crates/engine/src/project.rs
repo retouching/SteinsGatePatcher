@@ -14,6 +14,7 @@ pub(crate) use self::menus::Menus;
 pub use self::menus::{Menu, Spot};
 use crate::captions::{self, TABLE};
 use crate::catalog::{Catalog, Section, StringId, Target, TextFile, Unit};
+use crate::charset::FIXED_WIDTH;
 use crate::drawing::{FontFile, Sheet};
 use crate::error::{At, Error, Result};
 use crate::game::Game;
@@ -56,6 +57,8 @@ pub struct Original<'a> {
     /// What tells it from the other texts of its file.
     pub context: Option<&'a str>,
     pub notes: &'a [String],
+    /// The most lines it can take, and the most letters on each, when the game keeps a place of a given size for it.
+    pub room: Option<(usize, u32)>,
 }
 
 /// The translation of a text.
@@ -251,7 +254,11 @@ impl Project {
         let speaks = file.section == Section::Story && unit.context.is_some();
         let speaker = unit.notes.first().filter(|_| speaks).map(String::as_str);
         let notes = if speaks { &[][..] } else { &unit.notes };
-        Original { text: &unit.source, speaker, context: unit.context.as_deref(), notes }
+        let room = match &unit.target {
+            Target::Lines(lines) => Some((lines.available, lines.width / FIXED_WIDTH)),
+            _ => None,
+        };
+        Original { text: &unit.source, speaker, context: unit.context.as_deref(), notes, room }
     }
 
     /// The translated name of a character, or the official one.

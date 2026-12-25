@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use eframe::egui::{Context, TextureHandle, TextureOptions};
 use sgp_engine::{Picture, Place, Project, Result};
 
+use super::can_come_back;
 use super::viewer::Lit;
 
 /// The pictures of the menus, then those of the scenes.
@@ -20,6 +21,12 @@ pub enum Wanted {
     All,
 }
 
+enum Thumbnail {
+    Drawn(TextureHandle),
+    /// The picture cannot be drawn. Whether it may be a little later.
+    Missing(bool),
+}
+
 pub struct Gallery {
     /// Read when the list is first opened.
     pictures: Vec<Picture>,
@@ -29,8 +36,7 @@ pub struct Gallery {
     /// The pictures of the list.
     pub rows: Vec<usize>,
     selected: usize,
-    /// Nothing for the pictures that cannot be drawn.
-    thumbnails: HashMap<String, Option<TextureHandle>>,
+    thumbnails: HashMap<String, Thumbnail>,
     /// Those to draw again, and whether they were asked for since they changed. The old ones stay until then.
     stale: HashMap<String, bool>,
     /// The texts of the pictures that were listed. The game has them in the same place all along.
@@ -149,8 +155,8 @@ impl Gallery {
     }
 
     /// The thumbnail of a picture, once it is drawn.
-    pub fn thumbnail(&self, name: &str) -> Option<&Option<TextureHandle>> {
-        self.thumbnails.get(name)
+    pub fn thumbnail(&self, name: &str) -> Option<&TextureHandle> {
+        if let Some(Thumbnail::Drawn(texture)) = self.thumbnails.get(name) { Some(texture) } else { None }
     }
 
     /// Whether a thumbnail has to be drawn, for the first time or again.
@@ -165,7 +171,7 @@ impl Gallery {
 
     /// The game may be back: what could not be drawn is drawn again.
     pub fn try_again(&mut self) {
-        let failed = self.thumbnails.iter().filter(|(_, texture)| texture.is_none());
+        let failed = self.thumbnails.iter().filter(|(_, thumbnail)| matches!(thumbnail, Thumbnail::Missing(true)));
         self.stale.extend(failed.map(|(name, _)| (name.clone(), false)));
     }
 
@@ -179,8 +185,11 @@ impl Gallery {
         if self.stale.get(&name) == Some(&true) {
             self.stale.remove(&name);
         }
-        let texture = result.ok().map(|lit| ctx.load_texture(&name, lit.image, TextureOptions::LINEAR));
-        self.thumbnails.insert(name, texture);
+        let thumbnail = match result {
+            Ok(lit) => Thumbnail::Drawn(ctx.load_texture(&name, lit.image, TextureOptions::LINEAR)),
+            Err(error) => Thumbnail::Missing(can_come_back(&error)),
+        };
+        self.thumbnails.insert(name, thumbnail);
     }
 }
 

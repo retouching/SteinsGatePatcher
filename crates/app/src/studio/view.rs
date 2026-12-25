@@ -7,8 +7,8 @@ use eframe::egui::emath::GuiRounding;
 use eframe::egui::text::LayoutJob;
 use eframe::egui::{
     Align, Color32, CursorIcon, FontId, Galley, Id, Key, KeyboardShortcut, Label, Layout, Modifiers, Rect, RectAlign,
-    Response, RichText, Role, ScrollArea, Sense, Shadow, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo,
-    pos2, vec2,
+    Response, RichText, Role, ScrollArea, Sense, Shadow, Shape, Stroke, StrokeKind, TextStyle, Ui, UiBuilder, Vec2,
+    WidgetInfo, WidgetText, pos2, vec2,
 };
 use eframe::epaint::RectShape;
 use sgp_engine::Place;
@@ -27,15 +27,19 @@ pub const BAR: f32 = 66.0;
 pub const GLASS: f32 = 24.0;
 
 const SIDE: f32 = 16.0;
+/// Width of the two buttons of the bar.
+const TWO_BUTTONS: f32 = 200.0;
 pub(super) const GAP: f32 = 12.0;
+/// Width of a message under which its button goes under its words.
+const NARROW: f32 = 420.0;
 /// Room for the texts under the screen, and the least they can do with.
 const EDITOR: f32 = 212.0;
 const SMALLEST_EDITOR: f32 = 186.0;
 /// Edge of the simulated screen, and the most light that it gives to the case.
 const BEZEL: f32 = 7.0;
 const BRIGHTEST: f32 = 90.0;
-/// Height of a text alone, when its place on the screen is not known.
-const BAND: f32 = 120.0;
+/// Height of a text alone, when its place on the screen is not known: four lines, and what is around them.
+const BAND: f32 = 132.0;
 /// Width of the list: a share of the window, and more when the screen has all it can use.
 const LIST: f32 = 0.29;
 const LISTS: [f32; 3] = [240.0, 350.0, 560.0];
@@ -95,26 +99,33 @@ impl View<'_> {
         let t = self.t;
         let line = area.with_max_y(area.bottom() - Meter::STAND * GLASS);
         let room = (area.width() - Meter::width(GLASS)) / 2.0 - SIDE - GAP;
+        // What does not fit there is in the menu of the translation.
+        let is_narrow = room < TWO_BUTTONS;
         let left = Rect::from_min_max(line.min + vec2(SIDE - 6.0, 0.0), pos2(line.left() + SIDE + room, line.bottom()));
         within(ui, left, |ui| {
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 if icon_button(ui, Icon::Back, t.leave()).clicked() {
                     self.actions.push(Action::Leave);
                 }
-                self.heading(ui, left.with_min_x(ui.cursor().left() - 6.0).shrink2(vec2(0.0, 6.0)));
+                self.heading(ui, left.with_min_x(ui.cursor().left() - 6.0).shrink2(vec2(0.0, 6.0)), is_narrow);
             });
         });
         let right = Rect::from_min_max(pos2(line.right() - SIDE - room, line.top()), line.max - vec2(SIDE, 0.0));
         within(ui, right, |ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if self.studio.is_large {
-                    if theme::button(ui, Kind::Secondary, t.reduce()).clicked() {
+                    let reduce = theme::button(ui, Kind::Secondary, t.reduce());
+                    if reduce.clicked() {
                         self.reduce();
                     }
                     if self.is_on_texts() {
+                        widgets::explain(reduce, t.large_help());
                         let help = theme::small(t.large_help()).color(theme::SOFT);
+                        let help = WidgetText::from(help).into_galley(ui, None, f32::INFINITY, TextStyle::Small);
                         ui.add_space(6.0);
-                        ui.add(Label::new(help).truncate());
+                        if help.size().x <= ui.available_width() {
+                            ui.add(Label::new(help));
+                        }
                     }
                     return;
                 }
@@ -125,7 +136,7 @@ impl View<'_> {
                 } else if !is_ready {
                     widgets::explain(install, t.nothing_translated());
                 }
-                if theme::button(ui, Kind::Quiet, t.export()).clicked() {
+                if !is_narrow && theme::button(ui, Kind::Quiet, t.export()).clicked() {
                     self.actions.push(Action::Choose(Choice::Export));
                 }
             });
@@ -133,13 +144,18 @@ impl View<'_> {
     }
 
     /// The name of the translation, which opens what concerns all of it.
-    fn heading(&mut self, ui: &mut Ui, area: Rect) {
+    fn heading(&mut self, ui: &mut Ui, area: Rect, is_narrow: bool) {
         let t = self.t;
         let (state, color) = state(self.studio, t);
-        let state = format!("{} · {state}", t.translated(self.studio.share()));
+        let share = t.translated(self.studio.share());
+        let state = if is_narrow { state.to_owned() } else { format!("{share} · {state}") };
         let heading = widgets::heading(ui, area, &self.studio.project.info().name, (&state, color));
         let name = self.studio.project.info().name.clone();
         widgets::menu(&heading, &name, RectAlign::BOTTOM_START, |ui| {
+            if is_narrow {
+                self.menu_item(ui, t.export(), Action::Choose(Choice::Export));
+                ui.separator();
+            }
             self.menu_item(ui, t.details(), Action::Details);
             self.menu_item(ui, t.notes(), Action::Notes);
             self.menu_item(ui, t.with_an_agent(), Action::Agent);
@@ -159,26 +175,27 @@ impl View<'_> {
             self.shortcuts(ui);
         }
         let area = area.shrink2(vec2(SIDE, GAP + 2.0));
-        let screen = if self.studio.is_large {
-            self.screen(ui, area)
+        let (screen, room) = if self.studio.is_large {
+            let screen = self.screen(ui, area);
+            (screen, screen)
         } else {
             let (list, rest) = area.split_left_right_at_x((area.left() + width_of_the_list(area)).round());
             theme::well(ui.painter(), list);
             within_color(ui, list, theme::WELL, |ui| self.browser(ui));
-            self.workspace(ui, rest.with_min_x(rest.left() + GAP))
+            let rest = rest.with_min_x(rest.left() + GAP);
+            (self.workspace(ui, rest), rest)
         };
-        if self.studio.message.is_some() {
-            self.message(ui, screen.shrink(BEZEL + GAP));
+        if self.studio.is_telling() {
+            // The screen of a low window is too narrow for words.
+            self.message(ui, Rect::from_x_y_ranges(room.x_range(), screen.y_range()).shrink(BEZEL + GAP));
         }
     }
 
-    /// How the last action went, over the top of the screen: nothing moves when it comes or leaves.
-    fn message(&mut self, ui: &mut Ui, area: Rect) {
+    /// The words of a message, and what its button does.
+    fn words_of(&self, message: &Message) -> ([String; 2], Option<(&'static str, Answer)>) {
         let t = self.t;
         let alone = |title: &str| [title.to_owned(), String::new()];
-        let Some(message) = &self.studio.message else { return };
-        let is_bad = !matches!(message, Message::Written(_) | Message::Removed(_) | Message::Replaced(_));
-        let ([title, help], answer) = match message {
+        match message {
             Message::Failed(error) | Message::Unread(error) => (t.failure_in_the_studio(error), None),
             Message::NotPutBack(_, error) => {
                 let words = [t.not_put_back().to_owned(), t.error_in_the_studio(error)];
@@ -199,6 +216,20 @@ impl View<'_> {
             }
             Message::Removed(_) => (alone(t.original_is_back()), Some((t.put_yours_back(), Answer::PutBack))),
             Message::Replaced(_) => (alone(t.another_picture()), Some((t.put_former_back(), Answer::PutBack))),
+        }
+    }
+
+    /// How the last action went, or why nothing is on the screen. It stands over the top of the screen: nothing moves
+    /// when it comes or leaves.
+    fn message(&mut self, ui: &mut Ui, area: Rect) {
+        let t = self.t;
+        let is_good =
+            |message: &Message| matches!(message, Message::Written(_) | Message::Removed(_) | Message::Replaced(_));
+        let is_bad = !self.studio.message.as_ref().is_some_and(is_good);
+        let ([title, help], mut answer) = match (&self.studio.message, self.studio.failure()) {
+            (Some(message), _) => self.words_of(message),
+            (None, Some(error)) => (t.failure_in_the_studio(error), None),
+            (None, None) => return,
         };
         let said = if help.is_empty() { title.clone() } else { format!("{title}. {help}") };
         widgets::announce(ui, &format!("message {}", self.studio.told), &said, is_bad);
@@ -206,25 +237,38 @@ impl View<'_> {
         let mut is_closed = !self.is_behind && ui.input(|input| input.key_pressed(Key::Escape));
         let content = Rect::from_min_max(area.min + vec2(14.0, 5.0), pos2(area.right() - 6.0, area.bottom()));
         let mut wanted = None;
+        let mut offer = |ui: &mut Ui, answer: &mut Option<(&str, Answer)>| {
+            if let Some((label, answer)) = answer.take()
+                && theme::button(ui, Kind::Secondary, label).clicked()
+            {
+                wanted = Some(answer);
+            }
+        };
         // The clicks on it are not for the screen that is under it.
         let builder = UiBuilder::new().max_rect(content).sense(Sense::CLICK);
         let bottom = ui.scope_builder(builder, |ui| {
-            ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+            ui.spacing_mut().item_spacing.y = 3.0;
+            // The title, its button and the cross, then the rest on all the width.
+            let line = vec2(ui.available_width(), 36.0);
+            ui.allocate_ui_with_layout(line, Layout::right_to_left(Align::Min), |ui| {
                 is_closed |= icon_button(ui, Icon::Cross, t.close()).clicked();
-                if let Some((label, answer)) = answer
-                    && theme::button(ui, Kind::Secondary, label).clicked()
-                {
-                    wanted = Some(answer);
+                if area.width() >= NARROW {
+                    offer(ui, &mut answer);
                 }
                 ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                    ui.spacing_mut().item_spacing.y = 3.0;
                     ui.add_space(8.0);
                     ui.add(Label::new(theme::strong(title)).wrap());
-                    if !help.is_empty() {
-                        ui.add(Label::new(theme::body(help)).wrap());
-                    }
                 });
             });
+            ui.set_max_width(ui.available_width() - 8.0);
+            if !help.is_empty() {
+                ui.add(Label::new(theme::body(help)).wrap());
+                ui.add_space(3.0);
+            }
+            if answer.is_some() {
+                offer(ui, &mut answer);
+                ui.add_space(3.0);
+            }
             ui.min_rect().bottom()
         });
         let rect = area.with_max_y(bottom.inner + 5.0);
@@ -288,7 +332,7 @@ impl View<'_> {
             ui.memory_mut(|memory| memory.request_focus(search_id()));
         }
         // The message leaves first.
-        if self.studio.message.is_none() && ui.input(|input| input.key_pressed(Key::Escape)) {
+        if !self.studio.is_telling() && ui.input(|input| input.key_pressed(Key::Escape)) {
             if self.studio.is_large {
                 self.reduce();
             } else if self.is_on_texts() && self.studio.is_choosing {
@@ -342,28 +386,31 @@ impl View<'_> {
     /// The font of the game on a dark band, for a text that no screen shows.
     fn band(&mut self, ui: &mut Ui, area: Rect) -> Rect {
         let pixels = ui.pixels_per_point();
+        // Away from the round corners.
+        let inside = area.shrink2(vec2(3.0, 6.0));
         if self.is_settled() {
             let side = |length: f32| (length * pixels).round().max(1.0) as usize;
-            self.studio.show_on_screen((side(area.width()), side(area.height())));
+            self.studio.show_on_screen((side(inside.width()), side(inside.height())));
         }
         ui.painter().rect_filled(area, theme::PANEL, theme::WALL_TOP);
         let stage = &self.studio.stage;
         if let Some(picture) = stage.picture.as_ref().filter(|picture| picture.is_page && stage.failure.is_none()) {
             let size = picture.texture.resolution_vec2() / pixels;
             // What is longer than the band can take the keyboard, to go down in it.
-            let long = (size.y > area.height() + 1.0).then(|| {
+            let long = (size.y > inside.height() + 1.0).then(|| {
                 let long = ui.interact(area, ui.scope_id().with("band"), Sense::focusable_noninteractive());
                 long.widget_info(|| WidgetInfo::labeled(Role::ScrollView, true, self.t.game_font()));
                 long
             });
             let list = ScrollArea::vertical().auto_shrink(false).id_salt(("band", self.studio.current));
             let list = list.scroll_bar_rect(area.shrink2(vec2(0.0, 9.0)));
-            within_color(ui, area, theme::WALL_TOP, |ui| {
+            within_color(ui, inside, theme::WALL_TOP, |ui| {
+                ui.spacing_mut().scroll.bar_outer_margin = 4.0;
                 list.show(ui, |ui| {
                     if long.as_ref().is_some_and(Response::has_focus) {
                         widgets::scroll_by_keys(ui);
                     }
-                    let room = vec2(ui.available_width(), size.y.max(area.height()));
+                    let room = vec2(ui.available_width(), size.y.max(inside.height()));
                     let (room, _) = ui.allocate_exact_size(room, Sense::hover());
                     let start = pos2(room.left(), room.center().y - size.y / 2.0).round_to_pixels(pixels);
                     let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
@@ -374,16 +421,7 @@ impl View<'_> {
                 theme::focus_ring_inside(ui, &long, theme::PANEL);
             }
         }
-        self.failure(ui, area);
         area
-    }
-
-    /// Why nothing can be drawn.
-    fn failure(&self, ui: &mut Ui, area: Rect) {
-        if let Some(error) = &self.studio.stage.failure {
-            let text = RichText::new(self.t.error_in_the_studio(error)).color(theme::BAD);
-            within(ui, area.shrink(20.0), |ui| ui.add(Label::new(text).wrap()));
-        }
     }
 
     /// The simulated screen, as large as it can be. A click on a text of a menu goes to it, and a click elsewhere
@@ -425,7 +463,6 @@ impl View<'_> {
             ui.painter().add(RectShape::filled(place, radius, Color32::WHITE).with_texture(texture.id(), uv));
             pointed = outline_the_texts(ui, &response, place, &picture.spots, self.studio.current);
         }
-        self.failure(ui, inner);
         theme::focus_ring(ui, &response, 13);
         let cursor = match (pointed, self.studio.is_large) {
             (Some(_), _) => CursorIcon::PointingHand,

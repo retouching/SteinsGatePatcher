@@ -5,7 +5,7 @@ use eframe::egui::{
     Stroke, StrokeKind, Ui, pos2, vec2,
 };
 use eframe::epaint::RectShape;
-use sgp_engine::Place;
+use sgp_engine::{Place, ProblemKind};
 
 use super::WantedPictures;
 use super::texts::column;
@@ -149,7 +149,7 @@ impl View<'_> {
         widgets::line_back(ui, &response, is_current);
         let place = Rect::from_min_size(rect.min + vec2(8.0, 6.0), THUMBNAIL.into());
         ui.painter().rect_filled(place, CORNER, theme::WALL_TOP);
-        if let Some(Some(texture)) = gallery.thumbnail(&picture.name) {
+        if let Some(texture) = gallery.thumbnail(&picture.name) {
             let size = texture.resolution_vec2();
             let scale = (place.width() / size.x).min(place.height() / size.y);
             let shown = Rect::from_center_size(place.center(), (size * scale).round());
@@ -192,7 +192,14 @@ impl View<'_> {
         caption(ui, theme::small(size).color(theme::SOFT), after, line.right() - after.x);
 
         let is_placed = picture.own.is_some() && self.studio.placed.as_ref() == Some(&picture.name);
-        widgets::announce(ui, "picture", if is_placed { t.replaced_help() } else { "" }, false);
+        let is_broken = picture.own.is_some() && picture.problem.is_none() && self.studio.is_broken();
+        let unreadable = t.problem(&ProblemKind::BadPicture(String::new()));
+        let told = match is_broken {
+            true => &unreadable,
+            false if is_placed => t.replaced_help(),
+            false => "",
+        };
+        widgets::announce(ui, "picture", told, is_broken);
         let words = self.studio.project.words_in(&picture.name);
         let list = ScrollArea::vertical().auto_shrink(false).id_salt(&picture.name);
         // Away from the round corners.
@@ -203,6 +210,7 @@ impl View<'_> {
                 if picture.own.is_some() {
                     let (text, color) = match &picture.problem {
                         Some(problem) => (t.problem(problem), theme::BAD),
+                        None if is_broken => (unreadable, theme::BAD),
                         None => (t.replaced_help().to_owned(), theme::SOFT),
                     };
                     ui.add(Label::new(theme::body(text).color(color)).wrap());

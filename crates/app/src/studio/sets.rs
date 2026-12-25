@@ -70,10 +70,7 @@ impl View<'_> {
             }
             Set::Menu(_) => (self.name_of(set), String::new()),
         };
-        let middle = line.top() + TITLE / 2.0;
-        let width =
-            if detail.is_empty() { 0.0 } else { number(ui, &detail, pos2(line.right(), middle), theme::FAINT) + 10.0 };
-        let shown = caption(ui, theme::strong(&title), pos2(line.left(), middle), line.width() - width);
+        let shown = caption(ui, theme::strong(&title), line.left_top() + vec2(0.0, TITLE / 2.0), line.width());
         widgets::is_a_title(
             &shown,
             &[&title, &detail].into_iter().filter(|part| !part.is_empty()).cloned().collect::<Vec<_>>().join(", "),
@@ -89,6 +86,8 @@ impl View<'_> {
             if is_unreadable { (t.unreadable().to_owned(), theme::BAD) } else { (t.percent(share), theme::FAINT) };
         let middle = line.top() + TITLE + SHARE / 2.0;
         let place = Rect::from_x_y_ranges(line.x_range(), middle - 8.0..=middle + 8.0);
+        // The title of a chapter takes the whole line above: the name of the file is here, before its share.
+        let name = if detail.is_empty() { String::new() } else { format!("{detail} · ") };
         let width = within(ui, place, |ui| {
             let text = theme::small_figures(ui, &state, color);
             let width = ui.painter().layout_job(text.clone()).size().x;
@@ -96,7 +95,8 @@ impl View<'_> {
             if !is_unreadable {
                 widgets::is_progress(&shown, &title, share as f32);
             }
-            width.max(percent_width(ui))
+            // The rail keeps its length when the share has one more digit.
+            width.max(percent_width(ui)) + number(ui, &name, pos2(line.right() - width, middle), theme::FAINT)
         });
         let rail = Rect::from_x_y_ranges(line.left()..=line.right() - width - 10.0, middle - 3.0..=middle + 3.0);
         within(ui, rail, |ui| theme::gauge(ui, rail.size(), share as f32));

@@ -900,9 +900,14 @@ fn a_tiny_window_can_still_be_used() {
     shows(&mut window, "Edit the texts");
     press(&mut window, &[Key::Enter]);
     wait_for_the_studio(&mut window);
-    for label in ["Export…", "Next"] {
+    for label in ["Install", "Next"] {
         shows(&mut window, label);
     }
+    // What the bar has no room for is in the menu of the translation.
+    assert!(window.query_by_label("Export…").is_none());
+    shows(&mut window, "Esperanto, Saved");
+    press(&mut window, &[Key::Enter]);
+    shows(&mut window, "Export…");
 }
 
 /// Closes the window, unless something keeps it open.

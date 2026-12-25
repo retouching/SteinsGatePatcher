@@ -378,10 +378,8 @@ impl Studio {
             };
             self.message.take_if(is_over);
         }
-        // What could not be drawn is tried again.
-        if self.stage.failure.is_some() {
-            self.stage.wanted = None;
-        }
+        // What the game could not give is tried again. The files of the translation tell when they change.
+        self.stage.is_stale = self.stage.failure.as_ref().is_some_and(can_come_back);
         self.gallery.try_again();
         self.thumbnails.try_again();
         // What could not be saved is tried again, and the notes of an agent show.
@@ -412,10 +410,33 @@ impl Studio {
 
     /// The message leaves. What could not be saved comes after it, if the message was about something else.
     pub fn close_message(&mut self) {
-        let was_told = matches!(self.message.take(), Some(Message::NotSaved));
+        let Some(message) = self.message.take() else {
+            self.stage.is_told = true;
+            return;
+        };
+        let was_told = matches!(message, Message::NotSaved);
         if !was_told && self.unsaved.is_some() {
             self.message = Some(Message::NotSaved);
         }
+    }
+
+    /// Why nothing is on the screen, unless someone has closed the message that says it, or the words under the
+    /// screen already do.
+    pub fn failure(&self) -> Option<&Error> {
+        let is_said = self.stage.is_told || self.is_broken() && !self.is_large;
+        self.stage.failure.as_ref().filter(|_| !is_said)
+    }
+
+    /// Whether the picture that should be on the screen is a replaced one, and cannot be read: its file has the right
+    /// size, and the rest of it can still be missing.
+    pub fn is_broken(&self) -> bool {
+        let is_own = self.part == Part::Pictures && self.is_translated;
+        is_own && matches!(self.stage.failure, Some(Error::BadTranslation { .. }))
+    }
+
+    /// Whether something is written over the screen.
+    pub fn is_telling(&self) -> bool {
+        self.message.is_some() || self.failure().is_some()
     }
 
     /// Whether a picture could not come back, and is nowhere else.
@@ -976,11 +997,15 @@ pub struct Stage {
     game: Game,
     viewer: Viewer,
     wanted: Option<Wanted>,
+    /// What is wanted has to be drawn again.
+    is_stale: bool,
     /// Number of the last request, then of the last picture.
     asked: u64,
     drawn: u64,
     picture: Option<Picture>,
     failure: Option<Error>,
+    /// The failure was read.
+    is_told: bool,
 }
 
 /// What is on the screen.
@@ -1001,18 +1026,23 @@ impl Stage {
             game: game.clone(),
             viewer: Viewer::start(ctx, game),
             wanted: None,
+            is_stale: false,
             asked: 0,
             drawn: 0,
             picture: None,
             failure: None,
+            is_told: false,
         }
     }
 
     /// Asks for a picture, unless it is the one that was asked for last.
     fn show(&mut self, wanted: &Wanted, preview: impl FnOnce(&Shown) -> Result<Preview>) {
-        if self.wanted.as_ref() == Some(wanted) {
+        let last = self.wanted.as_ref();
+        if last == Some(wanted) && !self.is_stale {
             return;
         }
+        self.is_told &= last.is_some_and(|last| last.subject == wanted.subject);
+        self.is_stale = false;
         self.wanted = Some(wanted.clone());
         self.asked += 1;
         match preview(&wanted.subject) {
@@ -1049,7 +1079,7 @@ impl Stage {
             self.drawn = number;
             match result {
                 Ok(Lit { image, light, is_page, spots }) => {
-                    self.failure = None;
+                    (self.failure, self.is_told) = (None, false);
                     if let Some(picture) = &mut self.picture {
                         picture.texture.set(image, TextureOptions::LINEAR);
                         (picture.light, picture.is_page, picture.spots) = (light, is_page, spots);
@@ -1063,6 +1093,11 @@ impl Stage {
         }
         thumbnails
     }
+}
+
+/// Whether what could not be drawn may be, a little later, without a change in the translation.
+fn can_come_back(error: &Error) -> bool {
+    !matches!(error, Error::BadTranslation { .. })
 }
 
 /// How far some texts are.

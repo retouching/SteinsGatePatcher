@@ -299,7 +299,8 @@ impl View<'_> {
         let list = list.scroll_bar_rect(area.shrink2(vec2(0.0, 9.0)));
         within_color(ui, area.shrink2(vec2(12.0, 10.0)), theme::WELL, |ui| {
             list.show(ui, |ui| {
-                for note in original.notes {
+                let room = original.room.map(|(lines, letters)| [self.t.room(lines, letters)]);
+                for note in room.as_ref().map_or(original.notes, |room| room) {
                     ui.add(Label::new(theme::small(note)).wrap());
                 }
                 ui.add(Label::new(writing(original.text)).wrap().selectable(true));
@@ -437,11 +438,8 @@ impl View<'_> {
                     self.studio.write(place, &original, is_draft);
                     self.studio.takes_focus = true;
                 }
-                for tag in tags(&original) {
-                    let chip = widgets::chip(ui, &tag);
-                    if widgets::explain(chip, t.insert_tag()).clicked() {
-                        self.insert(ui, &tag);
-                    }
+                if let Some(tag) = widgets::chips(ui, &tags(&original), t.insert_tag(), t.more_tags()) {
+                    self.insert(ui, tag);
                 }
             });
         });
@@ -478,8 +476,8 @@ impl View<'_> {
     }
 }
 
-/// A line of the results, with what was found in white. It starts two words before if the start of the text
-/// takes all the room.
+/// A line of the results, with what was found in white. If the start of the text takes all the room, it starts up to
+/// two words before, as long as what was found is whole.
 fn around(ui: &Ui, text: &str, found: Range<usize>, room: f32) -> LayoutJob {
     let write = |job: &mut LayoutJob, text: &str, family, color| {
         job.append(text, 0.0, TextFormat::simple(FontId::new(13.0, family), color));
@@ -491,10 +489,12 @@ fn around(ui: &Ui, text: &str, found: Range<usize>, room: f32) -> LayoutJob {
         write(&mut job, &text[found.clone()], theme::medium(), theme::TEXT);
         job
     };
+    let fits = |job: &LayoutJob| ui.painter().layout_job(job.clone()).size().x <= room - 12.0;
     let mut job = start_at(0);
-    if ui.painter().layout_job(job.clone()).size().x > room - 12.0 {
-        let words = text[..found.start].rmatch_indices(' ').nth(2);
-        job = start_at(words.map_or(0, |(at, _)| at + 1));
+    if !fits(&job) {
+        let blanks = text[..found.start].char_indices().rev().filter(|(_, c)| c.is_whitespace());
+        let starts = blanks.map(|(at, blank)| at + blank.len_utf8()).filter(|&at| at < found.start).take(2);
+        job = starts.map(start_at).take_while(fits).last().unwrap_or_else(|| start_at(found.start));
     }
     write(&mut job, &text[found.end..], FontFamily::Proportional, theme::FAINT);
     job

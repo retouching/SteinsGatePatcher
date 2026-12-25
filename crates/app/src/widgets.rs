@@ -482,16 +482,45 @@ pub fn link(ui: &mut Ui, label: &str, address: &str) {
     });
 }
 
-/// A small button for something to insert.
-pub fn chip(ui: &mut Ui, label: &str) -> Response {
-    let text = WidgetText::from(theme::small(label).color(theme::SOFT));
-    let text = text.into_galley(ui, None, f32::INFINITY, TextStyle::Small);
-    let (rect, response) = ui.allocate_exact_size(text.size() + vec2(16.0, 10.0), Sense::click());
+/// Small buttons for things to insert, on one line. A menu has those that do not fit in it. Returns the one that was
+/// clicked.
+pub fn chips<'a>(ui: &mut Ui, labels: &'a [String], help: &str, others: &str) -> Option<&'a String> {
+    /// Width of the button of the menu.
+    const MORE: f32 = 36.0;
+    let mut chosen = None;
+    for (number, label) in labels.iter().enumerate() {
+        let is_last = number + 1 == labels.len();
+        let room = ui.available_width() - if is_last { 0.0 } else { MORE + ui.spacing().item_spacing.x };
+        if words_of_a_chip(ui, label).size().x + 2.0 * CHIP.x > room {
+            let more = icon_button(ui, Icon::More, others);
+            menu(&more, others, RectAlign::TOP_START, |ui| {
+                let clicked = labels[number..].iter().filter(|label| menu_item(ui, true, label).clicked());
+                chosen = clicked.last().or(chosen);
+            });
+            break;
+        }
+        if explain(chip(ui, label), help).clicked() {
+            chosen = Some(label);
+        }
+    }
+    chosen
+}
+
+/// Around the words of a chip.
+const CHIP: Vec2 = vec2(8.0, 5.0);
+
+fn words_of_a_chip(ui: &Ui, label: &str) -> Arc<Galley> {
+    WidgetText::from(theme::small(label).color(theme::SOFT)).into_galley(ui, None, f32::INFINITY, TextStyle::Small)
+}
+
+fn chip(ui: &mut Ui, label: &str) -> Response {
+    let text = words_of_a_chip(ui, label);
+    let (rect, response) = ui.allocate_exact_size(text.size() + 2.0 * CHIP, Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
     let fill = theme::touched(ui, &response, theme::SELECTED).unwrap_or(theme::WELL);
     ui.painter().rect_filled(rect, 7, fill);
     ui.painter().rect_stroke(rect, 7, Stroke::new(1.0, theme::LINE), StrokeKind::Inside);
-    ui.painter().galley(rect.min + vec2(8.0, 5.0), text, theme::SOFT);
+    ui.painter().galley(rect.min + CHIP, text, theme::SOFT);
     theme::focus_ring(ui, &response, 7);
     response
 }

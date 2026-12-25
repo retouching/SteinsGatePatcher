@@ -4,7 +4,7 @@ use std::cmp::Ordering;
 use std::time::Duration;
 
 use eframe::egui::emath::easing;
-use eframe::egui::text::LayoutJob;
+use eframe::egui::text::{LayoutJob, TextWrapping};
 use eframe::egui::{
     Align, Color32, FontId, Frame, Id, Key, Label, LayerId, Layout, Margin, Order, Popup, Rect, RectAlign, Response,
     RichText, Role, ScrollArea, Sense, Stroke, StrokeKind, TextStyle, TextWrapMode, Ui, Vec2, WidgetInfo, WidgetText,
@@ -271,7 +271,13 @@ impl View<'_> {
         let title_room = if is_a_message { room - CROSS } else { room };
         let letters = largest(ui, &title, (place.size, title_room), color, app.work().is_some());
         let middle = area.left_top() + vec2(0.0, place.title);
-        let shown = widgets::caption(ui, letters, middle, title_room);
+        // What went wrong is in the last words of a long title, which go on a second line.
+        let wrap = TextWrapping { max_width: title_room.max(0.0), max_rows: 2, ..TextWrapping::default() };
+        let letters = ui.painter().layout_job(LayoutJob { wrap, ..letters });
+        let size = letters.size();
+        let more = (size.y - size.y / letters.rows.len().max(1) as f32).round();
+        let start = middle - vec2(0.0, (size.y - more) / 2.0);
+        let shown = within(ui, Rect::from_min_size(start, size), |ui| ui.add(Label::new(letters)));
         match app.work() {
             Some((job, share)) => {
                 let work = match job {
@@ -300,9 +306,9 @@ impl View<'_> {
         let detail = lines;
         let height = detail.size().y;
         let one_line = height / detail.rows.len().max(1) as f32;
-        let below = Rect::from_min_size(area.left_top() + vec2(0.0, place.detail), vec2(room, height));
+        let below = Rect::from_min_size(area.left_top() + vec2(0.0, place.detail + more), vec2(room, height));
         within(ui, below, |ui| ui.add(Label::new(detail).selectable(is_a_message)));
-        place.height + (height - one_line).round()
+        place.height + more + (height - one_line).round()
     }
 
     /// A title and a line, when nothing went wrong.
@@ -409,7 +415,7 @@ impl View<'_> {
                     if selected == Some(number) {
                         group.mark(ui, &row, theme::INSIDE);
                     }
-                    if moved == Some(number) || is_new && selected == Some(number) {
+                    if moved == Some(number) || row.clicked() || is_new && selected == Some(number) {
                         row.scroll_to_me(None);
                     }
                     if row.clicked() || moved == Some(number) {
@@ -796,15 +802,21 @@ fn drop_here(ui: &Ui, title: &str, help: &str) {
     let window = ui.ctx().content_rect();
     painter.rect_filled(window, 0, theme::SHADE);
     painter.rect_stroke(window.shrink(6.0), 10, Stroke::new(2.0, theme::HOT), StrokeKind::Inside);
-    let title = painter.layout_no_wrap(title.to_owned(), FontId::new(25.0, theme::display()), theme::TEXT);
-    let help = painter.layout_no_wrap(help.to_owned(), FontId::proportional(15.0), theme::SOFT);
+    // In the middle, and on several lines in a narrow window.
+    let lay = |text: &str, font: FontId, color| {
+        let mut job = LayoutJob::simple(text.to_owned(), font, color, window.width() - 88.0);
+        job.halign = Align::Center;
+        painter.layout_job(job)
+    };
+    let title = lay(title, FontId::new(25.0, theme::display()), theme::TEXT);
+    let help = lay(help, FontId::proportional(15.0), theme::SOFT);
     // On a plate of its own: what is under it would be in the way.
     let size = vec2(title.size().x.max(help.size().x) + 64.0, title.size().y + help.size().y + 56.0);
     let plate = Rect::from_center_size(window.center(), size);
     painter.rect(plate, 18, theme::CASE_TOP, Stroke::new(1.0, theme::CASE_EDGE), StrokeKind::Inside);
     let below = plate.top() + 28.0 + title.size().y;
-    painter.galley(pos2(plate.center().x - title.size().x / 2.0, plate.top() + 24.0), title, theme::TEXT);
-    painter.galley(pos2(plate.center().x - help.size().x / 2.0, below + 4.0), help, theme::SOFT);
+    painter.galley(pos2(plate.center().x, plate.top() + 24.0), title, theme::TEXT);
+    painter.galley(pos2(plate.center().x, below + 4.0), help, theme::SOFT);
 }
 
 /// The middle of the case, where the content is.
