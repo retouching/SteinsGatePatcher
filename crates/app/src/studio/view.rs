@@ -131,6 +131,7 @@ impl View<'_> {
         let t = self.t;
         let ([title, help], folder) = match &self.studio.message {
             Some(Message::Failed(error)) => (t.failure(error), None),
+            Some(Message::NotExported(error)) => (t.export_failure(error), None),
             Some(Message::Refused(problem)) => ([t.problem(problem), String::new()], None),
             Some(Message::Written(path)) => ([t.written(path), String::new()], path.parent()),
             None => return,

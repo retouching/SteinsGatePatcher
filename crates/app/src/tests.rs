@@ -207,6 +207,11 @@ fn creates_a_translation_and_shares_it() {
     window.get_by_label_contains("missing.png");
     click(&mut window, "Close");
 
+    window.state_mut().chosen(Choice::Export, bench.folder.path.join("missing/translation.zip"));
+    window.run_steps(4);
+    window.get_by_label("The export failed");
+    window.get_by_label_contains("missing does not exist. Choose another one.");
+    click(&mut window, "Close");
     let zip = bench.folder.path.join(window.state().studio.as_ref().unwrap().project.zip_name());
     assert!(zip.ends_with("steins-gate-pt-br-0.1.zip"));
     window.state_mut().chosen(Choice::Export, zip.clone());

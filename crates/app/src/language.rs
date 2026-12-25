@@ -1,5 +1,6 @@
 //! Every text of the window, in English and in French.
 
+use std::io::{self, ErrorKind};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -372,11 +373,9 @@ impl Language {
         let texts = |title: &str, help: &str| [title.to_owned(), help.to_owned()];
         match (error, self) {
             (Error::Io { path, source }, English) => {
-                texts("A file cannot be read or written", &format!("{}: {source}", shown(path)))
+                texts("A file cannot be read or written", &self.refusal(path, source))
             }
-            (Error::Io { path, source }, French) => {
-                texts("Un fichier est inaccessible", &format!("{} : {source}", shown(path)))
-            }
+            (Error::Io { path, source }, French) => texts("Un fichier est inaccessible", &self.refusal(path, source)),
             (Error::NotAGame(path), English) => texts(
                 "The game is not in this folder",
                 &format!("Choose the folder that contains Game.exe instead of {}.", shown(path)),
@@ -449,6 +448,51 @@ impl Language {
             (Error::Cancelled, English) => texts("Cancelled", ""),
             (Error::Cancelled, French) => texts("Annulé", ""),
         }
+    }
+
+    /// Why the system refused a file. Its own words are only for what is rare: they can be in another language.
+    fn refusal(self, path: &Path, source: &io::Error) -> String {
+        let path = path.display();
+        match (source.kind(), self) {
+            (ErrorKind::NotFound, English) => format!("{path} does not exist."),
+            (ErrorKind::NotFound, French) => format!("{path} n’existe pas."),
+            (ErrorKind::PermissionDenied, English) => format!("You do not have access to {path}."),
+            (ErrorKind::PermissionDenied, French) => format!("Vous n’avez pas accès à {path}."),
+            (ErrorKind::StorageFull, English) => format!("There is no space left for {path}."),
+            (ErrorKind::StorageFull, French) => format!("Il n’y a plus de place sur le disque pour {path}."),
+            (_, English) => format!("{path}: {source}"),
+            (_, French) => format!("{path} : {source}"),
+        }
+    }
+
+    /// Why the translation could not go in a `.zip` file.
+    pub fn export_failure(self, error: &Error) -> [String; 2] {
+        let title = match self {
+            English => "The export failed",
+            French => "L’export a échoué",
+        };
+        let help = match error {
+            Error::Io { path, source } => {
+                let folder = path.parent().unwrap_or(path).display();
+                match (source.kind(), self) {
+                    (ErrorKind::NotFound, English) => {
+                        format!("The folder {folder} does not exist. Choose another one.")
+                    }
+                    (ErrorKind::NotFound, French) => {
+                        format!("Le dossier {folder} n’existe pas. Choisissez-en un autre.")
+                    }
+                    (ErrorKind::PermissionDenied, English) => {
+                        format!("You do not have the right to write in {folder}. Choose another folder.")
+                    }
+                    (ErrorKind::PermissionDenied, French) => {
+                        format!("Vous n’avez pas le droit d’écrire dans {folder}. Choisissez un autre dossier.")
+                    }
+                    _ => self.refusal(path, source),
+                }
+            }
+            _ => self.error(error),
+        };
+        [title.to_owned(), help]
     }
 
     pub fn problem(self, kind: &ProblemKind) -> String {

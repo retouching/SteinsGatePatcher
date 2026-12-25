@@ -310,8 +310,8 @@ impl<'a> Workspace<'a> {
 /// Writes a file that only takes its name once all of it is on the disk.
 pub(crate) fn write_whole(mut content: impl Read, path: &Path) -> Result<()> {
     let draft = path.with_extension("tmp");
-    let mut file = File::create(&draft).at(&draft)?;
-    io::copy(&mut content, &mut file).and_then(|_| file.sync_all()).at(&draft)?;
+    let mut file = File::create(&draft).at(path)?;
+    io::copy(&mut content, &mut file).and_then(|_| file.sync_all()).at(path)?;
     rename(&draft, path)
 }
 

@@ -50,6 +50,8 @@ pub struct Chapter {
 #[derive(Debug)]
 pub enum Message {
     Failed(Error),
+    /// The translation could not go in a `.zip` file.
+    NotExported(Error),
     /// A picture cannot take the place of the one of the game.
     Refused(ProblemKind),
     /// A file was written.
@@ -393,7 +395,7 @@ impl Studio {
         if self.is_saved() {
             self.message = Some(match self.project.pack(file) {
                 Ok(()) => Message::Written(file.to_owned()),
-                Err(error) => Message::Failed(error),
+                Err(error) => Message::NotExported(error),
             });
         }
     }
