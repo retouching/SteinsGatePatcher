@@ -220,8 +220,7 @@ impl Menus {
 
 /// The words of a picture that are in a part of it.
 fn words_in(picture: &str, part: Area) -> impl Iterator<Item = (captions::Id, &'static Words)> {
-    let known = captions::TABLE.pictures.iter().enumerate().find(|(_, known)| known.name == picture);
-    let words = known
+    let words = captions::numbered(picture)
         .into_iter()
         .flat_map(|(number, known)| known.words.iter().enumerate().map(move |(at, words)| ((number, at), words)));
     words.filter(move |(_, words)| words.at.shared(part) == words.at)

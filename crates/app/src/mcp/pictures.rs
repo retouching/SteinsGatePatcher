@@ -23,7 +23,7 @@ pub fn list_pictures(server: &mut Server, arguments: &Arguments) -> Answer {
     }
     pictures.retain(|picture| match &name {
         Some(name) => picture.name.to_lowercase().contains(name),
-        None => archive.is_some() || picture.has_words || picture.own.is_some(),
+        None => archive.is_some() || picture.screen.is_some() || picture.own.is_some(),
     });
     let from = arguments.number("from").unwrap_or(1);
     let mut out = format!("{} pictures.\n", pictures.len());
@@ -42,7 +42,7 @@ fn describe(out: &mut String, open: &Open, picture: &Picture) -> Result<(), Refu
     let _ = write!(out, "{}: {width} × {height}", picture.name);
     if let Some(own) = &picture.own {
         let _ = write!(out, ", replaced by {}", own.display());
-    } else if picture.has_words {
+    } else if picture.screen.is_some() {
         let _ = write!(out, ", words in the file pictures: {}", numbers(open, &picture.name));
     }
     let _ = match &picture.problem {

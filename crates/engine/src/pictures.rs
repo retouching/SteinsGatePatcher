@@ -5,7 +5,7 @@ use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use crate::captions::{TABLE, find, fingerprint};
+use crate::captions::{find, fingerprint, numbered};
 use crate::error::{At, Error, Result};
 use crate::format::{self, SIDE, encode_with};
 use crate::game::Game;
@@ -39,8 +39,7 @@ impl Picture {
 
     /// Its number in the table of the captions.
     pub fn captions(&self) -> Option<usize> {
-        let key = self.key();
-        TABLE.pictures.iter().position(|picture| picture.name == key)
+        numbered(&self.key()).map(|(number, _)| number)
     }
 
     /// The picture in the format of the official one.

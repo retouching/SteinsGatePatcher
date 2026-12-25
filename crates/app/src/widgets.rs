@@ -75,8 +75,14 @@ pub fn say_more(response: Response, name: Option<&str>, words: Option<&str>) -> 
 
 /// egui only shows these words to the mouse.
 fn show_to_the_keyboard(response: &Response, words: &str) {
+    if theme::has_keyboard(response) {
+        show_next_to(response, words);
+    }
+}
+
+fn show_next_to(response: &Response, words: &str) {
     let is_free = !response.hovered() && !response.clicked() && !Popup::is_any_open(&response.ctx);
-    if theme::has_keyboard(response) && is_free {
+    if is_free {
         // Not the id that egui gives to it: the menu of the same button would have it too.
         let id = response.id.with("words for the keyboard");
         Popup::from_response(response).id(id).kind(PopupKind::Tooltip).show(|ui| {
@@ -255,6 +261,13 @@ impl Choices {
         let pressed = |key| ui.input_mut(|input| input.consume_key(Modifiers::NONE, key));
         let (_, wanted) = keys.into_iter().find(|&(key, _)| pressed(key))?;
         Some(wanted.min(last)).filter(|&wanted| Some(wanted) != current)
+    }
+
+    /// Shows more about the current one to the keyboard, which is on all of them together and not on it.
+    pub fn explain(&self, current: &Response, words: &str) {
+        if theme::has_keyboard(&self.group) {
+            show_next_to(current, words);
+        }
     }
 
     /// Outline of the current one, when the keyboard is on them.
@@ -1022,5 +1035,8 @@ pub fn whole_rows(area: Rect, height: f32) -> Rect {
 /// Brings a line of a list into view, with some of its neighbors. `first` is the first line drawn.
 pub fn scroll_to_row(ui: &Ui, height: f32, row: usize, first: usize) {
     let top = ui.max_rect().top() + (row as f32 - first as f32) * height;
-    ui.scroll_to_rect(Rect::from_x_y_ranges(ui.max_rect().x_range(), top - 2.0 * height..=top + 3.0 * height), None);
+    // No more of them than there is room for: egui does not move for what is larger than the view.
+    let around = ((ui.clip_rect().height() - height) / 2.0).clamp(0.0, 2.0 * height);
+    let range = top - around..=top + height + around;
+    ui.scroll_to_rect(Rect::from_x_y_ranges(ui.max_rect().x_range(), range), None);
 }

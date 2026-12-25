@@ -229,7 +229,7 @@ mod tests {
                 let screen = Area(0, 0, layout.size.0 as i32, layout.size.1 as i32);
                 for item in &layout.show {
                     let Item::Piece { of, from, to } = item else { continue };
-                    let is_known = captions::TABLE.pictures.iter().any(|picture| picture.name == *of);
+                    let is_known = captions::numbered(of).is_some();
                     assert!(is_known || of.starts_with("system/"), "{:?}: {of}", group.kind);
                     assert!(from.0 < from.2 && from.1 < from.3, "{:?}: {from:?}", group.kind);
                     let place = Area(to.0, to.1, to.0 + from.width() as i32, to.1 + from.height() as i32);

@@ -168,8 +168,8 @@ impl App {
             Some(studio) => {
                 let size = studio.gallery.size(&studio.project);
                 if let Some(picture) = studio.gallery.current().filter(|_| studio.part == Part::Pictures) {
-                    let name = picture.name.rsplit('/').next().unwrap_or(&picture.name);
-                    return [t.drop_a_picture(name), size.map_or_default(|size| t.size_of_the_picture(size))];
+                    let name = t.picture(&picture.name, picture.screen);
+                    return [t.drop_a_picture(&name), size.map_or_default(|size| t.size_of_the_picture(size))];
                 }
                 [t.nothing_to_drop(), t.nothing_to_drop_help()]
             }

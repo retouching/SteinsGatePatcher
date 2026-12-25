@@ -1,26 +1,17 @@
 //! The list of pictures, and what can be done with one of them.
 
-use eframe::egui::{
-    Align, Color32, Id, InputState, Key, Label, Layout, Modifiers, Pos2, Rect, Response, Role, ScrollArea, Sense,
-    Stroke, StrokeKind, Ui, pos2, vec2,
-};
-use eframe::epaint::RectShape;
-use sgp_engine::{Place, ProblemKind};
+use eframe::egui::{Align, Id, InputState, Key, Label, Layout, Modifiers, Rect, ScrollArea, Sense, Ui, pos2, vec2};
+use sgp_engine::{Picture, Place, ProblemKind};
 
 use super::WantedPictures;
+use super::cards::{self, Card, Grid, Shown};
 use super::texts::column;
 use super::view::{View, search_id};
 use crate::app::Action;
 use crate::button::{self, Button};
 use crate::system::Choice;
 use crate::theme;
-use crate::view::is_one_click;
-use crate::widgets::{self, Choices, Search, Way, caption, line_of, within, within_color};
-
-/// Height of a line of the list, size of its thumbnail, and roundness of its corners.
-const ROW: f32 = 62.0;
-const THUMBNAIL: [f32; 2] = [89.0, 50.0];
-const CORNER: u8 = 4;
+use crate::widgets::{self, Search, caption, within, within_color};
 
 impl View<'_> {
     pub(super) fn picture_browser(&mut self, ui: &mut Ui, area: Rect) {
@@ -58,10 +49,11 @@ impl View<'_> {
         let is_searching = !gallery.search.trim().is_empty();
         let found = if is_searching { t.pictures_found(gallery.rows.len()) } else { String::new() };
         widgets::announce(ui, "found", &found, false);
-        within(ui, rows.with_min_y(rows.top() + 2.0), |ui| self.picture_rows(ui));
+        within(ui, rows.with_min_y(rows.top() + 2.0), |ui| self.picture_cards(ui));
     }
 
-    fn picture_rows(&mut self, ui: &mut Ui) {
+    /// The pictures of the list, as the menus are shown.
+    fn picture_cards(&mut self, ui: &mut Ui) {
         let id = Id::unique("pictures");
         let takes_focus = std::mem::take(&mut self.studio.takes_focus);
         let count = self.studio.gallery.rows.len();
@@ -76,38 +68,19 @@ impl View<'_> {
         let gallery = &self.studio.gallery;
         let current = gallery.rows.iter().position(|&number| gallery.is_selected(number));
         let is_away = std::mem::take(&mut self.studio.is_away);
-        let area = widgets::whole_rows(ui.max_rect(), ROW);
-        let list = ScrollArea::vertical().auto_shrink(false).id_salt("pictures");
-        let (mut chosen, mut moved) = (None, None);
-        Choices::show(ui, (id, area), (Role::ListBox, self.t.list_of_pictures()), |ui, group| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            moved = group.moved(ui, current, count, Way::Down);
-            list.show_rows(ui, ROW, count, |ui, range| {
-                if let Some(row) = current.filter(|_| is_away) {
-                    widgets::scroll_to_row(ui, ROW, row, range.start);
-                }
-                for row in range {
-                    let number = self.studio.gallery.rows[row];
-                    let line = self.picture_row(ui, number);
-                    if current == Some(row) {
-                        group.mark(ui, &line, theme::INSIDE);
-                    }
-                    if is_one_click(&line) {
-                        chosen = Some(row);
-                    }
-                }
-            });
-        });
+        let grid = Grid { id, name: self.t.list_of_pictures(), count, current, is_away };
+        let done = grid.show(ui, |ui, at, place| self.picture_card(ui, id, place, at));
+        self.studio.gallery.shown = done.shown;
         // Once the list is there: the click that opened it would take the keyboard away from it.
         if takes_focus {
             ui.memory_mut(|memory| memory.request_focus(id));
         }
-        if let Some(row) = chosen.or(moved) {
-            let number = self.studio.gallery.rows[row];
+        if let Some(at) = done.opened.or(done.moved) {
+            let number = self.studio.gallery.rows[at];
             self.studio.gallery.select(number);
-            // A line on the edge comes whole into view.
+            // A card on the edge comes whole into view.
             self.studio.is_away = true;
-            self.studio.takes_focus = chosen.is_some();
+            self.studio.takes_focus = done.opened.is_some();
         }
     }
 
@@ -127,55 +100,47 @@ impl View<'_> {
         }
     }
 
-    /// A picture of the list: its thumbnail, its name and its state.
-    fn picture_row(&mut self, ui: &mut Ui, number: usize) -> Response {
+    /// A picture of the list: what it looks like in the game, its name, and what is left to do.
+    fn picture_card(&mut self, ui: &mut Ui, id: Id, place: Rect, at: usize) -> Shown {
         let t = self.t;
-        let (words, translated) = self.studio.gallery.count(&self.studio.project, number);
+        let number = self.studio.gallery.rows[at];
+        let (words, known) = self.studio.gallery.count(&self.studio.project, number);
         let gallery = &self.studio.gallery;
         let picture = gallery.picture(number);
-        let is_current = gallery.is_selected(number);
-        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::CLICK);
-        let name = picture.name.rsplit('/').next().unwrap_or(&picture.name);
-        let (state, color) = match (&picture.problem, &picture.own, words, translated) {
+        // The picture of the translation has its own words.
+        let known = known.filter(|_| !picture.is_replaced());
+        let left = known.map_or_default(|(_, left)| left);
+        let (state, color) = match (&picture.problem, &picture.own, words, known) {
             (Some(_), ..) => (t.is_ignored().to_owned(), theme::BAD),
             (None, Some(_), ..) => (t.is_replaced().to_owned(), theme::SOFT),
             (None, None, 0, _) => (String::new(), theme::FAINT),
             (None, None, _, None) => (t.unreadable().to_owned(), theme::BAD),
-            // In a few signs: the list is narrow.
-            (None, None, _, Some(translated)) => (t.words_done(words, translated), theme::FAINT),
+            // In a few signs: the cards are narrow.
+            (None, None, _, Some((translated, _))) => (t.words_done(words, translated), theme::FAINT),
         };
-        let said = match (&picture.problem, &picture.own, words, translated) {
-            (None, None, 1.., Some(translated)) => t.words(words, translated),
+        let name = t.picture(&picture.name, picture.screen);
+        let in_words = match (words, known) {
+            (1.., Some((translated, _))) if picture.own.is_none() => t.words(words, translated),
             _ => state.clone(),
         };
-        let said = if said.is_empty() { name.to_owned() } else { format!("{name}, {said}") };
-        widgets::is_an_option(&response, Role::ListBoxOption, &said, is_current);
-        widgets::line_back(ui, &response, is_current);
-        let place = Rect::from_min_size(rect.min + vec2(8.0, 6.0), THUMBNAIL.into());
-        ui.painter().rect_filled(place, CORNER, theme::WALL_TOP);
-        if let Some(texture) = gallery.thumbnail(&picture.name) {
-            let size = texture.resolution_vec2();
-            let scale = (place.width() / size.x).min(place.height() / size.y);
-            let shown = Rect::from_center_size(place.center(), (size * scale).round());
-            let uv = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
-            // A picture of another shape keeps its corners.
-            let radius = if shown.contains_rect(place.shrink(1.0)) { CORNER } else { 0 };
-            ui.painter().add(RectShape::filled(shown, radius, Color32::WHITE).with_texture(texture.id(), uv));
+        let said = if in_words.is_empty() { name.clone() } else { format!("{name}, {in_words}") };
+        let short = known.filter(|_| words > 0).map(|(translated, _)| format!("{translated}/{words}"));
+        let card = Card {
+            name: &name,
+            state: [&state, short.as_ref().unwrap_or(&state)],
+            color,
+            share: known.filter(|_| words > 0).map(|(translated, _)| translated as f64 / words as f64),
+            left,
+            said: said + &t.left(left.to_review, left.wrong),
+            is_current: gallery.is_selected(number),
+        };
+        let shown = card.show(ui, id.with(number), place, t);
+        cards::thumbnail(ui, shown.picture, gallery.thumbnail(&picture.name));
+        if gallery.needs_thumbnail(&picture.name) {
+            let file = picture.name.clone();
+            self.studio.ask_for_thumbnail(&file, cards::pixels(ui, shown.picture));
         }
-        let wanted = gallery.needs_thumbnail(&picture.name).then(|| picture.name.clone());
-        // The dark ones would be lost in the list.
-        let edge = Stroke::new(1.0, Color32::from_white_alpha(26));
-        ui.painter().rect_stroke(place, CORNER, edge, StrokeKind::Inside);
-        let left = place.right() + 11.0;
-        let room = rect.right() - left - 8.0;
-        let down = if state.is_empty() { 0.0 } else { 9.0 };
-        line_of(ui, theme::strong(name), pos2(left, rect.center().y - down), room);
-        line_of(ui, theme::small(state).color(color), pos2(left, rect.center().y + 11.0), room);
-        if let Some(name) = wanted {
-            let side = |length: f32| (length * ui.pixels_per_point()).round() as usize;
-            self.studio.ask_for_thumbnail(&name, THUMBNAIL.map(side).into());
-        }
-        response
+        shown
     }
 
     /// The words of the picture, and how to put another one in its place.
@@ -187,16 +152,8 @@ impl View<'_> {
         theme::well(ui.painter(), panel);
         let Some(picture) = self.studio.gallery.current().cloned() else { return };
         let line = self.screen_choice(ui, header);
-        let name = picture.name.rsplit('/').next().unwrap_or(&picture.name);
-        let at = line.left_center() + vec2(2.0, 0.0);
-        let shown = caption(ui, theme::strong(name), at, line.width() - 90.0);
-        widgets::is_a_title(&shown, name);
+        self.title_of_the_picture(ui, line, &picture);
         let size = self.studio.gallery.size(&self.studio.project);
-        if let Some((width, height)) = size {
-            let after = pos2(shown.rect.right() + 10.0, at.y);
-            let size = theme::small(format!("{width} × {height}"));
-            caption(ui, size.color(theme::SOFT), after, line.right() - after.x);
-        }
 
         let is_placed = picture.own.is_some() && self.studio.placed.as_ref() == Some(&picture.name);
         let is_broken = picture.own.is_some() && picture.problem.is_none() && self.studio.is_broken();
@@ -263,6 +220,28 @@ impl View<'_> {
                 }
             });
         });
+    }
+
+    /// The name of a picture, then that of its file and its size as long as there is room for them.
+    fn title_of_the_picture(&mut self, ui: &mut Ui, line: Rect, picture: &Picture) {
+        let title = self.t.picture(&picture.name, picture.screen);
+        let start = line.left_center() + vec2(2.0, 0.0);
+        let shown = caption(ui, theme::strong(&title), start, line.right() - start.x);
+        widgets::is_a_title(&shown, &title);
+        let file = picture.name.rsplit('/').next().filter(|file| *file != title).map(str::to_owned);
+        let size = self.studio.gallery.size(&self.studio.project);
+        let size = size.map(|(width, height)| format!("{width} × {height}"));
+        let details: Vec<_> = [file, size].into_iter().flatten().collect();
+        let after = pos2(shown.rect.right() + 10.0, start.y);
+        for count in (1..=details.len()).rev() {
+            // The light of the screen falls there: a faint text would not be read.
+            let words = theme::small(details[..count].join(" · ")).color(theme::SOFT);
+            let width = widgets::width_of(ui, words.clone());
+            if width <= line.right() - after.x {
+                caption(ui, words, after, width + 1.0);
+                return;
+            }
+        }
     }
 
     /// One of the words of a picture, and its translation that starts at `middle`. The keyboard goes on to the next.

@@ -111,11 +111,18 @@ pub struct Document {
 pub struct Picture {
     /// Its archive and its name: `system/CONFIG`.
     pub name: String,
-    /// Its words are among the texts to translate.
-    pub has_words: bool,
+    /// The screen of the game that has it, if its words are among the texts to translate.
+    pub screen: Option<&'static str>,
     /// The file of the translation that takes its place, or would without its problem.
     pub own: Option<PathBuf>,
     pub problem: Option<ProblemKind>,
+}
+
+impl Picture {
+    /// Whether the one of the translation is in its place.
+    pub fn is_replaced(&self) -> bool {
+        self.own.is_some() && self.problem.is_none()
+    }
 }
 
 /// What a translation had in the place of a picture.
@@ -604,8 +611,8 @@ impl Project {
         let is_same = |path: &str| path.strip_prefix("images/").is_some_and(|path| is_png_of(path, &name));
         let problem = self.others.problems.iter().find(|problem| is_same(&problem.file));
         let own = own.or(problem.map(|problem| problem.file.as_str())).map(|path| self.folder.join(path));
-        let has_words = TABLE.pictures.iter().any(|picture| picture.name == name);
-        Picture { has_words, own, problem: problem.map(|problem| problem.kind.clone()), name }
+        let screen = captions::numbered(&name).map(|(_, picture)| picture.screen.as_str());
+        Picture { screen, own, problem: problem.map(|problem| problem.kind.clone()), name }
     }
 
     /// A picture of the game, or what the translation makes of it.
@@ -615,8 +622,8 @@ impl Project {
 
     fn shown(&self, picture: &str, is_translated: bool) -> Shown {
         let own = self.others.pictures.iter().find(|own| is_translated && own.key() == picture);
-        let number = TABLE.pictures.iter().position(|known| known.name == picture);
-        let words = number.filter(|_| is_translated).map(|number| self.words(number));
+        let known = captions::numbered(picture).filter(|_| is_translated);
+        let words = known.map(|(number, _)| self.words(number));
         Shown {
             table: self.catalog.pictures.clone(),
             name: picture.to_owned(),
@@ -629,8 +636,7 @@ impl Project {
 
     /// The texts that are words of a picture. A picture can show the same text twice.
     pub fn words_in(&self, picture: &str) -> Vec<Place> {
-        let number = TABLE.pictures.iter().position(|known| known.name == picture);
-        let places = number.into_iter().flat_map(|number| self.places_in(number));
+        let places = captions::numbered(picture).into_iter().flat_map(|(number, _)| self.places_in(number));
         places.map(|(place, _)| place).collect::<BTreeSet<_>>().into_iter().collect()
     }
 
@@ -1214,7 +1220,7 @@ mod tests {
             pictures.into_iter().find(|picture| picture.name == "system/SIGN").unwrap()
         };
         let sign = picture(&project);
-        assert_eq!((sign.has_words, sign.own, sign.problem), (true, None, None));
+        assert_eq!((sign.screen, sign.own, sign.problem), (Some("Door"), None, None));
         assert_eq!(project.size_of("system/SIGN").unwrap(), (320, 160));
         assert!(project.pictures("elsewhere").unwrap().is_empty());
 

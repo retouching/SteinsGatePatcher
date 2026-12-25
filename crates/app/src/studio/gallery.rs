@@ -1,17 +1,23 @@
 //! The pictures of the game, and those that take their place.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 use eframe::egui::{Context, TextureHandle, TextureOptions};
 use sgp_engine::{Picture, Place, Project, Result};
 
-use super::can_come_back;
 use super::viewer::Lit;
+use super::{Progress, can_come_back, progress};
+use crate::language::Language;
 
 /// The pictures of the menus, then those of the scenes.
 const ARCHIVES: [&str; 3] = ["system", "manual", "bg"];
 /// The characters are made of pieces, and the transitions are shapes: only those that are replaced are listed.
 const OTHERS: [&str; 2] = ["chara", "mask"];
+/// Thumbnails that can be in memory at once, and how many stay before and after those in view. The game has more than
+/// 700 pictures.
+const MOST_THUMBNAILS: usize = 120;
+const AROUND: usize = 40;
 
 /// The pictures to list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,8 +39,9 @@ pub struct Gallery {
     pub wanted: Wanted,
     /// Part of the names to list.
     pub search: String,
-    /// The pictures of the list.
+    /// The pictures of the list, and those of them that are in view.
     pub rows: Vec<usize>,
+    pub shown: Range<usize>,
     selected: usize,
     thumbnails: HashMap<String, Thumbnail>,
     /// Those to draw again, and whether they were asked for since they changed. The old ones stay until then.
@@ -52,6 +59,7 @@ impl Default for Gallery {
             wanted: Wanted::WithWords,
             search: String::new(),
             rows: Vec::new(),
+            shown: 0..0,
             selected: 0,
             thumbnails: HashMap::new(),
             stale: HashMap::new(),
@@ -101,13 +109,19 @@ impl Gallery {
 
     pub fn list(&mut self) {
         let search = self.search.trim().to_lowercase();
+        let has_it = |name: &str| name.to_lowercase().contains(&search);
+        // The name of its file, or that of its screen in any language: the screens of the game are in English.
+        let is_found = |picture: &Picture| {
+            let names = Language::ALL.iter().map(|language| language.picture(&picture.name, picture.screen));
+            has_it(&picture.name) || names.into_iter().any(|name| has_it(&name))
+        };
         let is_wanted = |picture: &Picture| {
             let is_wanted = match self.wanted {
                 Wanted::All => true,
-                Wanted::WithWords => picture.has_words,
+                Wanted::WithWords => picture.screen.is_some(),
                 Wanted::Replaced => picture.own.is_some(),
             };
-            is_wanted && picture.name.to_lowercase().contains(&search)
+            is_wanted && is_found(picture)
         };
         let pictures = self.pictures.iter().enumerate();
         self.rows = pictures.filter(|(_, picture)| is_wanted(picture)).map(|(number, _)| number).collect();
@@ -151,16 +165,22 @@ impl Gallery {
         self.selected = self.rows.get(next).copied().unwrap_or(self.selected);
     }
 
-    /// How many texts a picture has, and how many of them the game takes, if their file can be read.
-    pub fn count(&mut self, project: &Project, number: usize) -> (usize, Option<usize>) {
+    /// The texts of a picture.
+    pub fn words(&mut self, project: &Project, number: usize) -> &[Place] {
         let name = &self.pictures[number].name;
         if !self.words.contains_key(name) {
             self.words.insert(name.clone(), project.words_in(name));
         }
-        let places = &self.words[name];
+        &self.words[name]
+    }
+
+    /// How many texts a picture has. If their file can be read, how many of them the game takes, and what is left to
+    /// look at.
+    pub fn count(&mut self, project: &Project, number: usize) -> (usize, Option<(usize, Progress)>) {
+        let places = self.words(project, number);
         let is_readable = places.first().is_none_or(|place| project.documents()[place.file].error.is_none());
         let done = || places.iter().filter(|&&place| project.line(place).is_done()).count();
-        (places.len(), is_readable.then(done))
+        (places.len(), is_readable.then(|| (done(), progress(project, places.iter().copied()))))
     }
 
     /// The thumbnail of a picture, once it is drawn.
@@ -216,9 +236,45 @@ impl Gallery {
             Err(error) => Thumbnail::Missing(can_come_back(&error)),
         };
         self.thumbnails.insert(name, thumbnail);
+        if self.thumbnails.len() > MOST_THUMBNAILS {
+            self.forget_those_far_away();
+        }
+    }
+
+    fn forget_those_far_away(&mut self) {
+        let near = self.shown.start.saturating_sub(AROUND)..(self.shown.end + AROUND).min(self.rows.len());
+        let near = self.rows.get(near).unwrap_or_default().iter().map(|&number| &*self.pictures[number].name);
+        let near: HashSet<_> = near.collect();
+        let is_small = |thumbnail: &Thumbnail| matches!(thumbnail, Thumbnail::Missing(_));
+        self.thumbnails.retain(|name, thumbnail| is_small(thumbnail) || near.contains(&**name));
     }
 }
 
 fn can_change(picture: &Picture) -> bool {
-    picture.has_words || picture.own.is_some()
+    picture.screen.is_some() || picture.own.is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use eframe::egui::{Color32, ColorImage};
+
+    use super::*;
+
+    /// Someone who goes through all the pictures of the game does not keep them all in memory.
+    #[test]
+    fn keeps_the_thumbnails_around_those_in_view() {
+        let picture = |number| Picture { name: format!("bg/{number}"), screen: None, own: None, problem: None };
+        let pictures: Vec<_> = (0..700).map(picture).collect();
+        let mut gallery = Gallery { rows: (0..700).collect(), pictures, ..Gallery::default() };
+        let ctx = Context::default();
+        for number in 0..700_usize {
+            gallery.shown = number.saturating_sub(12)..number + 1;
+            let image = ColorImage::filled([2, 1], Color32::BLACK);
+            let lit = Lit { image, light: Color32::BLACK, is_page: false, spots: vec![] };
+            gallery.keep(&ctx, format!("bg/{number}"), Ok(lit));
+            assert!(gallery.thumbnails.len() <= MOST_THUMBNAILS);
+            assert!(gallery.shown.clone().all(|number| gallery.thumbnail(&format!("bg/{number}")).is_some()));
+        }
+        assert!(gallery.thumbnail("bg/0").is_none() && gallery.needs_thumbnail("bg/0"));
+    }
 }

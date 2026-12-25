@@ -204,6 +204,11 @@ impl Words {
     }
 }
 
+/// A picture of the table, from its name, and its number there.
+pub fn numbered(name: &str) -> Option<(usize, &'static Picture)> {
+    TABLE.pictures.iter().enumerate().find(|(_, picture)| picture.name == name)
+}
+
 /// Finds a picture of an archive, from its name without extension.
 pub fn find(archive: &Archive, stem: &str) -> Option<usize> {
     ["DDS", "PNG"].iter().find_map(|extension| archive.find(&format!("{stem}.{extension}")))

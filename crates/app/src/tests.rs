@@ -302,12 +302,12 @@ fn creates_a_translation_and_shares_it() {
     // A picture takes the place of one of the game.
     click(&mut window, "Pictures");
     wait_for_the_studio(&mut window);
-    click(&mut window, "SIGN, 0 of 2 translated");
+    click(&mut window, "Door, 0 of 2 translated");
     click(&mut window, "Save as a PNG");
     assert!(tells(&window, "SIGN.png is in the folder “originals/system”."));
     window.state_mut().chosen(Choice::Picture, folder.join("originals/system/SIGN.png"));
     window.run_steps(4);
-    window.get_by_label("SIGN, Replaced");
+    window.get_by_label("Door, Replaced");
     window.state_mut().chosen(Choice::Picture, bench.folder.path.join("missing.png"));
     window.run_steps(4);
     assert!(tells(&window, "missing.png"));
@@ -334,10 +334,10 @@ fn creates_a_translation_and_shares_it() {
 
     // The picture comes back as easily as it left.
     click(&mut window, "Restore the original");
-    window.get_by_label("SIGN, 0 of 2 translated");
+    window.get_by_label("Door, 0 of 2 translated");
     assert!(tells(&window, "The original is back."));
     click(&mut window, "Put yours back");
-    window.get_by_label("SIGN, Replaced");
+    window.get_by_label("Door, Replaced");
     click(&mut window, "Restore the original");
     click(&mut window, "Back to the translations");
     settle(&mut window);
@@ -796,16 +796,16 @@ fn takes_what_is_dropped() {
     wait_for_the_studio(&mut window);
     click(&mut window, "Pictures");
     wait_for_the_studio(&mut window);
-    click(&mut window, "SIGN, 0 of 2 translated");
+    click(&mut window, "Door, 0 of 2 translated");
     click(&mut window, "Save as a PNG");
     click(&mut window, "Close");
     let picture = translation.path.join("originals/system/SIGN.png");
     choose_in_the_menu(&mut window, "Notes…");
     drop_on(&mut window, &picture);
     press(&mut window, &[Key::Escape]);
-    window.get_by_label("SIGN, 0 of 2 translated");
+    window.get_by_label("Door, 0 of 2 translated");
     drop_on(&mut window, &picture);
-    window.get_by_label("SIGN, Replaced");
+    window.get_by_label("Door, Replaced");
 
     // The drawing is kept until it can come back.
     click(&mut window, "Restore the original");
@@ -815,7 +815,7 @@ fn takes_what_is_dropped() {
     assert!(tells(&window, "Your picture could not be put back"));
     std::fs::remove_dir(&in_the_way).unwrap();
     click(&mut window, "Try again");
-    window.get_by_label("SIGN, Replaced");
+    window.get_by_label("Door, Replaced");
 }
 
 #[test]
@@ -828,10 +828,10 @@ fn the_words_of_a_picture_are_accepted_next_to_it() {
     let original = studio.project.original(word).text.to_owned();
     click(&mut window, "Pictures");
     wait_for_the_studio(&mut window);
-    click(&mut window, "SIGN, 0 of 2 translated");
+    click(&mut window, "Door, 0 of 2 translated, 1 to review");
     window.get_by_role_and_label(Role::Switch, &format!("To review, {original}")).click();
     window.run_steps(3);
-    window.get_by_label("SIGN, 1 of 2 translated");
+    window.get_by_label("Door, 1 of 2 translated");
 }
 
 /// The game cannot be read for a while: another program works on it, or its disk is away.

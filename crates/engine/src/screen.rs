@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::canvas::{Canvas, Fit, Stamp};
-use crate::captions::{self, TABLE};
+use crate::captions;
 use crate::drawing::{self, Cell, Fonts};
 use crate::error::{At, Error, Result};
 use crate::format::{Source, encode_with};
@@ -40,7 +40,7 @@ const BLOCK: usize = 30;
 const BACKGROUNDS: &str = "bg";
 const CHARACTERS: &str = "chara";
 /// The squares behind the transparent pictures: both black and white words can be read on them.
-const GROUND: [Pixel; 2] = [[74, 65, 59, 255], [87, 76, 69, 255]];
+const GROUND: [Pixel; 2] = [[118, 111, 105, 255], [128, 120, 114, 255]];
 /// Squares along the longest side of a picture.
 const SQUARES: usize = 64;
 /// Behind the texts whose place on the screen is not known, and room around them.
@@ -157,9 +157,9 @@ pub(crate) struct Shown {
 impl Shown {
     /// Its words. The picture of a translation has its own, and so does that of another version of the game.
     fn known(&self) -> Result<Option<&'static captions::Picture>> {
-        let number = TABLE.pictures.iter().position(|picture| self.own.is_none() && picture.name == self.name);
-        let is_known = number.map_or(Ok(false), |number| self.table.is_known(number))?;
-        Ok(number.filter(|_| is_known).map(|number| &TABLE.pictures[number]))
+        let known = captions::numbered(&self.name).filter(|_| self.own.is_none());
+        let is_known = known.map_or(Ok(false), |(number, _)| self.table.is_known(number))?;
+        Ok(known.filter(|_| is_known).map(|(_, picture)| picture))
     }
 
     /// The same, if some of them are translated.

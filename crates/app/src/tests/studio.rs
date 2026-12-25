@@ -364,12 +364,12 @@ fn enter_goes_along_the_words_of_a_picture() {
     let names: Vec<_> = words.iter().map(|&word| studio(&window).project.original(word).text.to_owned()).collect();
     click(&mut window, "Pictures");
     wait_for_the_studio(&mut window);
-    click(&mut window, "SIGN, 0 of 2 translated");
+    click(&mut window, "Door, 0 of 2 translated");
     window.get_by_role_and_label(Role::TextInput, &names[0]).focus();
     window.run_steps(2);
     write(&mut window, "OUVERT");
     press(&mut window, &[Key::Enter]);
     assert_eq!(focused(&window), names[1]);
     write(&mut window, "FERMÉ");
-    window.get_by_label("SIGN, 2 of 2 translated");
+    window.get_by_label("Door, 2 of 2 translated");
 }

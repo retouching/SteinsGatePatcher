@@ -632,8 +632,15 @@ impl Language {
     /// Someone holds a file above the pictures: the one that it would replace.
     pub fn drop_a_picture(self, name: &str) -> String {
         match self {
-            English => format!("Drop a PNG here to replace {name}"),
-            French => format!("Déposez un PNG ici pour remplacer {name}"),
+            English => format!("Drop a PNG here to replace {}", self.quoted(name)),
+            French => format!("Déposez un PNG ici pour remplacer {}", self.quoted(name)),
+        }
+    }
+
+    fn quoted(self, name: &str) -> String {
+        match self {
+            English => format!("“{name}”"),
+            French => format!("«\u{a0}{name}\u{a0}»"),
         }
     }
 
@@ -670,11 +677,25 @@ impl Language {
             (["page", page, "line", line], French) => format!("Page {page}, ligne {line}"),
             ([number, word, page], _) if is_number(number) => format!("{} {number}, page {page}", name(word)),
             ([number, word], _) if is_number(number) => format!("{} {number}", name(word)),
-            (_, English) => name(context),
-            (_, French) => {
-                let screen = SCREENS.iter().find(|(known, _)| *known == context);
-                screen.map_or_else(|| name(context), |(_, french)| (*french).to_owned())
-            }
+            _ => self.screen_named(context).map_or_else(|| name(context), str::to_owned),
+        }
+    }
+
+    /// A screen of the game that has some words in its pictures, as the menus are named.
+    fn screen_named(self, name: &str) -> Option<&'static str> {
+        let (_, names) = SCREENS.iter().find(|(known, _)| *known == name)?;
+        Some(names[usize::from(self == French)])
+    }
+
+    /// A picture of the game: the screen where it is, or else the name of its file.
+    pub fn picture(self, name: &str, screen: Option<&str>) -> String {
+        let file = name.rsplit('/').next().unwrap_or(name);
+        let Some(screen) = screen else { return file.to_owned() };
+        let screen = self.screen_named(screen).unwrap_or(screen);
+        // The phone has a picture for each of its colors.
+        match file.rsplit_once('_') {
+            Some((_, letter)) if letter.len() == 1 => format!("{screen} {letter}"),
+            _ => screen.to_owned(),
         }
     }
 
@@ -1111,21 +1132,21 @@ impl Language {
 }
 
 /// The screens where the words of the pictures are, in French.
-const SCREENS: [(&str, &str); 14] = [
-    ("Title screen", "Écran titre"),
-    ("Save screen", "Sauvegarde"),
-    ("Load screen", "Chargement"),
-    ("Quick load screen", "Chargement rapide"),
-    ("Menu and key guide", "Menu et touches"),
-    ("Chapter list", "Liste des chapitres"),
-    ("Picture gallery", "Galerie d’images"),
-    ("Movie gallery", "Galerie de vidéos"),
-    ("Music player", "Musiques"),
-    ("Glossary", "Glossaire"),
-    ("Backlog", "Historique"),
-    ("Phone", "Téléphone"),
-    ("Help, keyboard and mouse", "Aide, clavier et souris"),
-    ("Help, controller", "Aide, manette"),
+const SCREENS: [(&str, [&str; 2]); 14] = [
+    ("Title screen", ["Title screen", "Écran titre"]),
+    ("Save screen", ["Save", "Sauvegarder"]),
+    ("Load screen", ["Load", "Charger"]),
+    ("Quick load screen", ["Quick load", "Charger (rapide)"]),
+    ("Menu and key guide", ["In-game menu", "Menu en jeu"]),
+    ("Chapter list", ["Ending list", "Liste des fins"]),
+    ("Picture gallery", ["Picture gallery", "Galerie d’images"]),
+    ("Movie gallery", ["Movie gallery", "Galerie de vidéos"]),
+    ("Music player", ["Music player", "Musiques"]),
+    ("Glossary", ["Glossary", "Glossaire"]),
+    ("Backlog", ["Backlog", "Historique"]),
+    ("Phone", ["Phone", "Téléphone"]),
+    ("Help, keyboard and mouse", ["Help: keyboard", "Aide\u{a0}: clavier"]),
+    ("Help, controller", ["Help: controller", "Aide\u{a0}: manette"]),
 ];
 
 /// The languages that most translations are in, in their own words. Arabic and Thai are not there: the

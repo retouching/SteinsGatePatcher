@@ -170,12 +170,17 @@ pub(super) fn way_back() -> Id {
     Id::unique("way back")
 }
 
-/// How far something is, in a line as thin as a thread.
-pub(super) fn thread(ui: &Ui, place: Rect, share: f64) {
+/// Height of the line under a picture that tells how far it is.
+pub(super) const THREAD: f32 = 3.0;
+
+/// How far something is, in a line as thin as a thread. Its light has a heart, as that of the tubes.
+pub(super) fn thread(ui: &Ui, left_top: Pos2, width: f32, share: f64) {
+    let place = Rect::from_min_size(left_top, vec2(width, THREAD));
     ui.painter().rect_filled(place, 1, theme::CASE_EDGE);
     if share > 0.0 {
-        let end = place.left() + (place.width() * share as f32).max(2.0);
-        ui.painter().rect_filled(place.with_max_x(end), 1, theme::GLOW);
+        let lit = place.with_max_x(place.left() + (width * share as f32).max(THREAD));
+        ui.painter().rect_filled(lit, 1, theme::GLOW);
+        ui.painter().rect_filled(lit.shrink(1.0), 0, theme::CORE);
     }
 }
 
