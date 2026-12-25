@@ -506,10 +506,10 @@ impl Language {
     pub fn other_draft_help(self, draft: &str, file: &str) -> String {
         match self {
             English => format!(
-                "Your draft of this translation is version {draft}, and this file is version {file}. If you start from the file, your draft stays in the list."
+                "Your draft of this translation is version\u{a0}{draft}, and this file is version\u{a0}{file}. If you start from the file, your draft stays in the list."
             ),
             French => format!(
-                "Votre brouillon de cette traduction est en version {draft}, et ce fichier en version {file}. Si vous partez du fichier, votre brouillon reste dans la liste."
+                "Votre brouillon de cette traduction est en version\u{a0}{draft}, et ce fichier en version\u{a0}{file}. Si vous partez du fichier, votre brouillon reste dans la liste."
             ),
         }
     }

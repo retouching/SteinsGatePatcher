@@ -9,7 +9,7 @@ Play STEINS;GATE in your language, or translate it.
 ## Features
 
 - Finds the game in your Steam libraries
-- Installs a translation in one click, from a `.zip` or a folder
+- Installs a translation in one click, from a `.sgpatch` file
 - Puts the original game back in one click
 - Shows how much of the game is translated
 
@@ -29,8 +29,8 @@ Get the latest version for [Windows](https://github.com/retouching/SteinsGatePat
 
 ## Play
 
-1. Download a translation. This project does not include any.
-2. Click **Add** and select it.
+1. Download a translation: it is a `.sgpatch` file. This project does not include any.
+2. Click **Add** and choose the file.
 3. Click **Install**, then start the game.
 
 **Restore the original** removes it. Your saves are never touched.
@@ -40,8 +40,8 @@ If something goes wrong, see the [guide for players](docs/playing.md).
 ## Translate
 
 1. Click **Add** > **Start a translation…**. The program takes all the texts out of your copy of the game.
-2. Write in the studio, alone, with others or with an AI agent.
-3. Try it in the game, then export a `.zip` for the players.
+2. Write in the studio, alone, with others or with an AI agent. It saves as you type.
+3. Try it in the game, then export a `.sgpatch` file for the players.
 
 The [guide for translators](docs/translating.md) explains the rest.
 

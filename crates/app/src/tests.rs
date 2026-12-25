@@ -976,8 +976,9 @@ fn pictures_of_the_window() {
         still("other-draft-fr", French, USUAL, |app| {
             add_a_draft(app);
             let list = &app.found.as_ref().unwrap().translations;
-            let [file, draft] =
+            let [file, mut draft] =
                 [0, 3].map(|number: usize| (list[number].0.clone(), list[number].1.as_ref().unwrap().clone()));
+            draft.1.version = "0.6".into();
             app.selected = Some(file.0.clone());
             app.dialog = Some(Dialog::OtherDraft { draft, file });
         }),

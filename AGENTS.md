@@ -1,6 +1,6 @@
 # SteinsGatePatcher
 
-A desktop program for Windows and Linux. It installs a fan translation into STEINS;GATE (Steam, app 412830, English version) and puts the original back. Translations are separate projects, loaded from a folder or a `.zip`.
+A desktop program for Windows and Linux. It installs a fan translation into STEINS;GATE (Steam, app 412830, English version) and puts the original back. Translations are separate projects: players get a `.sgpatch` file, and translators write in a folder, the draft.
 
 ## Layout
 

@@ -4,6 +4,8 @@ What a translation is made of, and what the game can show. The studio handles mo
 
 ## Files
 
+A draft is a folder with these files:
+
 | Path | Content |
 |---|---|
 | `patch.toml` | Name, language, version, authors |
@@ -21,7 +23,7 @@ What a translation is made of, and what the game can show. The studio handles mo
 
 The studio sorts the texts by screen. Those of `interface.po` and `pictures.po` are in **Menus**, **Phone** or **Glossary**.
 
-`notes.md` and `originals/` stay out of the `.zip` for the players. Never share `originals/`: these pictures belong to the game.
+The `.sgpatch` file for the players is a zip of this folder, without `notes.md`, `originals/` and what your other programs leave there. Never share `originals/`: these pictures belong to the game.
 
 The texts are PO files. [Poedit](https://poedit.net) opens them, and so do Weblate and most translation tools:
 

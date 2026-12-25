@@ -13,7 +13,7 @@
 | `markup` | Turns a string into text with `{tags}`, and back |
 | `catalog` | Lists every text to translate, as files, contexts and notes |
 | `po` | Reads, writes and updates PO files |
-| `translation` | Finds translations in a folder or a zip, reads `patch.toml` and the files, makes the `.zip` for the players |
+| `translation` | Finds translations in a folder or a file, reads `patch.toml` and the files, makes the `.sgpatch` for the players |
 | `texts` | Matches the entries with the game, checks them, writes the new strings |
 | `drawing`, `glyphs` | Draws the missing letters, and chooses the glyphs that hold them |
 | `image` | PNG, and DXT5 textures |
@@ -21,7 +21,7 @@
 | `captions`, `retouch` | The words drawn in the pictures: `captions.toml` says where they are and what they look like, `retouch` erases them and writes others |
 | `patch` | Everything that a translation changes, archive by archive |
 | `install` | Installs, restores, and says what is installed |
-| `template` | Writes a new translation from the texts of the game |
+| `template` | Writes a new folder, from the texts of the game or from a `.sgpatch` |
 | `project` | A translation open in the studio: reads, checks, writes, searches |
 | `scene`, `letters`, `screen` | Draws what the game shows for a text or a picture |
 | `menus` | The screens outside of the scenes: which pictures and which texts they show, and where. One submodule for each part of the game |
@@ -45,6 +45,14 @@ An entry of a PO file belongs to a text when the file name, the context and the 
 
 `preview` gives what a text shows, `preview_of_menu` a screen of a menu with the place of its texts, and a `Screen` draws them on any thread. The archives are closed after each drawing: Windows does not replace a file that is open.
 
+### Files and drafts
+
+A `.sgpatch` is a zip whose files are at the root, `patch.toml` first. `Files::shared` says what goes in it: only the kinds of files that the patcher reads or that go with them, never `notes.md` nor `originals/`. A file is read by its content, so a zip of a folder works too, but the window and the guides only speak of `.sgpatch`.
+
+A draft is a folder, and the only place where texts are written. The program keeps them in `%LOCALAPPDATA%\SteinsGatePatcher\drafts` on Windows and `$XDG_DATA_HOME/SteinsGatePatcher/drafts` on Linux, by default `~/.local/share`. A folder that the user adds from elsewhere is a draft too. The program never deletes one.
+
+**Edit the texts** on a file opens its draft: the one that has the same name, the same language, and the same version or a later one. Without any, `unpack` makes one. If the file is more recent than the draft, the window asks.
+
 ### Files in the game folder
 
 Everything is in `<game>/SteinsGatePatcher/`:
@@ -59,7 +67,7 @@ An archive of the game is only replaced by renaming a complete file over it. An 
 
 ### Limits
 
-`translation.rs` caps what it reads: 64 MB per file, 20,000 files, 8 levels of folders. Zip entries are read one by one and never extracted to the disk.
+`translation.rs` caps what it reads: 64 MB per file, 20,000 files, 8 levels of folders. Zip entries are read one by one. Only `unpack` writes them on the disk, in a new folder, 4 GB at most, and `is_plain` refuses the paths that leave it.
 
 ## Window
 
@@ -70,7 +78,7 @@ An archive of the game is only replaced by renaming a complete file over it. An 
 | `studio` | The state of the studio. Its submodules draw it: `view` (bar, screen), `parts` (Dialogue, Menus…), `sets` (chapters and scenes), `menus` (the cards), `texts`, `pictures` |
 | `studio/viewer` | A thread that draws the screen, the cards and the thumbnails |
 | `dialogs`, `widgets` | What opens in the middle of the window, and the parts that several pages share |
-| `task` | One worker thread, one job at a time: `Look`, `Check`, `Install`, `Restore`, `Create`, `Edit` |
+| `task` | One worker thread, one job at a time: `Look`, `Check`, `Install`, `Restore`, `Create`, `Unpack`, `Edit` |
 | `meter`, `nixie` | The divergence meter that shows the translated share |
 | `theme` | Colors, fonts, buttons |
 | `language` | Every text, in English and French |
@@ -117,8 +125,8 @@ The tool `guide` answers with `docs/texts.md`, which is part of the program.
 
 The window and the agents share the translation folder, the game and the settings. In the folder of the settings:
 
-- `config.toml`: read again before each change, then written whole
-- `lock`: held by the window, so that a second one does not open
+- `config.toml`: read again before each change, then written whole. `settings.lock` is held meanwhile
+- `lock`: held by the window, so that a second one does not open. What the second one was asked to open goes in `given`, in the settings, and the first one takes it when it comes back to the front
 - `game.lock`: held to look at the game, install, restore, open or create a translation
 - `texts.lock`: held to write in a translation. After 3 seconds, the wait is over
 

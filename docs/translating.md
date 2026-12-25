@@ -4,9 +4,9 @@ The game has about 317,000 words: the story, Rintaro’s phone, the message boar
 
 ## Create a translation
 
-Click **Add** > **Start a translation…**, write a name and a language, then choose where to put it. The program copies all the texts of your game into a new folder and opens it in the studio.
+Click **Add** > **Start a translation…**, write a name and a language, then click **Start**. The program copies all the texts of your game into a draft and opens it in the studio. The draft stays on your computer. Players get a `.sgpatch` file, that you export when you want to.
 
-To go on with a translation that exists, add its folder to the list and click **Edit the texts**. If you only have a `.zip`, extract it first.
+To go on with a translation that exists, add its `.sgpatch` file to the list and click **Edit the texts**. The studio makes a draft from it, and leaves the file as it is.
 
 ## Translate
 
@@ -28,7 +28,7 @@ The studio does not start the game. Some colors and the exact place of the lette
 
 ### While you write
 
-The studio saves as you type. It writes under your text what is wrong with it: too long for the box, a broken tag, a letter that the font lacks.
+The studio saves your draft as you type. It writes under your text what is wrong with it: too long for the box, a broken tag, a letter that the font lacks.
 
 | Key | What it does |
 |---|---|
@@ -55,13 +55,15 @@ For anything else, open **Pictures**, choose a picture and click **Save as a PNG
 
 Click the name of your translation at the top of the studio, then **Notes…**. Write there what everyone must follow: names, tone, words to keep the same. Players never see it.
 
-A translation is a folder of text files, one per scene, so it works well as a Git project. Poedit and Weblate open the files too. The studio shows what the others change in the folder, and only writes the texts that you edit.
+A draft is a folder of text files, one per scene, so it works well as a Git project. Poedit and Weblate open the files too. **Open the folder** shows it, next to **Edit the texts**. You can move it where you want, then add it again with **Add** > **Choose a translation folder…**. The others do the same with their copy.
+
+The studio shows what the others change in the folder, and only writes the texts that you edit.
 
 If a file is damaged, for example by a merge in Git, the studio shows the line to repair and leaves the file alone.
 
 ## Translate with an AI agent
 
-An AI agent such as Claude Code can use the studio by itself. It reads the scenes with who speaks, writes the translations, looks at the screen to check the line breaks, searches the game, translates the pictures and makes the `.zip`.
+An AI agent such as Claude Code can use the studio by itself. It reads the scenes with who speaks, writes the translations, looks at the screen to check the line breaks, searches the game, translates the pictures and makes the `.sgpatch` file.
 
 1. Click the name of your translation at the top of the studio, then **Translate with an AI agent…**.
 2. Copy the command for Claude Code and run it in a terminal. For another agent, copy the settings instead (MCP).
@@ -80,9 +82,9 @@ In the list of translations, a button like **3 problems** shows what is wrong in
 ## Share it
 
 1. Click the name of your translation at the top of the studio, then **Details…**, and raise the version. Keep the same name, or players will not see it as an update.
-2. Click **Export…** and send the `.zip` file. The `.zip` that GitHub makes of a project works too.
+2. Click **Export…** and send the `.sgpatch` file.
 
-One `.zip` can hold several translations, each in its own folder.
+This file has all your texts and pictures, even those to review, so it is also a backup. Only the notes stay with you.
 
 ## When the game changes
 

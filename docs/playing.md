@@ -4,6 +4,8 @@
 
 Windows shows this message for programs that it does not know yet. Click **More info**, then **Run anyway**.
 
+If your antivirus removes the program, check that you took it from the [releases page](https://github.com/retouching/SteinsGatePatcher/releases/latest), update the antivirus and scan the file again. If it still finds something, [tell us](https://github.com/retouching/SteinsGatePatcher/issues) the name that it gives.
+
 ## The game is not found
 
 SteinsGatePatcher looks in all your Steam libraries. If your game is somewhere else, it asks for the folder: right-click the game in Steam, then **Manage** > **Browse local files** to see where it is. Choose the folder that contains `Game.exe`.
@@ -14,7 +16,9 @@ STEINS;GATE 0, STEINS;GATE ELITE and the other games of the series do not work.
 
 ## Adding a translation
 
-Click **Add** and select a `.zip` file or a folder. You do not need to unzip it. You can also drop it on the window, except on Linux with Wayland.
+A translation is a `.sgpatch` file. Click **Add** and choose it. You can also drop it on the window, except on Linux with Wayland.
+
+To open these files with a double-click, right-click one of them, then **Open with**, and choose SteinsGatePatcher.
 
 Do not move the file afterwards: SteinsGatePatcher reads it from where it is. If you moved it, add it again.
 
