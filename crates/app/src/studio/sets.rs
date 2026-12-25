@@ -1,8 +1,8 @@
 //! What the texts are listed by: the files of the story, and the menus of the game.
 
 use eframe::egui::{
-    Color32, FontId, Id, Pos2, Rect, Response, RichText, Role, ScrollArea, Sense, Stroke, TextStyle, TextWrapMode, Ui,
-    WidgetInfo, WidgetText, pos2, vec2,
+    Align, Color32, FontId, Id, Pos2, Rect, Response, RichText, Role, ScrollArea, Sense, Stroke, TextStyle,
+    TextWrapMode, Ui, WidgetInfo, WidgetText, pos2, vec2,
 };
 
 use super::view::{View, is_low};
@@ -125,7 +125,7 @@ impl View<'_> {
                         entry.request_focus();
                     }
                     if is_current && (is_waiting || is_away) {
-                        entry.scroll_to_me(Some(eframe::egui::Align::Center));
+                        entry.scroll_to_me(Some(Align::Center));
                     }
                     if entry.clicked() {
                         chosen = Some(Set::File(file));

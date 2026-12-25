@@ -37,7 +37,11 @@ pub fn status(server: &mut Server, _: &Arguments) -> Answer {
             let (Info { name, version, .. }, share) = (&installed.translation, ENGLISH.percent(installed.share));
             writeln!(out, "Installed: {name}, version {version}, {share} translated.")
         }
-        State::Incomplete(_) => writeln!(out, "Installed: a part of a translation. {}", ENGLISH.incomplete_help()),
+        State::Incomplete(_) => writeln!(
+            out,
+            "Installed: a part of a translation. Steam replaced some of the files, or an installation was cut short. \
+             Tell the user, who can ask you to install again or to restore the original."
+        ),
     };
     if server.open.is_none() && server.folder.is_none() {
         write_translations(&mut out, server);

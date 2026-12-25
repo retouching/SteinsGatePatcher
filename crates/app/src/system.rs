@@ -67,6 +67,10 @@ impl Chooser {
 /// Shows a folder in the file manager.
 pub fn open_folder(path: &Path) {
     let folder = if path.is_dir() { path } else { path.parent().unwrap_or(path) };
+    // The tests click on everything, and nobody wants their folders on the screen.
+    if cfg!(test) {
+        return;
+    }
     let program = if cfg!(windows) {
         "explorer"
     } else if cfg!(target_os = "macos") {
@@ -99,8 +103,8 @@ pub fn fit_a_small_screen(ctx: &Context) {
 pub fn respect_the_wish_for_calm(ctx: &Context) {
     let ctx = ctx.clone();
     std::thread::spawn(move || {
-        if is_motion_unwanted() == Some(true) {
-            theme::calm(&ctx);
+        if let Some(is_wanted) = is_motion_unwanted() {
+            theme::calm(&ctx, is_wanted);
             ctx.request_repaint();
         }
     });
@@ -124,7 +128,11 @@ fn is_motion_unwanted() -> Option<bool> {
     };
     let wish = read("org.freedesktop.appearance", "reduced-motion").and_then(|wish| u32::try_from(wish).ok());
     let has_animations = || bool::try_from(read("org.gnome.desktop.interface", "enable-animations")?).ok();
-    wish.filter(|&wish| wish == 1).map(|_| true).or_else(|| Some(!has_animations()?))
+    match wish {
+        Some(1) => Some(true),
+        // Outside of GNOME, only the common setting tells that the motion is wanted again.
+        _ => has_animations().map(|has| !has).or(wish.map(|_| false)),
+    }
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]

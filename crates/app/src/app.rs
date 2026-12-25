@@ -566,7 +566,7 @@ impl App {
     /// The keyboard never stays on something that left the window: the main button takes it.
     pub fn catch_the_keyboard(&mut self, ctx: &Context) {
         let has_it = ctx.memory(Memory::focused).is_some();
-        let is_left = ctx.input(|input| input.pointer.any_pressed() || input.key_pressed(Key::Escape));
+        let is_left = ctx.input(|input| input.pointer.any_pressed() || input.key_pressed(Key::Tab));
         self.is_keyboard_lost = !has_it && !is_left && (self.is_keyboard_lost || self.had_the_keyboard);
         self.had_the_keyboard = has_it;
         if !self.is_keyboard_lost || self.dialog.is_some() {

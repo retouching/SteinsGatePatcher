@@ -8,7 +8,7 @@ mod texts;
 mod tools;
 mod translation;
 
-use std::io::{BufRead, Write};
+use std::io::{BufRead, ErrorKind, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::channel;
@@ -48,8 +48,9 @@ before you go on.
 3. `show_texts` draws some of them as the game does. Look at the scene to know where the characters \
 are, and at the line breaks.
 
-Names, nicknames, catchphrases and technical words must stay the same in the whole game. `search` finds \
-how they were translated. Keep what you decide with `write_notes`: the next agent starts from there.
+Names, nicknames, catchphrases and technical words must be translated the same way in the whole game. \
+`search` finds how they were translated. Add what you decide after the notes that exist, with `write_notes`: the next \
+agent starts from there.
 
 `install` and `restore_game` change the game of the user: only call them when the user asks. No tool \
 starts the game or touches its saves. The texts and the pictures belong to the game: do not publish them \
@@ -76,7 +77,15 @@ struct Refusal(String);
 
 impl From<Error> for Refusal {
     fn from(error: Error) -> Self {
-        Self(ENGLISH.error_in_the_studio(&error))
+        match error {
+            // An agent that has a terminal would stop the game, and what was not saved in it.
+            Error::GameRunning => "The game is open. Ask the user to save and close it, then try again.".into(),
+            Error::Io { path, source } if source.kind() == ErrorKind::PermissionDenied => Self(format!(
+                "This file cannot be changed: {}. Ask the user to close the programs that use it, then try again.",
+                path.display()
+            )),
+            error => Self(ENGLISH.error_in_the_studio(&error)),
+        }
     }
 }
 

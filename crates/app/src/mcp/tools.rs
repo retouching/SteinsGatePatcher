@@ -212,7 +212,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "write_notes",
         title: "Write the notes",
-        description: "Writes the notes of the translators: names, tone, words to keep the same, what is left to do. Players never see them, and status shows them.",
+        description: "Writes the notes of the translators: names, tone, words to always translate the same way, what is left to do. Without add, it replaces what the translators wrote. Players never see them, and status shows them.",
         effect: Effect::Replaces,
         fields: &[
             needed("notes", Kind::Text, "The notes, in Markdown."),
@@ -227,7 +227,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "edit_details",
         title: "Edit the details",
-        description: "Changes what players read about the translation. What is not given stays as it is. Raise the version before you share a new one. The name must stay the same: this is how an update is recognized.",
+        description: "Changes what players read about the translation. What is not given stays as it is. Raise the version before you share a new one. The name and the language must stay the same: this is how an update is recognized.",
         effect: Effect::Writes,
         fields: &[
             optional("name", Kind::Text, "Its name in the list of the players."),

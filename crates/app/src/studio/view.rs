@@ -136,7 +136,8 @@ impl View<'_> {
         let (state, color) = state(self.studio, t);
         let state = format!("{} · {state}", t.translated(self.studio.share()));
         let heading = widgets::heading(ui, area, &self.studio.project.info().name, (&state, color));
-        widgets::menu(&heading, RectAlign::BOTTOM_START, |ui| {
+        let name = self.studio.project.info().name.clone();
+        widgets::menu(&heading, &name, RectAlign::BOTTOM_START, |ui| {
             self.menu_item(ui, t.details(), Action::Details);
             self.menu_item(ui, t.notes(), Action::Notes);
             self.menu_item(ui, t.with_an_agent(), Action::Agent);
@@ -146,7 +147,7 @@ impl View<'_> {
     }
 
     fn menu_item(&mut self, ui: &mut Ui, label: &str, action: Action) {
-        if widgets::menu_item(ui, label).clicked() {
+        if widgets::menu_item(ui, true, label).clicked() {
             self.actions.push(action);
         }
     }
@@ -196,7 +197,8 @@ impl View<'_> {
             Message::Removed(_) => (alone(t.original_is_back()), Some((t.put_yours_back(), Answer::PutBack))),
             Message::Replaced(_) => (alone(t.another_picture()), Some((t.put_former_back(), Answer::PutBack))),
         };
-        widgets::announce(ui, "message", &format!("{title} {help}"), is_bad);
+        let said = if help.is_empty() { title.clone() } else { format!("{title}. {help}") };
+        widgets::announce(ui, &format!("message {}", self.studio.told), &said, is_bad);
         let background = ui.painter().add(Shape::Noop);
         let mut is_closed = !self.is_behind && ui.input(|input| input.key_pressed(Key::Escape));
         let content = Rect::from_min_max(area.min + vec2(14.0, 5.0), pos2(area.right() - 6.0, area.bottom()));
@@ -240,7 +242,8 @@ impl View<'_> {
             }
             None => self.studio.message = None,
         }
-        self.studio.takes_focus = true;
+        // The button is still there for one more try.
+        self.studio.takes_focus = self.studio.message.is_none() || ui.input(|input| input.pointer.any_click());
     }
 
     /// Goes back to the texts from the large screen.
@@ -342,10 +345,19 @@ impl View<'_> {
         let stage = &self.studio.stage;
         if let Some(picture) = stage.picture.as_ref().filter(|picture| picture.is_page) {
             let size = picture.texture.resolution_vec2() / pixels;
+            // What is longer than the band can take the keyboard, to go down in it.
+            let long = (size.y > area.height() + 1.0).then(|| {
+                let long = ui.interact(area, ui.scope_id().with("band"), Sense::focusable_noninteractive());
+                long.widget_info(|| WidgetInfo::labeled(Role::ScrollView, true, self.t.game_font()));
+                long
+            });
             let list = ScrollArea::vertical().auto_shrink(false).id_salt(("band", self.studio.current));
             let list = list.scroll_bar_rect(area.shrink2(vec2(0.0, 9.0)));
             within_color(ui, area, theme::WALL_TOP, |ui| {
                 list.show(ui, |ui| {
+                    if long.as_ref().is_some_and(Response::has_focus) {
+                        widgets::scroll_by_keys(ui);
+                    }
                     let room = vec2(ui.available_width(), size.y.max(area.height()));
                     let (room, _) = ui.allocate_exact_size(room, Sense::hover());
                     let start = pos2(room.left(), room.center().y - size.y / 2.0).round_to_pixels(pixels);
@@ -353,6 +365,9 @@ impl View<'_> {
                     ui.painter().image(picture.texture.id(), Rect::from_min_size(start, size), uv, Color32::WHITE);
                 })
             });
+            if let Some(long) = long {
+                theme::focus_ring_inside(ui, &long, theme::PANEL);
+            }
         }
         self.failure(ui, area);
         area

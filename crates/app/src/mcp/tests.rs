@@ -325,3 +325,14 @@ fn sees_what_the_others_write() {
     assert_has(&agent.call("list_files", json!({})), &["! text/story/00-prologue/SG00_01.po, line 1"]);
     assert_eq!(fs::read_to_string(&path).unwrap(), "msgid “Me.”");
 }
+
+#[test]
+fn tells_an_agent_what_to_do_next() {
+    let mut agent = Agent::at_work();
+    let answer = agent.call("write_texts", json!({ "file": "SG00_01", "texts": { "1": "“Kiu {link}estas{/link}?”" } }));
+    assert_has(&answer, &["The original has no {link}…{/link}: remove them."]);
+    assert_has(&format!("{:?}", Refusal::from(Error::GameRunning)), &["Ask the user to save and close it"]);
+    let path = agent.game.root().join("USRDIR/script.mpk");
+    let held = Error::Io { path, source: std::io::ErrorKind::PermissionDenied.into() };
+    assert_has(&format!("{:?}", Refusal::from(held)), &["script.mpk", "Ask the user"]);
+}

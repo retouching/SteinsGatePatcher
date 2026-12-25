@@ -98,8 +98,8 @@ texts! {
     more: "More actions", "Autres actions";
     window_language: "Language of the window", "Langue de la fenêtre";
     pictures: "Pictures", "Images";
-    problems_help: "They are for the author of the translation. You can play anyway.",
-        "Ils concernent l’auteur de la traduction. Vous pouvez jouer quand même.";
+    problems_help: "This list is for the author of the translation. You can play anyway.",
+        "Cette liste est pour l’auteur de la traduction. Vous pouvez jouer quand même.";
     copy_list: "Copy the list", "Copier la liste";
     list_copied: "List copied", "Liste copiée";
     edit: "Edit the texts", "Modifier les textes";
@@ -117,6 +117,7 @@ texts! {
     not_saved_title: "Your last texts are not saved", "Vos derniers textes ne sont pas enregistrés";
     try_again: "Try again", "Réessayer";
     quit_anyway: "Quit without saving", "Quitter sans enregistrer";
+    back_to_the_studio: "Back to the studio", "Revenir au studio";
     export: "Export…", "Exporter…";
     search: "Search the whole game", "Chercher dans tout le jeu";
     clear: "Clear", "Effacer";
@@ -129,7 +130,7 @@ texts! {
     nothing_found: "No text has these words.", "Aucun texte ne contient ces mots.";
     nothing_found_here: "No text of this filter has these words.", "Aucun texte de ce filtre ne contient ces mots.";
     look_in_all: "Look in all the texts", "Chercher dans tous les textes";
-    nothing_to_do: "Everything is translated here.", "Tout est traduit ici.";
+    nothing_to_do: "Nothing left to translate here.", "Plus rien à traduire ici.";
     nothing_to_review: "Nothing to review here.", "Rien à revoir ici.";
     no_problem: "No problem here.", "Aucun problème ici.";
     go_there: "Go to the first one", "Aller au premier";
@@ -157,7 +158,7 @@ texts! {
     game_font: "Game font", "Police du jeu";
     enlarge: "Enlarge the screen", "Agrandir l’écran";
     reduce: "Reduce (Esc)", "Réduire (Échap)";
-    large_help: "Ctrl + ↓ and Ctrl + ↑ change the text", "Ctrl + ↓ et Ctrl + ↑ changent de texte";
+    large_help: "Ctrl + ↓ and Ctrl + ↑ go to another text", "Ctrl + ↓ et Ctrl + ↑ changent de texte";
     previous_screen: "Previous screen", "Écran précédent";
     next_screen: "Next screen", "Écran suivant";
 
@@ -173,8 +174,8 @@ texts! {
     nothing_replaced: "No picture is replaced yet.", "Aucune image n’est encore remplacée.";
     is_replaced: "Replaced", "Remplacée";
     is_ignored: "Ignored", "Ignorée";
-    replaced_help: "The game shows your picture instead of the original.",
-        "Le jeu montre votre image à la place de l’originale.";
+    replaced_help: "Your picture takes the place of the original.",
+        "Votre image prend la place de l’originale.";
     same_words: "The same words can be in other pictures. They change there too.",
         "Les mêmes mots peuvent être dans d’autres images. Ils y changent aussi.";
     without_words: "This picture has no words to translate. You can put your own in its place.",
@@ -185,9 +186,9 @@ texts! {
     save_picture_help: "Goes in the “originals” folder of the translation, to draw over it.",
         "Va dans le dossier « originals » de la traduction, pour dessiner par-dessus.";
     restore_picture: "Back to the original", "Revenir à l’originale";
-    original_is_back: "The game shows the original again.", "Le jeu montre à nouveau l’originale.";
+    original_is_back: "The original is back.", "L’originale est de retour.";
     put_yours_back: "Put yours back", "Remettre la vôtre";
-    another_picture: "Another picture has taken the place of yours.", "Une autre image a pris la place de la vôtre.";
+    another_picture: "Your new picture has taken the place of the former one.", "Votre nouvelle image a pris la place de l’ancienne.";
     put_former_back: "Put the former one back", "Remettre l’ancienne";
     not_put_back: "Your picture could not be put back", "Votre image n’a pas pu être remise";
     one_picture: "Drop one picture at a time.", "Déposez une seule image à la fois.";
@@ -231,7 +232,7 @@ texts! {
     website: "Website", "Site web";
     description: "Description", "Description";
     ignored: "Ignored: the original stays in the game", "Ignorés : l’original reste dans le jeu";
-    to_check: "Installed, but worth a look", "Installés, mais à vérifier";
+    to_check: "Worth a look: these texts go in the game anyway", "À vérifier : ces textes vont quand même dans le jeu";
 }
 
 impl Language {
@@ -370,18 +371,18 @@ impl Language {
     pub fn problems(self, count: usize) -> String {
         match (self, count) {
             (English, 1) => "1 problem".into(),
-            (English, _) => format!("{count} problems"),
+            (English, _) => format!("{} problems", self.number(count)),
             (French, 1) => "1 problème".into(),
-            (French, _) => format!("{count} problèmes"),
+            (French, _) => format!("{} problèmes", self.number(count)),
         }
     }
 
     pub fn pictures_replaced(self, count: usize) -> String {
         match (self, count) {
             (English, 1) => "1 picture replaced".into(),
-            (English, _) => format!("{count} pictures replaced"),
+            (English, _) => format!("{} pictures replaced", self.number(count)),
             (French, 1) => "1 image remplacée".into(),
-            (French, _) => format!("{count} images remplacées"),
+            (French, _) => format!("{} images remplacées", self.number(count)),
         }
     }
 
@@ -459,8 +460,8 @@ impl Language {
         let mut left = String::new();
         if to_review > 0 {
             left += &match self {
-                English => format!(", {to_review} to review"),
-                French => format!(", {to_review} à revoir"),
+                English => format!(", {} to review", self.number(to_review)),
+                French => format!(", {} à revoir", self.number(to_review)),
             };
         }
         if wrong > 0 {
@@ -469,15 +470,22 @@ impl Language {
         left
     }
 
-    /// What is lost if the window closes now. The notes are the only thing left when no text has changed.
-    pub fn would_be_lost(self, texts: usize) -> String {
-        match (self, texts) {
-            (English, 0) => "If you quit now, what you wrote is lost.".into(),
-            (English, 1) => "If you quit now, 1 text is lost.".into(),
-            (English, _) => format!("If you quit now, {} texts are lost.", self.number(texts)),
-            (French, 0) => "Si vous quittez maintenant, ce que vous avez écrit est perdu.".into(),
-            (French, 1) => "Si vous quittez maintenant, 1 texte est perdu.".into(),
-            (French, _) => format!("Si vous quittez maintenant, {} textes sont perdus.", self.number(texts)),
+    /// What is lost if the window closes now.
+    pub fn would_be_lost(self, texts: usize, has_notes: bool) -> String {
+        let count = self.number(texts);
+        match (self, texts, has_notes) {
+            (English, 0, _) => "If you quit now, your last notes are lost.".into(),
+            (English, 1, false) => "If you quit now, 1 text is lost.".into(),
+            (English, _, false) => format!("If you quit now, {count} texts are lost."),
+            (English, 1, true) => "If you quit now, 1 text and your last notes are lost.".into(),
+            (English, _, true) => format!("If you quit now, {count} texts and your last notes are lost."),
+            (French, 0, _) => "Si vous quittez maintenant, vos dernières notes sont perdues.".into(),
+            (French, 1, false) => "Si vous quittez maintenant, 1 texte est perdu.".into(),
+            (French, _, false) => format!("Si vous quittez maintenant, {count} textes sont perdus."),
+            (French, 1, true) => "Si vous quittez maintenant, 1 texte et vos dernières notes sont perdus.".into(),
+            (French, _, true) => {
+                format!("Si vous quittez maintenant, {count} textes et vos dernières notes sont perdus.")
+            }
         }
     }
 
@@ -608,9 +616,9 @@ impl Language {
     pub fn and_others(self, count: usize) -> String {
         match self {
             English if count == 1 => "and 1 more: copy the list to see it".into(),
-            English => format!("and {count} more: copy the list to see them"),
+            English => format!("and {} more: copy the list to see them", self.number(count)),
             French if count == 1 => "et 1 autre : copiez la liste pour le voir".into(),
-            French => format!("et {count} autres : copiez la liste pour les voir"),
+            French => format!("et {} autres : copiez la liste pour les voir", self.number(count)),
         }
     }
 
@@ -656,12 +664,18 @@ impl Language {
             }
             (Error::Io { path, source }, French) => texts("Un fichier est inaccessible", &self.refusal(path, source)),
             (Error::NotAGame(path), English) => texts(
-                "The game is not in this folder",
-                &format!("Choose the folder that contains Game.exe. It is not in {}.", short(path)),
+                "The game was not found here",
+                &format!(
+                    "Choose the folder of STEINS;GATE that contains Game.exe. If this is the one, verify the integrity of the game files in Steam: {}",
+                    short(path)
+                ),
             ),
             (Error::NotAGame(path), French) => texts(
-                "Le jeu n’est pas dans ce dossier",
-                &format!("Choisissez le dossier qui contient Game.exe. Il n’est pas dans {}.", short(path)),
+                "Le jeu est introuvable ici",
+                &format!(
+                    "Choisissez le dossier de STEINS;GATE qui contient Game.exe. Si c’est bien celui-ci, vérifiez l’intégrité des fichiers du jeu dans Steam : {}",
+                    short(path)
+                ),
             ),
             (Error::GameRunning, English) => texts("The game is open", "Close it, then try again."),
             (Error::GameRunning, French) => texts("Le jeu est ouvert", "Fermez-le, puis réessayez."),
@@ -703,11 +717,17 @@ impl Language {
             ),
             (Error::NotATranslation(path), English) => texts(
                 "This is not a translation",
-                &format!("Choose a .sgpatch file. There is no translation in {}.", short(path)),
+                &format!(
+                    "Choose a .sgpatch file. If this is one, download it again: no translation was found in {}.",
+                    short(path)
+                ),
             ),
             (Error::NotATranslation(path), French) => texts(
                 "Ce n’est pas une traduction",
-                &format!("Choisissez un fichier .sgpatch. Il n’y a pas de traduction dans {}.", short(path)),
+                &format!(
+                    "Choisissez un fichier .sgpatch. Si c’en est un, téléchargez-le à nouveau\u{a0}: aucune traduction n’a été trouvée dans {}.",
+                    short(path)
+                ),
             ),
             (Error::NewerFormat(_), English) => {
                 texts("This translation needs a newer version of SteinsGatePatcher", "")
@@ -861,11 +881,13 @@ impl Language {
             (ProblemKind::NestedTag(outer, inner), French) => {
                 format!("{{{inner}}} est dans {{{outer}}}. Écrivez {{/{outer}}} avant.")
             }
+            (ProblemKind::Links(0), English) => "The original has no {link}…{/link}: remove them.".into(),
             (ProblemKind::Links(count), English) => {
-                format!("The original has {count} {{link}}…{{/link}}: keep them all.")
+                format!("The original has {count} {{link}}…{{/link}}: write the same number.")
             }
+            (ProblemKind::Links(0), French) => "L’original n’a pas de {link}…{/link} : retirez-les.".into(),
             (ProblemKind::Links(count), French) => {
-                format!("L’original a {count} {{link}}…{{/link}} : gardez-les tous.")
+                format!("L’original a {count} {{link}}…{{/link}} : écrivez-en autant.")
             }
             (ProblemKind::BoardTooLong { lines, room }, English) => {
                 format!("This message takes {lines} lines and has room for {room}.")
@@ -886,10 +908,10 @@ impl Language {
                 format!("Cette page est plus longue de {percent} % que la plus longue du jeu.")
             }
             (ProblemKind::MissingCharacter(c), English) => {
-                format!("The font has no “{c}”. Add a font file to the translation.")
+                format!("The font has no “{c}”. Put one that has it in the “font” folder.")
             }
             (ProblemKind::MissingCharacter(c), French) => {
-                format!("La police n’a pas de « {c} ». Ajoutez un fichier de police à la traduction.")
+                format!("La police n’a pas de « {c} ». Mettez-en une qui l’a dans le dossier « font ».")
             }
             (ProblemKind::BadPicture(_), English) => "This picture cannot be read. Save it again as a PNG.".into(),
             (ProblemKind::BadPicture(_), French) => {

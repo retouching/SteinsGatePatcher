@@ -85,9 +85,13 @@ impl Window {
 impl eframe::App for Window {
     fn logic(&mut self, ctx: &Context, _: &mut eframe::Frame) {
         system::fit_a_small_screen(ctx);
+        let is_back = ctx.input(|input| input.events.contains(&Event::WindowFocused(true)));
+        if is_back {
+            system::respect_the_wish_for_calm(ctx);
+        }
         match self {
             Self::App(app, _) => app.update(ctx),
-            Self::Second(_, has_given) if ctx.input(|input| input.events.contains(&Event::WindowFocused(true))) => {
+            Self::Second(_, has_given) if is_back => {
                 let had_given = *has_given;
                 *self = Self::open(Vec::new());
                 if let Self::Second(_, has_given) = self {

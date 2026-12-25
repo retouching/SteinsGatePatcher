@@ -4,8 +4,8 @@ use std::path::Path;
 
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{
-    Align, FontId, Frame, Key, Label, Layout, Margin, Response, RichText, ScrollArea, Sense, Shape, TextEdit, Ui, pos2,
-    vec2,
+    Align, FontId, Frame, Key, Label, Layout, Margin, Rect, Response, RichText, ScrollArea, Sense, Shape, TextEdit, Ui,
+    pos2, vec2,
 };
 use sgp_engine::{Info, Location, Problem};
 
@@ -56,6 +56,8 @@ pub struct Form {
     failure: Option<String>,
     /// This has just come, and may be out of view.
     is_new_failure: bool,
+    /// How many times it failed: the same words are said again.
+    failures: u32,
 }
 
 /// What a form cannot do without.
@@ -263,7 +265,8 @@ fn show_form(ui: &Ui, t: Language, form: &mut Form, studio: Option<&mut Studio>,
             answer = Some(Answer::GiveUp);
         }
         widgets::announce(ui, "changes", if is_leaving { t.save_changes() } else { "" }, false);
-        widgets::announce(ui, "failure", form.failure.as_deref().unwrap_or_default(), true);
+        let failure = format!("failure {}", form.failures);
+        widgets::announce(ui, &failure, form.failure.as_deref().unwrap_or_default(), true);
         if is_leaving {
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 ui.add(Label::new(theme::strong(t.save_changes())).truncate());
@@ -285,6 +288,7 @@ fn show_form(ui: &Ui, t: Language, form: &mut Form, studio: Option<&mut Studio>,
                 };
                 form.failure = studio.set_info(info).err().map(|error| t.error_in_the_studio(&error));
                 (form.is_new_failure, form.is_leaving) = (form.failure.is_some(), false);
+                form.failures += 1;
                 return form.is_new_failure;
             }
             (form.is_tried, form.is_leaving) = (true, false);
@@ -309,7 +313,7 @@ fn show_form(ui: &Ui, t: Language, form: &mut Form, studio: Option<&mut Studio>,
 }
 
 /// The name of a language in the field of its code, at the right, and the common ones to pick from.
-fn own_name_of_the_language(ui: &mut Ui, t: Language, area: eframe::egui::Rect, code: &mut String) {
+fn own_name_of_the_language(ui: &mut Ui, t: Language, area: Rect, code: &mut String) {
     let field = area.with_max_x(area.right() - 36.0);
     let name = language::own_name(code);
     if name != code.as_str() {
@@ -319,11 +323,11 @@ fn own_name_of_the_language(ui: &mut Ui, t: Language, area: eframe::egui::Rect, 
         widgets::line_of(ui, RichText::new(name).color(theme::FAINT), pos2(left, field.center().y), room);
     }
     let button = widgets::icon_in_a_field(ui, area, Icon::Down, t.common_languages());
-    widgets::menu_under(area, &button, |ui| {
+    widgets::menu_under(area, &button, t.common_languages(), |ui| {
         // Half a line at the end shows that the list goes on.
         ScrollArea::vertical().auto_shrink([false, true]).max_height(242.0).show(ui, |ui| {
             for (known, name) in COMMON {
-                if widgets::menu_item(ui, name).clicked() {
+                if widgets::menu_item(ui, true, name).clicked() {
                     *code = known.to_owned();
                 }
             }
@@ -409,21 +413,23 @@ fn show_unsaved(ui: &Ui, t: Language, studio: &mut Studio, actions: &mut Vec<Act
     let content = |ui: &mut Ui| {
         ui.set_width(ui.available_width());
         ui.add(Label::new(theme::body(reason).color(theme::TEXT)).wrap());
-        ui.add(Label::new(theme::body(t.would_be_lost(studio.project.changes()))).wrap());
+        let lost = t.would_be_lost(studio.project.changes(), studio.has_unsaved_notes());
+        ui.add(Label::new(theme::body(lost)).wrap());
         None
     };
-    let mut answer = None;
+    let (mut answer, mut is_back) = (None, false);
     let buttons = |ui: &mut Ui| {
         let again = theme::button(ui, Kind::Primary, t.try_again());
         if again.clicked() {
             answer = Some(Action::SaveAndQuit);
         }
+        is_back = theme::button(ui, Kind::Quiet, t.back_to_the_studio()).clicked();
         if theme::button(ui, Kind::Quiet, t.quit_anyway()).clicked() {
             answer = Some(Action::Quit);
         }
         Some(again)
     };
-    let is_left = dialog(ui, t.not_saved_title(), 520.0, content, buttons);
+    let is_left = dialog(ui, t.not_saved_title(), 520.0, content, buttons) || is_back;
     if is_left {
         studio.message = Some(Message::NotSaved);
     }

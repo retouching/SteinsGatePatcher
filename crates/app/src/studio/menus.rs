@@ -1,8 +1,8 @@
 //! The menus of the game, its mails, its glossary and its message boards, to choose from their pictures.
 
 use eframe::egui::{
-    Color32, Context, FontId, Id, Key, Modifiers, Pos2, Rect, Response, Role, ScrollArea, Sense, Stroke, StrokeKind,
-    TextureHandle, TextureOptions, Ui, pos2, vec2,
+    Color32, Context, FontId, Id, Key, Modifiers, Pos2, Rect, Response, RichText, Role, ScrollArea, Sense, Stroke,
+    StrokeKind, TextureHandle, TextureOptions, Ui, pos2, vec2,
 };
 use eframe::epaint::RectShape;
 use sgp_engine::Result;
@@ -138,7 +138,7 @@ impl View<'_> {
         let below = Rect::from_x_y_ranges(picture.x_range(), picture.bottom() + 4.0..=picture.bottom() + 6.0);
         thread(ui, below, progress.coverage.share());
         let font = FontId::new(13.0, theme::medium());
-        let title = eframe::egui::RichText::new(&name).font(font).color(theme::TEXT);
+        let title = RichText::new(&name).font(font).color(theme::TEXT);
         line_of(ui, title, pos2(inside.left(), picture.bottom() + 17.0), inside.width());
         let below = pos2(inside.left(), picture.bottom() + 34.0);
         line_of(ui, theme::small_figures(ui, &share, theme::FAINT), below, inside.width());

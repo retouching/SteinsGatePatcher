@@ -12,6 +12,9 @@ use eframe::egui::{
 };
 use egui_system_font_provider::SystemFontProvider;
 
+/// How long the controls take to change, in seconds.
+const MOTION: f32 = 0.12;
+
 /// The wall behind the meter.
 pub const WALL_TOP: Color32 = Color32::from_rgb(9, 7, 6);
 pub const WALL: Color32 = Color32::from_rgb(20, 15, 12);
@@ -90,7 +93,7 @@ pub fn install(ctx: &Context) {
             ..ScrollStyle::thin()
         };
         style.interaction.selectable_labels = false;
-        style.animation_time = 0.12;
+        style.animation_time = MOTION;
 
         let visuals = &mut style.visuals;
         visuals.override_text_color = None;
@@ -131,13 +134,16 @@ pub fn install(ctx: &Context) {
     });
 }
 
-/// Stops what moves without being needed: some people feel sick when things move.
-pub fn calm(ctx: &Context) {
-    ctx.data_mut(|data| data.insert_temp(Id::unique("calm"), true));
+/// Stops what moves without being needed, or starts it again: some people feel sick when things move.
+pub fn calm(ctx: &Context, is_wanted: bool) {
+    if is_calm(ctx) == is_wanted {
+        return;
+    }
+    ctx.data_mut(|data| data.insert_temp(Id::unique("calm"), is_wanted));
     ctx.all_styles_mut(|style| {
-        style.animation_time = 0.0;
-        style.scroll_animation = ScrollAnimation::none();
-        style.visuals.text_cursor.blink = false;
+        style.animation_time = if is_wanted { 0.0 } else { MOTION };
+        style.scroll_animation = if is_wanted { ScrollAnimation::none() } else { ScrollAnimation::default() };
+        style.visuals.text_cursor.blink = !is_wanted;
     });
 }
 

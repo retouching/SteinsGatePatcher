@@ -37,7 +37,8 @@ impl View<'_> {
         let rest = rest.with_min_y(rest.top() + 6.0);
         let (header, rest) = rest.split_top_bottom_at_y(rest.top() + self.height_of_the_header(ui));
         let found = self.studio.is_searching().then(|| t.texts_found(self.studio.rows.len()));
-        widgets::announce(ui, "found", found.as_deref().unwrap_or_default(), false);
+        let nothing = if self.studio.rows.is_empty() { self.why_no_row() } else { String::new() };
+        widgets::announce(ui, "found", found.as_deref().unwrap_or(&nothing), false);
         if let Some(found) = found {
             caption(ui, theme::body(found), header.left_center() + vec2(8.0, 0.0), header.width() - 16.0);
         } else {
@@ -108,7 +109,26 @@ impl View<'_> {
         }
     }
 
-    /// Why the list is empty: what is looked for can be somewhere else in the game.
+    /// The words of the empty list. What is looked for can be somewhere else in the game.
+    fn why_no_row(&self) -> String {
+        let (t, studio) = (self.t, &*self.studio);
+        let here = match studio.filter {
+            _ if studio.is_unreadable(studio.current.file) => t.unreadable_file(),
+            Filter::All | Filter::ToDo => t.nothing_to_do(),
+            Filter::ToReview => t.nothing_to_review(),
+            Filter::Problems => t.no_problem(),
+        };
+        match self.elsewhere() {
+            0 => here.to_owned(),
+            texts => format!("{here}\n{}", t.elsewhere(texts)),
+        }
+    }
+
+    /// How many texts the filter keeps outside of the list.
+    fn elsewhere(&self) -> usize {
+        if self.studio.filter == Filter::All { 0 } else { self.studio.wanted_elsewhere() }
+    }
+
     fn no_row(&mut self, ui: &mut Ui) {
         let (t, studio) = (self.t, &mut *self.studio);
         if studio.is_searching() {
@@ -119,20 +139,9 @@ impl View<'_> {
             }
             return;
         }
-        let here = match studio.filter {
-            _ if studio.is_unreadable(studio.current.file) => t.unreadable_file(),
-            Filter::All | Filter::ToDo => t.nothing_to_do(),
-            Filter::ToReview => t.nothing_to_review(),
-            Filter::Problems => t.no_problem(),
-        };
-        match studio.wanted_elsewhere() {
-            texts if texts > 0 && studio.filter != Filter::All => {
-                let text = format!("{here}\n{}", t.elsewhere(texts));
-                if widgets::nothing(ui, &text, Some(t.go_there())) {
-                    studio.go_to_wanted();
-                }
-            }
-            _ => _ = widgets::nothing(ui, here, None),
+        let way_out = (self.elsewhere() > 0).then_some(t.go_there());
+        if widgets::nothing(ui, &self.why_no_row(), way_out) {
+            self.studio.go_to_wanted();
         }
     }
 
@@ -216,7 +225,10 @@ impl View<'_> {
     pub(super) fn editor(&mut self, ui: &mut Ui, area: Rect) {
         let (header, rest) = area.split_top_bottom_at_y(area.top() + 30.0);
         let (panels, footer) = rest.split_top_bottom_at_y(rest.bottom() - 36.0);
-        let panels = Rect::from_min_max(panels.min + vec2(0.0, 6.0), panels.max - vec2(0.0, 6.0));
+        let mut panels = Rect::from_min_max(panels.min + vec2(0.0, 6.0), panels.max - vec2(0.0, 6.0));
+        if let Some(problem) = &self.studio.project.line(self.studio.current).problem {
+            panels.max.y -= explain(ui, panels, &self.t.problem(problem)) + 6.0;
+        }
         let right = panels.with_min_x(column(panels));
         self.editor_header(ui, header);
         self.original(ui, panels.with_max_x(right.left() - 10.0));
@@ -388,12 +400,12 @@ impl View<'_> {
         let place = self.studio.current;
         let line = self.studio.project.line(place);
         let (is_draft, translation) = (line.is_draft, line.translation.clone());
-        let problem = line.problem.as_ref().map(|problem| t.problem(problem));
+        let is_wrong = line.problem.is_some();
         let original = self.studio.project.original(place).text.to_owned();
         let has_words = ui.max_rect().right() - column(ui.max_rect()) >= NARROW;
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             // The light is on what comes next, once there is something to keep.
-            let is_done = !translation.is_empty() && problem.is_none();
+            let is_done = !translation.is_empty() && !is_wrong;
             let is_last = self.studio.next(true).is_none();
             let kind = if is_done { Kind::Primary } else { Kind::Secondary };
             let next = theme::button_if(ui, !is_last, kind, t.next(), vec2(0.0, 36.0));
@@ -402,14 +414,11 @@ impl View<'_> {
             }
             let last = if self.studio.is_searching() { t.last_found() } else { t.last_text() };
             widgets::explain(next, if is_last { last } else { t.next_help() });
-            let review = ui.add_enabled_ui(!translation.is_empty(), |ui| widgets::toggle(ui, t.to_review(), is_draft));
-            let review = review.inner.on_disabled_hover_text(t.write_first());
+            let review = widgets::toggle(ui, !translation.is_empty(), t.to_review(), is_draft);
             if review.clicked() {
                 self.studio.write(place, &translation, !is_draft);
             }
-            if !translation.is_empty() {
-                widgets::explain(review, t.to_review_help());
-            }
+            widgets::explain(review, if translation.is_empty() { t.write_first() } else { t.to_review_help() });
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 let copy = if has_words {
@@ -417,9 +426,13 @@ impl View<'_> {
                     widgets::explain(button, t.copy_original_help())
                 } else {
                     let button = widgets::icon_alone(ui, Icon::Copy, t.copy_original());
-                    widgets::explain(button, &format!("{}\n{}", t.copy_original(), t.copy_original_help()))
+                    let button =
+                        widgets::show_name(button, &format!("{}\n{}", t.copy_original(), t.copy_original_help()));
+                    ui.ctx().accesskit_node_builder(button.id, |node| node.set_description(t.copy_original_help()));
+                    button
                 };
                 if copy.clicked() {
+                    self.remember(ui, place, &translation);
                     self.studio.write(place, &original, is_draft);
                     self.studio.takes_focus = true;
                 }
@@ -429,16 +442,24 @@ impl View<'_> {
                         self.insert(ui, &tag);
                     }
                 }
-                if let Some(problem) = problem {
-                    explain(ui, &problem);
-                }
             });
         });
+    }
+
+    /// Ctrl + Z gives this text back, even if the keyboard was never in the field: egui only follows a field
+    /// that has it.
+    fn remember(&self, ui: &Ui, place: Place, text: &str) {
+        let mut state = TextEdit::load_state(ui.ctx(), field_id(place)).unwrap_or_default();
+        let mut undoer = state.undoer();
+        undoer.add_undo(&(state.cursor.char_range().unwrap_or_default(), text.to_owned()));
+        state.set_undoer(undoer);
+        state.store(ui.ctx(), field_id(place));
     }
 
     /// Puts a tag where the cursor is, around the selected words.
     fn insert(&mut self, ui: &Ui, tag: &str) {
         let place = self.studio.current;
+        self.remember(ui, place, &self.studio.project.line(place).translation);
         let line = self.studio.project.line(place);
         let (is_draft, text): (_, Vec<char>) = (line.is_draft, line.translation.chars().collect());
         let mut state = TextEdit::load_state(ui.ctx(), field_id(place)).unwrap_or_default();
@@ -492,19 +513,16 @@ pub(super) fn column(area: Rect) -> f32 {
     (area.center().x + 5.0).round()
 }
 
-/// What is wrong with a translation, on two lines at most, against what follows.
-fn explain(ui: &mut Ui, problem: &str) {
-    const MARK: f32 = 16.0;
-    let area = ui.available_rect_before_wrap();
+/// What is wrong with a translation, at the bottom of an area. Returns the height it takes.
+fn explain(ui: &mut Ui, area: Rect, problem: &str) -> f32 {
+    const MARK: f32 = 18.0;
     let text = RichText::new(problem).small().color(theme::BAD);
-    let text = widgets::lines_of(ui, text, area.width() - MARK - 14.0, 2);
+    let text = widgets::lines_of(ui, text, area.width() - MARK - 2.0, usize::MAX);
     let size = text.size();
-    let place = Rect::from_min_size(
-        pos2(area.right() - size.x - 6.0, area.center().y - size.y / 2.0),
-        vec2(size.x + 1.0, size.y),
-    );
-    warning(ui, pos2(place.left() - 9.0, place.top() + size.y / text.rows.len().max(1) as f32 / 2.0));
-    within(ui, place, |ui| ui.add(Label::new(text)).on_hover_text(problem));
+    let place = Rect::from_min_size(pos2(area.left() + MARK, area.bottom() - size.y), size + vec2(1.0, 0.0));
+    warning(ui, pos2(area.left() + 9.0, place.top() + size.y / text.rows.len().max(1) as f32 / 2.0));
+    within(ui, place, |ui| ui.add(Label::new(text)));
+    size.y
 }
 
 /// The tags of a text, once each. Those that go around some words are shown as `{tip}…{/tip}`.

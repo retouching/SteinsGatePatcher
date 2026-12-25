@@ -7,9 +7,10 @@ use std::time::Duration;
 use eframe::egui::accesskit::{self, Live};
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{
-    Align, AsIdSalt, Button, Color32, EventFilter, Frame, Galley, Id, Key, Label, Layout, Margin, Modal, Modifiers,
-    Popup, Pos2, Rect, RectAlign, Response, RichText, Role, ScrollArea, Sense, Shape, Stroke, StrokeKind, TextEdit,
-    TextStyle, TextWrapMode, Ui, UiBuilder, UiStackInfo, Vec2, WidgetInfo, WidgetText, pos2, vec2,
+    Align, AsIdSalt, Button, Color32, EventFilter, Frame, Galley, Id, Key, Label, Layout, Margin, Memory, Modal,
+    Modifiers, Popup, PopupKind, Pos2, Rect, RectAlign, Response, RichText, Role, ScrollArea, Sense, Shape, Stroke,
+    StrokeKind, TextEdit, TextStyle, TextWrapMode, Ui, UiBuilder, UiStackInfo, Vec2, WidgetInfo, WidgetText, pos2,
+    vec2,
 };
 
 use crate::theme::{self, Kind};
@@ -53,7 +54,9 @@ pub fn show_name(response: Response, name: &str) -> Response {
 /// egui only shows these words to the mouse.
 fn show_to_the_keyboard(response: &Response, words: &str) {
     if theme::has_keyboard(response) && !response.hovered() && !Popup::is_any_open(&response.ctx) {
-        response.show_tooltip_ui(|ui| {
+        // Not the id that egui gives to it: the menu of the same button would have it too.
+        let id = response.id.with("words for the keyboard");
+        Popup::from_response(response).id(id).kind(PopupKind::Tooltip).show(|ui| {
             ui.set_max_width(ui.spacing().tooltip_width);
             ui.label(words);
         });
@@ -74,6 +77,25 @@ pub fn scroll_by_page(ui: &Ui) {
     if pages != 0.0 {
         // Some lines stay, to go on reading from there.
         ui.scroll_with_delta(vec2(0.0, pages * (room - 40.0).max(20.0)));
+    }
+}
+
+/// The same with the arrows too, for a part that has the keyboard and nothing to choose in it.
+pub fn scroll_by_keys(ui: &Ui) {
+    const LINE: f32 = 27.0;
+    if let Some(id) = ui.memory(Memory::focused) {
+        let filter = EventFilter { vertical_arrows: true, ..EventFilter::default() };
+        ui.memory_mut(|memory| memory.set_focus_lock_filter(id, filter));
+    }
+    let room = ui.clip_rect().height();
+    let delta = ui.input_mut(|input| {
+        let mut count = |key| input.count_and_consume_key(Modifiers::NONE, key) as f32;
+        let lines = count(Key::ArrowUp) - count(Key::ArrowDown);
+        let pages = count(Key::PageUp) - count(Key::PageDown);
+        lines * LINE + pages * (room - LINE).max(LINE)
+    });
+    if delta != 0.0 {
+        ui.scroll_with_delta(vec2(0.0, delta));
     }
 }
 
@@ -242,7 +264,9 @@ pub fn dialog(
     remember(ui, response.response.id.with("height"), response.response.rect.height());
     let was_there = ui.memory(|memory| memory.areas().visible_last_frame(&response.response.layer_id));
     // The keyboard never leaves the dialog: Escape can take it away from a field without closing anything.
-    let is_lost = ui.memory(|memory| memory.focused().is_none()) && !Popup::is_any_open(ui.ctx());
+    // On the way from the last control to the first one, nothing has it either.
+    let is_on_its_way = ui.input(|input| input.key_pressed(Key::Tab));
+    let is_lost = ui.memory(|memory| memory.focused().is_none()) && !is_on_its_way && !Popup::is_any_open(ui.ctx());
     if let Some(first) = response.inner.as_ref().filter(|_| !was_there || is_lost) {
         first.request_focus();
     }
@@ -287,39 +311,66 @@ pub fn line_of_buttons(ui: &mut Ui, id: impl AsIdSalt, buttons: impl FnOnce(&mut
 }
 
 /// A menu next to its button. The keyboard goes back to the button when it closes.
-pub fn menu(button: &Response, align: RectAlign, items: impl FnOnce(&mut Ui)) {
-    show_menu(button, Popup::menu(button).align(align), items);
+pub fn menu(button: &Response, name: &str, align: RectAlign, items: impl FnOnce(&mut Ui)) {
+    show_menu(button, name, Popup::menu(button).align(align), items);
 }
 
 /// The same under a field, and as wide as it.
-pub fn menu_under(field: Rect, button: &Response, items: impl FnOnce(&mut Ui)) {
+pub fn menu_under(field: Rect, button: &Response, name: &str, items: impl FnOnce(&mut Ui)) {
     let popup = Popup::menu(button).anchor(field).width(field.width());
-    show_menu(button, popup.align(RectAlign::BOTTOM_START), items);
+    show_menu(button, name, popup.align(RectAlign::BOTTOM_START), items);
 }
 
-fn show_menu(button: &Response, popup: Popup<'_>, items: impl FnOnce(&mut Ui)) {
-    let popup = popup.gap(4.0);
+/// Where the menu that opens with the keyboard asks its first line to take it.
+fn first_line() -> Id {
+    Id::unique("first line of the menu")
+}
+
+fn show_menu(button: &Response, name: &str, popup: Popup<'_>, items: impl FnOnce(&mut Ui)) {
+    let popup = popup.gap(4.0).accessible_name(name);
     let (id, was_open) = (popup.get_id(), popup.is_open());
+    if !was_open && button.clicked() && !button.ctx.input(|input| input.pointer.any_click()) {
+        button.ctx.data_mut(|data| data.insert_temp(first_line(), true));
+    }
     popup.show(|ui| {
         ui.spacing_mut().button_padding.x = 10.0;
         ui.spacing_mut().item_spacing.y = 2.0;
         items(ui);
     });
-    if was_open && !Popup::is_id_open(&button.ctx, id) {
+    let is_open = Popup::is_id_open(&button.ctx, id);
+    button.ctx.accesskit_node_builder(button.id, |node| {
+        node.set_has_popup(accesskit::HasPopup::Menu);
+        node.set_expanded(is_open);
+    });
+    if was_open && !is_open {
         button.request_focus();
     }
 }
 
 /// A line of a menu.
-pub fn menu_item(ui: &mut Ui, label: &str) -> Response {
+pub fn menu_item(ui: &mut Ui, is_ready: bool, label: &str) -> Response {
     /// What the roundness of the menu leaves at this distance from its edge.
     const ROUND: u8 = 4;
-    let button = Button::new(label).corner_radius(ROUND).min_size(vec2(210.0, 34.0));
+    let sense = if is_ready { Sense::click() } else { Sense::focusable_noninteractive() };
+    let button = Button::new(label).corner_radius(ROUND).min_size(vec2(210.0, 34.0)).sense(sense);
     let add = |ui: &mut Ui| {
         theme::color_the_next_button(ui);
+        if !is_ready {
+            ui.visuals_mut().interact_cursor = None;
+            ui.multiply_opacity(ui.visuals().disabled_alpha());
+        }
         ui.add(button)
     };
     let response = ui.scope(add).inner;
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_role(Role::MenuItem);
+        if !is_ready {
+            node.set_disabled();
+        }
+    });
+    if !ui.is_sizing_pass() && ui.data_mut(|data| data.remove_temp::<bool>(first_line())).is_some() {
+        response.request_focus();
+    }
     theme::focus_ring_inside(ui, &response, ROUND);
     if response.clicked() {
         // egui only does it for the mouse.
@@ -328,17 +379,32 @@ pub fn menu_item(ui: &mut Ui, label: &str) -> Response {
     response
 }
 
-/// Something that is on or off: a ring before its name, with a light in it once it is on.
-pub fn toggle(ui: &mut Ui, label: &str, is_on: bool) -> Response {
+/// Something that is on or off: a ring before its name, with a light in it once it is on. The keyboard can still
+/// come on it when it is not ready, to learn what it waits for.
+pub fn toggle(ui: &mut Ui, is_ready: bool, label: &str, is_on: bool) -> Response {
+    let shown = ui.scope(|ui| {
+        if !is_ready {
+            ui.visuals_mut().interact_cursor = None;
+            ui.multiply_opacity(ui.visuals().disabled_alpha());
+        }
+        ring_and_words(ui, is_ready, label, is_on)
+    });
+    // Outside of what is faded, like the outline of a button.
+    theme::focus_ring(ui, &shown.inner, theme::RADIUS);
+    shown.inner
+}
+
+fn ring_and_words(ui: &mut Ui, is_ready: bool, label: &str, is_on: bool) -> Response {
     const RING: f32 = 5.0;
     const SIDE: f32 = 12.0;
     let color = if is_on { theme::TEXT } else { theme::SOFT };
     let text = WidgetText::from(RichText::new(label).color(color));
     let text = text.into_galley(ui, None, f32::INFINITY, TextStyle::Button);
-    let (start, is_enabled) = (SIDE + 2.0 * RING + 8.0, ui.is_enabled());
-    let (rect, response) = ui.allocate_exact_size(vec2(start + text.size().x + SIDE, 36.0), Sense::click());
-    response.widget_info(|| WidgetInfo::selected(Role::CheckBox, is_enabled, is_on, label));
-    if let Some(fill) = theme::touched(ui, &response, theme::SELECTED) {
+    let start = SIDE + 2.0 * RING + 8.0;
+    let sense = if is_ready { Sense::click() } else { Sense::focusable_noninteractive() };
+    let (rect, response) = ui.allocate_exact_size(vec2(start + text.size().x + SIDE, 36.0), sense);
+    response.widget_info(|| WidgetInfo::selected(Role::CheckBox, is_ready, is_on, label));
+    if let Some(fill) = theme::touched(ui, &response, theme::SELECTED).filter(|_| is_ready) {
         ui.painter().rect_filled(rect, theme::RADIUS, fill);
     }
     let centre = rect.left_center() + vec2(SIDE + RING, 0.0);
@@ -347,7 +413,6 @@ pub fn toggle(ui: &mut Ui, label: &str, is_on: bool) -> Response {
         ui.painter().circle_filled(centre, 2.4, theme::GLOW);
     }
     ui.painter().galley(pos2(rect.left() + start, rect.center().y - text.size().y / 2.0), text, color);
-    theme::focus_ring(ui, &response, theme::RADIUS);
     response
 }
 
@@ -386,12 +451,18 @@ pub fn link(ui: &mut Ui, label: &str, address: &str) {
         ui.spacing_mut().interact_size.y = 0.0;
         ui.spacing_mut().item_spacing.x = 0.0;
         ui.horizontal(|ui| {
+            let room = ui.available_width() - ARROW;
+            let font = TextStyle::Body.resolve(ui.style());
+            let is_cut = ui.painter().layout_no_wrap(label.to_owned(), font, theme::TEXT).size().x > room;
             let link = ui.scope(|ui| {
-                ui.set_max_width(ui.available_width() - ARROW);
+                ui.set_max_width(room);
                 ui.style_mut().wrap_mode = Some(TextWrapMode::Truncate);
                 ui.hyperlink_to(RichText::new(label).underline(), address)
             });
             theme::focus_ring(ui, &link.inner, 4);
+            if is_cut || label != address {
+                show_name(link.inner, address);
+            }
             let (arrow, _) = ui.allocate_exact_size(vec2(ARROW, 16.0), Sense::hover());
             Icon::Out.paint(ui, arrow.center() + vec2(2.0, 0.0), theme::SOFT);
         });
@@ -655,7 +726,8 @@ pub fn copy_button(ui: &mut Ui, kind: Kind, [label, done]: [&str; 2], about: &st
     // As wide as the longest of the two names: nothing moves.
     let width = theme::button_width(ui, label).max(theme::button_width(ui, done));
     let button = theme::sized_button(ui, kind, shown, vec2(width, 36.0));
-    let button = if about.is_empty() { button } else { button.accessible_name(format!("{shown}, {about}")) };
+    let name = if about.is_empty() { label.to_owned() } else { format!("{label}, {about}") };
+    let button = button.accessible_name(name);
     announce(ui, about, if left > 0.0 { done } else { "" }, false);
     if left > 0.0 {
         ui.ctx().request_repaint_after(Duration::from_secs_f64(left));
@@ -709,8 +781,12 @@ pub fn choice<T: Copy + PartialEq>(
     let area = area.shrink(2.0);
     // The words take the room they need, and share what is left.
     let gap = (area.width() - width_of(ui, choices)) / choices.len() as f32;
-    side_by_side(ui, area, about, gap, current, choices, |ui, [rect, _], fill, _| {
+    side_by_side(ui, area, about, gap, current, choices, |ui, [rect, _], fill, is_current| {
         ui.painter().rect_filled(rect, theme::RADIUS - 2, fill);
+        if is_current {
+            let edge = Stroke::new(1.0, theme::EDGE);
+            ui.painter().rect_stroke(rect, theme::RADIUS - 2, edge, StrokeKind::Inside);
+        }
     })
 }
 

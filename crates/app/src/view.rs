@@ -267,7 +267,14 @@ impl View<'_> {
         let middle = area.left_top() + vec2(0.0, place.title);
         let shown = widgets::caption(ui, letters, middle, title_room);
         match app.work() {
-            Some((_, share)) => widgets::is_progress(&shown, &title, share),
+            Some((job, share)) => {
+                let work = match job {
+                    Job::Install(..) => t.installing(),
+                    Job::Create(..) | Job::Edit(..) | Job::Unpack(..) => t.opening(),
+                    _ => t.restoring(),
+                };
+                widgets::is_progress(&shown, work, share);
+            }
             None => widgets::is_a_title(&shown, &title),
         }
         if is_a_message {
@@ -366,7 +373,7 @@ impl View<'_> {
                 if !is_free {
                     add = widgets::explain(add, t.wait());
                 }
-                widgets::menu(&add, RectAlign::BOTTOM_END, |ui| {
+                widgets::menu(&add, t.add(), RectAlign::BOTTOM_END, |ui| {
                     self.menu_item(ui, t.choose_translation(), Action::Choose(Choice::Translation));
                     ui.separator();
                     self.menu_item(ui, t.new_translation(), Action::New);
@@ -521,8 +528,18 @@ impl View<'_> {
             if let Some(info) = info {
                 let (kind, label) = self.what_to_install(info);
                 let has_content = matches!(app.report(location), Some(Ok(report)) if !is_empty(report));
-                if main_button(ui, is_free && has_content, kind, label).clicked() {
+                let is_ready = is_free && has_content;
+                let install = main_button(ui, is_ready, kind, label);
+                if install.clicked() {
                     self.actions.push(Action::Install);
+                } else if !is_ready {
+                    let why = match app.report(location) {
+                        _ if !is_free => t.wait().to_owned(),
+                        None => t.checking().to_owned(),
+                        Some(Err(error)) => t.error(error),
+                        Some(Ok(_)) => t.nothing_translated().to_owned(),
+                    };
+                    widgets::explain(install, &why);
                 }
             }
             let mut quiet = vec![(t.open_folder().to_owned(), Action::Open(location.path.clone()))];
@@ -560,9 +577,13 @@ impl View<'_> {
                 }
             } else {
                 let more = widgets::icon_button(ui, Icon::More, t.more());
-                widgets::menu(&more, RectAlign::TOP_END, |ui| {
+                widgets::menu(&more, t.more(), RectAlign::TOP_END, |ui| {
                     for (label, action) in quiet {
                         self.menu_item(ui, &label, action);
+                    }
+                    if !is_free {
+                        // Why some lines are gray: no words show next to them for the keyboard.
+                        ui.label(theme::small(t.wait()));
                     }
                 });
             }
@@ -599,19 +620,18 @@ impl View<'_> {
             within(ui, left, |ui| {
                 ui.with_layout(line, |ui| {
                     ui.label(theme::small(t.game()));
+                    let folder = language::short(game.root());
                     ui.scope(|ui| {
                         ui.set_max_width(ui.available_width() - 110.0);
-                        let folder = language::short(game.root());
-                        ui.add(Label::new(theme::small(folder).color(theme::SOFT)).truncate());
+                        ui.add(Label::new(theme::small(&folder).color(theme::SOFT)).truncate());
                     });
                     let is_ready = app.work().is_none();
                     let label = RichText::new(t.change()).small();
                     let change = theme::button_if(ui, is_ready, Kind::Quiet, label, vec2(0.0, 36.0));
-                    let change = change.accessible_name(t.change_game());
-                    if change.clicked() {
+                    // The line cuts a long folder: it is whole next to the button.
+                    let words = if is_ready { &folder } else { t.wait() };
+                    if widgets::explain(change.accessible_name(t.change_game()), words).clicked() {
                         self.actions.push(Action::Choose(Choice::Game));
-                    } else if !is_ready {
-                        widgets::explain(change, t.wait());
                     }
                 });
             });
@@ -651,9 +671,12 @@ impl View<'_> {
     }
 
     fn menu_item(&mut self, ui: &mut Ui, label: &str, action: Action) {
-        let item = ui.add_enabled_ui(self.can(&action), |ui| widgets::menu_item(ui, label)).inner;
-        if item.on_disabled_hover_text(self.t.wait()).clicked() {
+        let is_ready = self.can(&action);
+        let item = widgets::menu_item(ui, is_ready, label);
+        if item.clicked() {
             self.actions.push(action);
+        } else if !is_ready {
+            item.on_hover_text(self.t.wait());
         }
     }
 }
@@ -733,6 +756,9 @@ fn language_button(ui: &mut Ui, rect: Rect, language: Language, is_current: bool
     let touched = theme::touched(ui, &response, theme::HOVERED);
     if let Some(fill) = if is_current { Some(theme::SELECTED) } else { touched } {
         ui.painter().rect_filled(rect, 8, fill);
+    }
+    if is_current {
+        ui.painter().rect_stroke(rect, 8, Stroke::new(1.0, theme::EDGE), StrokeKind::Inside);
     }
     ui.painter().galley(rect.center() - text.size() / 2.0, text, color);
     response.on_hover_ui(|ui| _ = ui.label(language.name()))

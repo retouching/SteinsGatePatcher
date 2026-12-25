@@ -157,6 +157,10 @@ pub struct Studio {
     pub message: Option<Message>,
     /// Why the texts or the notes could not be saved the last time.
     pub unsaved: Option<Error>,
+    /// How many times someone was told that the last action failed: the same words are said again.
+    pub told: u32,
+    /// The picture that has just taken the place of the one of the game: nothing else says it.
+    pub placed: Option<String>,
     /// The folder could not be read the last time.
     is_unread: bool,
     notes: Option<Notes>,
@@ -199,6 +203,8 @@ impl Studio {
             stage: Stage::new(ctx, game),
             message: None,
             unsaved: None,
+            told: 0,
+            placed: None,
             is_unread: false,
             notes: None,
             turns,
@@ -377,7 +383,11 @@ impl Studio {
     }
 
     pub fn is_saved(&self) -> bool {
-        !self.project.is_changed() && self.notes.as_ref().is_none_or(|notes| notes.text == notes.known)
+        !self.project.is_changed() && !self.has_unsaved_notes()
+    }
+
+    pub fn has_unsaved_notes(&self) -> bool {
+        self.notes.as_ref().is_some_and(|notes| notes.text != notes.known)
     }
 
     pub fn save(&mut self) {
@@ -400,6 +410,8 @@ impl Studio {
     /// The same for someone who waits for it: the message comes again.
     pub fn save_and_tell(&mut self) {
         self.unsaved = None;
+        self.message.take_if(|message| matches!(message, Message::NotSaved));
+        self.told += 1;
         self.save();
     }
 
@@ -785,8 +797,13 @@ impl Studio {
     fn change_picture(&mut self, change: impl FnOnce(&mut Project, &str) -> Result<Option<Message>>) {
         let Some(name) = self.gallery.current().map(|picture| picture.name.clone()) else { return };
         let turn = self.turns.texts();
-        self.message = change(&mut self.project, &name).unwrap_or_else(|error| Some(Message::Failed(error)));
+        let message = change(&mut self.project, &name).unwrap_or_else(|error| Some(Message::Failed(error)));
         drop(turn);
+        self.placed = message.is_none().then(|| name.clone());
+        // Texts that are not saved keep their message when there is nothing else to say.
+        if message.is_some() || !matches!(self.message, Some(Message::NotSaved)) {
+            self.message = message;
+        }
         self.gallery.forget(&name);
         self.renew();
     }
@@ -802,7 +819,7 @@ impl Studio {
 
     /// Puts the translation in a file for the players.
     pub fn export(&mut self, chosen: &Path) {
-        self.save();
+        self.save_and_tell();
         if self.is_saved() {
             let file = with_its_extension(chosen);
             // The chooser asked before it gave the name of a file that exists, but not for the name with its extension.

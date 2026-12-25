@@ -273,7 +273,7 @@ fn creates_a_translation_and_shares_it() {
     wait_for_the_studio(&mut window);
     click(&mut window, "SIGN, 0 of 2 translated");
     click(&mut window, "Save as a PNG");
-    window.get_by_label("SIGN.png is in the folder “originals/system”.");
+    assert!(tells(&window, "SIGN.png is in the folder “originals/system”."));
     window.state_mut().chosen(Choice::Picture, folder.join("originals/system/SIGN.png"));
     window.run_steps(4);
     window.get_by_label("SIGN, Replaced");
@@ -304,7 +304,7 @@ fn creates_a_translation_and_shares_it() {
     // The picture comes back as easily as it left.
     click(&mut window, "Back to the original");
     window.get_by_label("SIGN, 0 of 2 translated");
-    assert!(tells(&window, "The game shows the original again."));
+    assert!(tells(&window, "The original is back."));
     click(&mut window, "Put yours back");
     window.get_by_label("SIGN, Replaced");
     click(&mut window, "Back to the original");
@@ -381,7 +381,10 @@ fn the_keyboard_is_enough() {
     settle(&mut window);
     assert_named(&window);
     window.get_by_label("Add").focus();
-    press(&mut window, &[Key::Enter, Key::ArrowDown, Key::ArrowDown, Key::Enter]);
+    // A menu that opens with the keyboard gives it to its first line.
+    press(&mut window, &[Key::Enter]);
+    assert_eq!(focused(&window), "Choose a .sgpatch file…");
+    press(&mut window, &[Key::ArrowDown, Key::Enter]);
     assert_eq!(focused(&window), "Name", "the first field of a new translation");
     assert!(window.query_by_label("Start a translation…").is_none(), "the menu is closed");
     press(&mut window, &[Key::Escape]);
@@ -390,7 +393,7 @@ fn the_keyboard_is_enough() {
     // Escape closes what is in front, one thing at a time.
     window.state_mut().notice = Some(Notice::Failed(Error::GameRunning));
     press(&mut window, &[Key::Enter, Key::Escape]);
-    assert!(window.query_by_label("Choose a translation folder…").is_none());
+    assert!(window.query_by_label("Choose a .sgpatch file…").is_none());
     window.get_by_label("The game is open");
     press(&mut window, &[Key::Escape]);
     assert!(window.query_by_label("The game is open").is_none());
@@ -685,7 +688,7 @@ fn a_filter_goes_on_in_the_other_files() {
     studio.open_set(Set::File(0));
     window.run_steps(3);
     click(&mut window, "To do");
-    window.get_by_label_contains("Everything is translated here.");
+    assert!(tells(&window, "Nothing left to translate here."));
     click(&mut window, "Go to the first one");
     assert_ne!(self::studio(&window).current.file, 0);
     // Words that no text of the filter has are said to be missing from the filter only.
@@ -716,7 +719,7 @@ fn leaves_an_unreadable_file_alone() {
     click(&mut window, "Problems");
     assert_eq!(self::studio(&window).rows, [Place { file: 0, line: 0 }]);
     click(&mut window, "To do");
-    window.get_by_label_contains("texts are elsewhere in the game.");
+    assert!(tells(&window, "texts are elsewhere in the game."));
     let studio = window.state_mut().studio.as_mut().unwrap();
     studio.open_set(Set::File(0));
     window.run_steps(3);

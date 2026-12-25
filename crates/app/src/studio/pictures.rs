@@ -1,10 +1,11 @@
 //! The list of pictures, and what can be done with one of them.
 
 use eframe::egui::{
-    Align, Color32, Id, Label, Layout, Pos2, Rect, Response, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, pos2,
-    vec2,
+    Align, Color32, Id, InputState, Key, Label, Layout, Modifiers, Pos2, Rect, Response, Role, ScrollArea, Sense,
+    Stroke, StrokeKind, Ui, pos2, vec2,
 };
 use eframe::epaint::RectShape;
+use sgp_engine::Place;
 
 use super::WantedPictures;
 use super::texts::column;
@@ -62,6 +63,10 @@ impl View<'_> {
         let count = self.studio.gallery.rows.len();
         if count == 0 {
             self.no_picture(ui);
+            // The filter can have emptied the list, and what is not drawn cannot keep the keyboard.
+            if takes_focus {
+                ui.memory_mut(|memory| memory.request_focus(search_id()));
+            }
             return;
         }
         let gallery = &self.studio.gallery;
@@ -187,6 +192,8 @@ impl View<'_> {
         let size = format!("{} × {}", picture.size.0, picture.size.1);
         caption(ui, theme::small(size).color(theme::SOFT), after, line.right() - after.x);
 
+        let is_placed = picture.own.is_some() && self.studio.placed.as_ref() == Some(&picture.name);
+        widgets::announce(ui, "picture", if is_placed { t.replaced_help() } else { "" }, false);
         let words = self.studio.project.words_in(&picture.name);
         let list = ScrollArea::vertical().auto_shrink(false).id_salt(&picture.name);
         // Away from the round corners.
@@ -207,8 +214,9 @@ impl View<'_> {
                 } else if words.is_empty() {
                     ui.add(Label::new(theme::body(t.without_words())).wrap());
                 } else {
-                    for &place in &words {
-                        self.word(ui, place, column(panel));
+                    for (number, &place) in words.iter().enumerate() {
+                        let next = words.get(number + 1).copied().unwrap_or(place);
+                        self.word(ui, [place, next], column(panel));
                     }
                     ui.add_space(2.0);
                     ui.add(Label::new(theme::small(t.same_words())).wrap());
@@ -232,8 +240,8 @@ impl View<'_> {
         });
     }
 
-    /// One of the words of a picture, and its translation that starts at `middle`.
-    fn word(&mut self, ui: &mut Ui, place: sgp_engine::Place, middle: f32) {
+    /// One of the words of a picture, and its translation that starts at `middle`. The keyboard goes on to the next.
+    fn word(&mut self, ui: &mut Ui, [place, next]: [Place; 2], middle: f32) {
         const HEIGHT: f32 = 32.0;
         let t = self.t;
         let line = self.studio.project.line(place);
@@ -241,24 +249,40 @@ impl View<'_> {
         let is_draft = line.is_draft;
         let problem = line.problem.as_ref().map(|problem| t.problem(problem));
         let original = self.studio.project.original(place).text.to_owned();
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEIGHT), Sense::hover());
-        caption(ui, theme::body(&original), rect.left_center(), middle - rect.left() - 12.0);
-        let edit = widgets::line_edit(&mut text, &original).id_salt(place);
-        let field = rect.with_min_x(middle);
+        // Whole, on as many lines as it takes: two words of a picture can start the same way.
+        let words = widgets::lines_of(ui, theme::body(&original), middle - ui.cursor().left() - 12.0, usize::MAX);
+        let height = HEIGHT.max(words.size().y + 6.0);
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+        let shown = Rect::from_min_size(rect.left_center() - vec2(0.0, words.size().y / 2.0), words.size());
+        within(ui, shown, |ui| ui.add(Label::new(words)));
+        let edit = widgets::line_edit(&mut text, &original).id(word_id(place));
+        let field = Rect::from_center_size(rect.center(), vec2(rect.width(), HEIGHT)).with_min_x(middle);
         let response = widgets::write_line(ui, field, (10, 10), problem.is_some(), edit).accessible_name(&original);
         if response.changed() {
             self.studio.write(place, &text, is_draft);
         }
+        // Taken from the next field, which would leave it too.
+        let is_entered = |input: &mut InputState| input.consume_key(Modifiers::NONE, Key::Enter);
+        if response.lost_focus() && ui.input_mut(is_entered) {
+            ui.memory_mut(|memory| memory.request_focus(word_id(next)));
+        }
         if let Some(problem) = problem {
+            ui.ctx().accesskit_node_builder(response.id, |node| node.set_description(problem.clone()));
             ui.add(Label::new(theme::small(problem).color(theme::BAD)).wrap());
         }
         if is_draft && !text.is_empty() {
             let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::hover());
-            let review = within(ui, line.with_min_x(middle), |ui| widgets::toggle(ui, t.to_review(), true));
+            let review = within(ui, line.with_min_x(middle), |ui| widgets::toggle(ui, true, t.to_review(), true));
             let review = review.accessible_name(format!("{}, {original}", t.to_review()));
             if widgets::explain(review, t.accept_help()).clicked() {
                 self.studio.write(place, &text, false);
+                ui.memory_mut(|memory| memory.request_focus(word_id(next)));
             }
         }
     }
+}
+
+/// The field of a word of a picture.
+fn word_id(place: Place) -> Id {
+    Id::unique(("word", place))
 }
