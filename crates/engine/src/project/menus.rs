@@ -9,7 +9,7 @@ use crate::charset::Style;
 use crate::error::Result;
 use crate::letters::Letters;
 use crate::markup::Piece;
-use crate::menus::{self, Item, Layout, Look, Run};
+use crate::menus::{self, Item, Layout, Look, MenuKind, Run};
 use crate::retouch::Area;
 use crate::scene::{self, Shot};
 use crate::screen::{Content, Layer, Preview, Sheet};
@@ -18,11 +18,7 @@ use crate::texts;
 /// A menu of the game, its mails, its glossary or a page of its message boards.
 #[derive(Debug)]
 pub struct Menu {
-    /// Names it in the language of the program: `options`, `phone-mail`, `board`. The texts that no screen shows are
-    /// in `other`.
-    pub name: &'static str,
-    /// Number of the page, for the message boards.
-    pub number: Option<usize>,
+    pub kind: MenuKind,
     pub section: Section,
     /// What it shows, in the order that it is read.
     pub texts: Vec<Place>,
@@ -111,7 +107,7 @@ impl Menus {
                 Screen { view: View::Layout(layout), texts }
             });
             let screens = screens.filter(|screen| !screen.texts.is_empty()).collect();
-            menus.add(group.name, None, group.section, screens);
+            menus.add(group.kind, group.section, screens);
         }
         menus.add_pages(catalog);
 
@@ -122,11 +118,11 @@ impl Menus {
             if others.is_empty() {
                 continue;
             }
-            match menus.list.iter_mut().find(|menu| menu.name == OTHER && menu.section == texts.section) {
+            match menus.list.iter_mut().find(|menu| menu.kind == MenuKind::Others && menu.section == texts.section) {
                 Some(menu) => menu.texts.extend(others),
                 None => {
                     let (section, screens) = (texts.section, Vec::new());
-                    menus.list.push(Menu { name: OTHER, number: None, section, texts: others, screens });
+                    menus.list.push(Menu { kind: MenuKind::Others, section, texts: others, screens });
                 }
             }
         }
@@ -143,12 +139,12 @@ impl Menus {
         menus
     }
 
-    fn add(&mut self, name: &'static str, number: Option<usize>, section: Section, screens: Vec<Screen>) {
+    fn add(&mut self, kind: MenuKind, section: Section, screens: Vec<Screen>) {
         let mut known = HashSet::new();
         let all = screens.iter().flat_map(|screen| &screen.texts).copied();
         let texts: Vec<_> = all.filter(|&place| known.insert(place)).collect();
         if !texts.is_empty() {
-            self.list.push(Menu { name, number, section, texts, screens });
+            self.list.push(Menu { kind, section, texts, screens });
         }
     }
 
@@ -164,7 +160,7 @@ impl Menus {
             (known.len() > before).then_some(Screen { view: View::Mail(number), texts })
         });
         let screens = screens.collect();
-        self.add("mails", None, Section::Phone, screens);
+        self.add(MenuKind::Mails, Section::Phone, screens);
     }
 
     fn add_words(&mut self, catalog: &Catalog) {
@@ -179,7 +175,7 @@ impl Menus {
             })
         });
         let screens = screens.collect();
-        self.add("words", None, Section::Tips, screens);
+        self.add(MenuKind::Words, Section::Tips, screens);
     }
 
     fn add_pages(&mut self, catalog: &Catalog) {
@@ -190,7 +186,7 @@ impl Menus {
                 Screen { view: View::Page(number, paragraph), texts: place.copied().into_iter().collect() }
             });
             let screens = screens.collect();
-            self.add("board", Some(number + 1), Section::Boards, screens);
+            self.add(MenuKind::Page(number + 1), Section::Boards, screens);
         }
     }
 
@@ -223,8 +219,6 @@ impl Menus {
         self.homes.get(&text).map(|&(menu, _)| self.list[menu].section)
     }
 }
-
-const OTHER: &str = "other";
 
 /// The words of a picture that are in a part of it.
 fn words_in(picture: &str, part: Area) -> impl Iterator<Item = (captions::Id, &'static Words)> {
@@ -409,18 +403,21 @@ mod tests {
     fn every_text_is_on_the_screen_that_shows_it() {
         let folder = Folder::temporary();
         let project = project(&folder);
-        let of = |name: &str| project.menus().iter().find(|menu| menu.name == name).unwrap();
-        assert_eq!(texts(&project, &of("mails").texts), ["Daru", "Trouble", "Where are you?", "Mayuri", "Tutturu!"]);
+        let of = |kind| project.menus().iter().find(|menu| menu.kind == kind).unwrap();
+        assert_eq!(
+            texts(&project, &of(MenuKind::Mails).texts),
+            ["Daru", "Trouble", "Where are you?", "Mayuri", "Tutturu!"]
+        );
         let words = ["Science", "IBN 5100", "An old computer.", "SERN", "They know."];
-        assert_eq!(texts(&project, &of("words").texts), words);
-        let board = of("board");
-        assert_eq!((board.number, board.section, board.screens()), (Some(1), Section::Boards, 3));
-        assert_eq!(texts(&project, &of("phone").texts), ["Open Mailbox"]);
+        assert_eq!(texts(&project, &of(MenuKind::Words).texts), words);
+        let board = of(MenuKind::Page(1));
+        assert_eq!((board.section, board.screens()), (Section::Boards, 3));
+        assert_eq!(texts(&project, &of(MenuKind::Phone).texts), ["Open Mailbox"]);
         // Those of the picture that lists the keys come after it.
-        assert_eq!(texts(&project, &of("tips").texts)[0], "No Data");
+        assert_eq!(texts(&project, &of(MenuKind::Glossary).texts)[0], "No Data");
 
         // The words of a picture that is in no menu are together, with no screen.
-        let other = of("other");
+        let other = of(MenuKind::Others);
         assert_eq!((texts(&project, &other.texts), other.screens()), (vec!["OPEN", "CLOSED"], 0));
         assert_eq!(project.screen_of(other.texts[0]), None);
         assert_eq!(project.menu_of(Place { file: 0, line: 0 }), None, "a scene");
@@ -433,9 +430,12 @@ mod tests {
 
         // The category is on the screen of every word: the current one stays.
         let category = find(&project, "Science");
-        assert_eq!([0, 1, 7].map(|screen| of("words").screen_with(category, screen)), [Some(0), Some(1), Some(0)]);
-        assert_eq!(of("words").screen_with(find(&project, "SERN"), 0), Some(1));
-        assert_eq!(of("words").screen_with(find(&project, "Daru"), 0), None);
+        assert_eq!(
+            [0, 1, 7].map(|screen| of(MenuKind::Words).screen_with(category, screen)),
+            [Some(0), Some(1), Some(0)]
+        );
+        assert_eq!(of(MenuKind::Words).screen_with(find(&project, "SERN"), 0), Some(1));
+        assert_eq!(of(MenuKind::Words).screen_with(find(&project, "Daru"), 0), None);
     }
 
     #[test]

@@ -41,7 +41,7 @@ pub fn groups() -> Vec<Group> {
         text([words(1), example, words(2)], MESSAGE, (WHOLE.2 / 2, WHOLE.3 / 2)),
     ];
     let screens = vec![Layout::new(list), message(TIPS, &[0], &[], 150), Layout::new(found).over(LAB)];
-    vec![Group { name: "tips", section: Section::Tips, screens }]
+    vec![Group { kind: MenuKind::Glossary, section: Section::Tips, screens }]
 }
 
 /// A page about a word.

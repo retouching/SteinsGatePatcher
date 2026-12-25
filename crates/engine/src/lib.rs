@@ -33,6 +33,7 @@ pub use error::{Error, Result, is_held};
 pub use game::Game;
 pub use image::Image;
 pub use install::{Installed, State, check, install, restore, state};
+pub use menus::MenuKind;
 pub use po::Mistake;
 pub use progress::Progress;
 pub use project::{Document, Kept, Line, Menu, Original, Picture, Place, Project, Spot, find_words};

@@ -191,8 +191,8 @@ fn pictures_of_the_menus() {
     let is_translated = std::env::var_os("SGP_TRANSLATION").is_some();
     for number in 0..project.menus().len() {
         let menu = &project.menus()[number];
-        let name = menu.name.to_owned() + &menu.number.map(|page| format!("-{page}")).unwrap_or_default();
-        if !wanted.is_empty() && !wanted.split(',').any(|wanted| wanted == name || wanted == menu.name) {
+        let name = format!("{:?}", menu.kind).to_lowercase().replace(['(', ')'], "");
+        if !wanted.is_empty() && !wanted.split(',').any(|wanted| name.starts_with(wanted)) {
             continue;
         }
         let screens = menu.screens();

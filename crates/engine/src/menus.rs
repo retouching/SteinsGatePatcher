@@ -16,10 +16,46 @@ pub use self::boards::page;
 pub use self::glossary::word;
 pub use self::phone::{MAIL, mail};
 
+/// What a menu is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuKind {
+    Title,
+    /// The one that opens during a scene, and what appears over a scene.
+    Game,
+    Options,
+    Saves,
+    Endings,
+    Album,
+    Movies,
+    Music,
+    Log,
+    Messages,
+    /// What the end of a route gives.
+    Route,
+    Help,
+    Mails,
+    /// The first menu of the phone.
+    Phone,
+    Mailbox,
+    Settings,
+    Ringtones,
+    Wallpapers,
+    Contacts,
+    Calls,
+    /// The words of the glossary, one by one.
+    Words,
+    /// The screen of the glossary without any word, and the messages about it.
+    Glossary,
+    /// A page of the message boards, from 1.
+    Page(usize),
+    /// The texts that no screen shows.
+    Others,
+}
+
 /// The screens of a menu.
 #[derive(Debug)]
 pub struct Group {
-    pub name: &'static str,
+    pub kind: MenuKind,
     pub section: Section,
     pub screens: Vec<Layout>,
 }
@@ -193,10 +229,10 @@ mod tests {
                 for item in &layout.show {
                     let Item::Piece { of, from, to } = item else { continue };
                     let is_known = captions::TABLE.pictures.iter().any(|picture| picture.name == *of);
-                    assert!(is_known || of.starts_with("system/"), "{}: {of}", group.name);
-                    assert!(from.0 < from.2 && from.1 < from.3, "{}: {from:?}", group.name);
+                    assert!(is_known || of.starts_with("system/"), "{:?}: {of}", group.kind);
+                    assert!(from.0 < from.2 && from.1 < from.3, "{:?}: {from:?}", group.kind);
                     let place = Area(to.0, to.1, to.0 + from.width() as i32, to.1 + from.height() as i32);
-                    assert!(place.shared(screen).width() > 0, "{}: {of} is outside of the screen", group.name);
+                    assert!(place.shared(screen).width() > 0, "{:?}: {of} is outside of the screen", group.kind);
                 }
             }
         }

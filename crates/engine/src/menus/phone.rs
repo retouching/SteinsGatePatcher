@@ -27,15 +27,15 @@ const DARU: usize = 85;
 const MAYURI: usize = 83;
 
 pub fn groups() -> Vec<Group> {
-    let menu = |name, screens| Group { name, section: Section::Phone, screens };
+    let menu = |kind, screens| Group { kind, section: Section::Phone, screens };
     vec![
-        menu("phone", (0..4).map(home).collect()),
-        menu("phone-mail", mailbox()),
-        menu("phone-settings", settings()),
-        menu("phone-ringtones", ringtones()),
-        menu("phone-wallpapers", wallpapers()),
-        menu("phone-contacts", contacts()),
-        menu("phone-calls", calls()),
+        menu(MenuKind::Phone, (0..4).map(home).collect()),
+        menu(MenuKind::Mailbox, mailbox()),
+        menu(MenuKind::Settings, settings()),
+        menu(MenuKind::Ringtones, ringtones()),
+        menu(MenuKind::Wallpapers, wallpapers()),
+        menu(MenuKind::Contacts, contacts()),
+        menu(MenuKind::Calls, calls()),
     ]
 }
 

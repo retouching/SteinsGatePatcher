@@ -8,20 +8,20 @@ const THUMBNAILS: &str = "system/ALBUM_THUM";
 const KEYS_OF_A_LIST: Area = Area(28, 1538, 504, 1578);
 
 pub fn groups() -> Vec<Group> {
-    let menu = |name, screens| Group { name, section: Section::Interface, screens };
+    let menu = |kind, screens| Group { kind, section: Section::Interface, screens };
     vec![
-        menu("title", title()),
-        menu("game", game()),
-        menu("options", options()),
-        menu("saves", saves()),
-        menu("endings", vec![endings()]),
-        menu("album", album()),
-        menu("movies", (0..12).map(movies).collect()),
-        menu("music", (0..4).map(music).collect()),
-        menu("log", vec![log(2..9), log(9..15)]),
-        menu("messages", messages()),
-        menu("route", route()),
-        menu("help", help()),
+        menu(MenuKind::Title, title()),
+        menu(MenuKind::Game, game()),
+        menu(MenuKind::Options, options()),
+        menu(MenuKind::Saves, saves()),
+        menu(MenuKind::Endings, vec![endings()]),
+        menu(MenuKind::Album, album()),
+        menu(MenuKind::Movies, (0..12).map(movies).collect()),
+        menu(MenuKind::Music, (0..4).map(music).collect()),
+        menu(MenuKind::Log, vec![log(2..9), log(9..15)]),
+        menu(MenuKind::Messages, messages()),
+        menu(MenuKind::Route, route()),
+        menu(MenuKind::Help, help()),
     ]
 }
 
