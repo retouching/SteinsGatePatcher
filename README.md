@@ -19,7 +19,7 @@ And to translate:
 - The words drawn in the pictures: title screen, options, help
 - Warnings for broken tags, missing letters and lines too long for the dialogue box
 - The accented letters that the game does not have
-- Tools for agents such as Claude Code (MCP)
+- Tools for AI agents such as Claude Code (MCP)
 
 It runs on Windows and Linux, in English and French.
 
@@ -40,7 +40,7 @@ If something goes wrong, see the [guide for players](docs/playing.md).
 ## Translate
 
 1. Click **Add** > **Start a translation…**. The program takes all the texts out of your copy of the game.
-2. Write in the studio, alone, with others or with an agent.
+2. Write in the studio, alone, with others or with an AI agent.
 3. Try it in the game, then export a `.zip` for the players.
 
 The [guide for translators](docs/translating.md) explains the rest.

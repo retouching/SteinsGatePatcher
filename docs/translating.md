@@ -19,13 +19,14 @@ The studio saves as you type. It writes under your text what is wrong with it: t
 | Key | What it does |
 |---|---|
 | Enter | Goes to the next text |
+| Ctrl + Enter | Accepts a text to review, then goes to the next one |
 | Shift + Enter | Breaks the line |
 | Ctrl + ↓ and Ctrl + ↑ | Next text, previous text |
 | Ctrl + F | Searches the whole game |
 
 The search looks in the original and in your translation. Use it to see how you translated a word three chapters ago.
 
-If you are not sure about a text, click **To review**. The game keeps the original until you click it again, and the filter **To review** finds the text later.
+If you are not sure about a text, click **To review**. The game keeps the original until you accept your text, with Ctrl + Enter or with another click. The filter **To review** finds it later, in any scene.
 
 Some texts have `{tags}`, and each place on the screen has a limit. [Texts, pictures and files](texts.md) has the list, with what to do for Cyrillic, Chinese and other alphabets.
 
@@ -33,7 +34,7 @@ Some texts have `{tags}`, and each place on the screen has a limit. [Texts, pict
 
 The words of the title screen, the options and the help are drawn in pictures. Open **Words in pictures** in the list of files and translate them like the rest. The program redraws the pictures with your words.
 
-For anything else, open the **Pictures** tab, choose a picture and click **Save as a PNG**. Draw yours from it at the same size, then click **Replace with a PNG…**.
+For anything else, open the **Pictures** tab, choose a picture and click **Save as a PNG**. Draw yours from it at the same size, then click **Replace…**.
 
 ## Work with others
 
@@ -41,11 +42,13 @@ Click the name of your translation at the top of the studio, then **Notes…**. 
 
 A translation is a folder of text files, one per scene, so it works well as a Git project. Poedit and Weblate open the files too. The studio shows what the others change in the folder, and only writes the texts that you edit.
 
-## Translate with an agent
+If a file is damaged, for example by a merge in Git, the studio shows the line to repair and leaves the file alone.
 
-An agent such as Claude Code can use the studio by itself. It reads the scenes with who speaks, writes the translations, looks at the screen to check the line breaks, searches the game, translates the pictures and makes the `.zip`.
+## Translate with an AI agent
 
-1. Click the name of your translation at the top of the studio, then **Translate with an agent…**.
+An AI agent such as Claude Code can use the studio by itself. It reads the scenes with who speaks, writes the translations, looks at the screen to check the line breaks, searches the game, translates the pictures and makes the `.zip`.
+
+1. Click the name of your translation at the top of the studio, then **Translate with an AI agent…**.
 2. Copy the command for Claude Code and run it in a terminal. For another agent, copy the settings instead (MCP).
 3. Ask it for something, for example “Translate the prologue, then show me its first scene”.
 
@@ -68,4 +71,4 @@ One `.zip` can hold several translations, each in its own folder.
 
 ## When the game changes
 
-If an update of the game changes a text, your translation goes to **To review**, with the old original under the new one. If it changes a picture that you replaced, the game keeps its own until you replace it again. The rest still works.
+If an update of the game changes a text, your translation goes to **To review**, with the old original under the new one. If it changes a picture that you replaced, the game keeps its own until you make yours again from the new one. The rest still works.

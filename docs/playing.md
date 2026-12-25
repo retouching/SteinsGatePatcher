@@ -20,6 +20,8 @@ Do not move the file afterwards: SteinsGatePatcher reads it from where it is. If
 
 If you have several translations, you can put them in a folder named `translations` next to the program. They are added by themselves.
 
+**Remove from the list** does not delete any file.
+
 ## Installing and updating
 
 Close the game, select a translation and click **Install**. The new translation replaces the one that was there.
@@ -41,7 +43,7 @@ Do it before you uninstall the game. If you forgot, delete the `SteinsGatePatche
 | Message | What to do |
 |---|---|
 | The game is open | Close it and try again. If it crashed, check that Steam does not show it as running anymore. |
-| Incomplete installation | Steam replaced some files, usually after an update. Click **Reinstall**, or restore the original. |
+| Incomplete installation | Steam replaced some files, usually after an update, or an installation was cut short. Click **Reinstall**, or restore the original. |
 | The copy of the original files is gone | In Steam, right-click the game, then **Properties** > **Installed Files** > **Verify integrity of game files**. Steam downloads them again. |
 | This translation is for another version of the game | Ask the translator which version it was made for. |
 | This translation needs a newer version of SteinsGatePatcher | [Download it](https://github.com/retouching/SteinsGatePatcher/releases/latest). |

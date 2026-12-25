@@ -71,17 +71,30 @@ An archive of the game is only replaced by renaming a complete file over it. An 
 | `meter`, `nixie` | The divergence meter that shows the translated share |
 | `theme` | Colors, fonts, buttons |
 | `language` | Every text, in English and French |
-| `system` | File choosers, file manager, drag and drop |
+| `system` | File choosers, file manager, drag and drop, wish for less motion |
 | `config` | Settings, and the locks |
 | `mcp` | The tools for agents |
 
-The window does not repaint when nothing moves. The tubes are drawn once by threads, then shown as textures. The studio looks at the files every 1.5 seconds, and saves 1.5 seconds after the last change.
+The window does not repaint when nothing moves. The tubes are drawn once by threads, then shown as textures. When the system asks for less motion, `theme::calm` stops the animations.
+
+The studio looks at the files every 1.5 seconds, and saves 1.5 seconds after the last change. What cannot be saved stays in memory: the studio says why and tries again, and the window asks before it closes.
+
+Under 640 × 420 points (`SMALLEST`), everything scrolls together.
 
 egui numbers the widgets in their order. What is not always there goes in its own `within`: otherwise the widgets after it get other numbers, and the keyboard loses its place.
 
 The studio draws the scene of a text when the scripts tell which one it is. The other texts are alone on a band, in the font of the game.
 
 The bright orange belongs to the tubes, the bars, what is translated or installed, and the next thing to click. Red is for problems. Each state also has its own shape. The tubes are weak when the installation is incomplete, and while a dialog is open.
+
+### Keyboard and screen readers
+
+- `theme::focus_ring` outlines the control that the keyboard is on. It does not show after a click
+- `Choices` is a list or a row of options: one stop for Tab, then the arrows. Screen readers get a list box or a radio group, and its current option
+- `theme::button_if` makes a gray button that the keyboard can still reach, and `explain` says what it waits for
+- `announce` tells what changes by itself: the state of the game, a message, the number of results
+- `dialog` keeps the keyboard until it closes, and gives it back
+- A control drawn by hand needs a name (`widget_info`) and `theme::touched`, for its color and the hand of the mouse
 
 ## Agents
 
