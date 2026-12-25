@@ -30,7 +30,9 @@ const BEZEL: f32 = 7.0;
 const BAND: f32 = 120.0;
 /// Width of the list: a share of the window, and more when the screen has all it can use.
 const LIST: f32 = 0.29;
-const LISTS: [f32; 3] = [240.0, 350.0, 530.0];
+const LISTS: [f32; 3] = [240.0, 350.0, 560.0];
+/// Width that lets someone write under the screen. Without it, the list takes nothing more than its share.
+const WRITABLE: f32 = 690.0;
 /// Size of the texts to read and to write.
 const WRITING: f32 = 16.0;
 
@@ -345,12 +347,14 @@ impl View<'_> {
     }
 }
 
-/// The list takes its share of the window, then what the screen cannot use because of its shape.
+/// The list takes its share of the window, then what the screen cannot use because of its shape: the screen
+/// and the texts under it have the same sides.
 fn width_of_the_list(area: Rect) -> f32 {
     let [smallest, usual, largest] = LISTS;
+    let share = (area.width() * LIST).clamp(smallest, usual);
     let height = area.height() - GAP - EDITOR - 2.0 * BEZEL;
-    let left = area.width() - GAP - (height * 16.0 / 9.0 + 2.0 * BEZEL);
-    left.clamp((area.width() * LIST).clamp(smallest, usual), largest)
+    let screen = height * 16.0 / 9.0 + 2.0 * BEZEL;
+    if screen < WRITABLE { share } else { (area.width() - GAP - screen).clamp(share, largest) }
 }
 
 /// A text to read or to write.
