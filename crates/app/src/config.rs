@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use sgp_engine::{Progress, Result};
+use sgp_engine::{Game, Progress, Result};
 
 use crate::language::Language;
 
@@ -56,6 +56,11 @@ impl Config {
         if fs::write(&draft, text).is_ok() {
             let _ = fs::rename(draft, file);
         }
+    }
+
+    /// The game that the player chose, or the one of the Steam libraries.
+    pub fn find_game(&self) -> Option<Game> {
+        self.game.as_deref().and_then(|folder| Game::open(folder).ok()).or_else(Game::find)
     }
 
     /// Adds a translation to the list of the player.

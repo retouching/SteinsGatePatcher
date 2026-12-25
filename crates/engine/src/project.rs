@@ -339,6 +339,12 @@ impl Project {
         pack(&self.folder, file)
     }
 
+    /// Usual name of this `.zip` file.
+    pub fn zip_name(&self) -> String {
+        let folder = self.folder.file_name().unwrap_or_default().to_string_lossy();
+        format!("{folder}-{}.zip", self.info.version.replace(['/', '\\', ':'], "-"))
+    }
+
     pub fn is_changed(&self) -> bool {
         self.documents.iter().any(Document::is_changed)
     }
@@ -551,7 +557,7 @@ impl Project {
         let image = Screen::new(&self.game).picture(&self.preview_of(picture, is_translated))?;
         let path = self.folder.join(format!("originals/{picture}.png"));
         create_parent(&path)?;
-        write_whole(image::encode_png(image.width, image.height, &image.pixels).as_slice(), &path)?;
+        write_whole(image.to_png().as_slice(), &path)?;
         Ok(path)
     }
 

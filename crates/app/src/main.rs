@@ -1,4 +1,4 @@
-//! SteinsGatePatcher installs the translation of your choice into STEINS;GATE.
+//! SteinsGatePatcher installs the translation of your choice into STEINS;GATE, and helps to write it.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -6,6 +6,7 @@ mod app;
 mod config;
 mod dialogs;
 mod language;
+mod mcp;
 mod meter;
 mod nixie;
 mod studio;
@@ -17,6 +18,8 @@ mod theme;
 mod view;
 mod widgets;
 
+use std::path::PathBuf;
+
 use eframe::egui::{Context, Event, Ui, ViewportBuilder};
 
 use crate::app::App;
@@ -26,6 +29,11 @@ use crate::language::Language;
 const ICON: &[u8] = include_bytes!("../assets/icon/icon.png");
 
 fn main() -> eframe::Result {
+    let mut arguments = std::env::args_os().skip(1);
+    if arguments.next().is_some_and(|first| first == "mcp") {
+        mcp::serve(arguments.next().map(PathBuf::from));
+        return Ok(());
+    }
     let viewport = ViewportBuilder::default()
         .with_title("SteinsGatePatcher")
         .with_app_id("steins-gate-patcher")

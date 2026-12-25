@@ -115,7 +115,7 @@ fn run(job: &Job, config: &Config, progress: &Progress) -> Answer {
         Job::Install(game, translation, info) => engine::install(game, translation, info, progress),
         Job::Restore(game) => engine::restore(game).map(|()| Report::default()),
     };
-    let game = config.game.as_deref().and_then(|folder| Game::open(folder).ok()).or_else(Game::find);
+    let game = config.find_game();
     let state = game.as_ref().map_or(Ok(State::Original), engine::state);
     let (state, result) = match state {
         Ok(state) => (state, result),
@@ -125,7 +125,7 @@ fn run(job: &Job, config: &Config, progress: &Progress) -> Answer {
 }
 
 /// The translations added by the player, then those delivered next to the program.
-fn translations(config: &Config) -> Vec<(Location, Result<Info, Error>)> {
+pub fn translations(config: &Config) -> Vec<(Location, Result<Info, Error>)> {
     let program = std::env::current_exe().ok();
     let delivered = program.as_deref().and_then(Path::parent).map(|folder| folder.join("translations"));
     let mut delivered: Vec<_> = delivered

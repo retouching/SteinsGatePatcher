@@ -190,8 +190,9 @@ pub fn game(folder: &Folder) -> crate::Game {
     folder.write("STEINS;GATE/USRDIR/system.mpk", archive(&files));
     let background = encode_png(1920, 1080, &[70, 90, 60, 255].repeat(1920 * 1080));
     folder.write("STEINS;GATE/USRDIR/bg.mpk", archive(&[("BG00.PNG", &background)]));
-    folder.write("STEINS;GATE/USRDIR/chara.mpk", archive(&[]));
-    folder.write("STEINS;GATE/USRDIR/manual.mpk", archive(&[]));
+    for name in ["chara", "manual", "mask"] {
+        folder.write(&format!("STEINS;GATE/USRDIR/{name}.mpk"), archive(&[]));
+    }
     crate::Game::open(&folder.path.join("STEINS;GATE")).unwrap()
 }
 

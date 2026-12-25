@@ -412,13 +412,6 @@ impl Studio {
         self.project.folder()
     }
 
-    /// Name of the `.zip` file for the players.
-    pub fn file_name(&self) -> String {
-        let folder = self.folder().file_name().unwrap_or_default().to_string_lossy();
-        let version = self.project.info().version.replace(['/', '\\', ':'], "-");
-        format!("{folder}-{version}.zip")
-    }
-
     /// Whether everything that was asked for is on the screen.
     #[cfg(test)]
     pub fn is_drawn(&self) -> bool {

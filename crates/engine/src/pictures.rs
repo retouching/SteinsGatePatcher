@@ -47,7 +47,7 @@ impl Picture {
         if image::is_plain_png(png) {
             return Ok(png.to_vec());
         }
-        Ok(image::encode_png(picture.width, picture.height, &picture.pixels))
+        Ok(picture.to_png())
     }
 }
 
@@ -180,7 +180,7 @@ mod tests {
     #[test]
     fn a_picture_goes_before_the_words() {
         let own = Image::filled(320, 160, [200, 30, 90, 255]);
-        let png = image::encode_png(own.width, own.height, &own.pixels);
+        let png = own.to_png();
         let words = ("text/pictures.po", DOOR.as_bytes());
         let (sign, report) = installed(&[words, ("images/system/any/sign.png", &png)]);
         assert_eq!((report.problems.as_slice(), report.pictures), (&[][..], 1));

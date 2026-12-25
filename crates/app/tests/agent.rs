@@ -1,0 +1,49 @@
+//! The program as an agent starts it: requests on its input, answers on its output.
+
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Command, Stdio};
+
+use sgp_engine::testing::{self, Folder};
+
+#[test]
+fn answers_on_its_output() {
+    let folder = Folder::temporary();
+    let game = testing::game(&folder);
+    let translation = testing::translation(&folder, "Esperanto", "");
+    // Its own settings, away from those of the user.
+    let settings = format!("game = '{}'\n", game.root().display());
+    folder.write("settings/SteinsGatePatcher/config.toml", settings);
+    let mut program = Command::new(env!("CARGO_BIN_EXE_SteinsGatePatcher"))
+        .arg("mcp")
+        .arg(&translation.path)
+        .env("XDG_CONFIG_HOME", folder.path.join("settings"))
+        .env("APPDATA", folder.path.join("settings"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = program.stdin.take().unwrap();
+    let mut answers = BufReader::new(program.stdout.take().unwrap()).lines();
+    let mut ask = |requests: &str| {
+        writeln!(input, "{requests}").unwrap();
+        answers.next().unwrap().unwrap()
+    };
+
+    let hello = ask(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}"#);
+    assert!(hello.contains(r#""name":"steins-gate-patcher""#), "{hello}");
+    // Neither the notifications nor the empty lines have an answer.
+    let status = ask(concat!(
+        r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+        "\r\n\n",
+        r#"{"jsonrpc":"2.0","id":"a","method":"tools/call","params":{"name":"status"}}"#
+    ));
+    assert!(status.contains(r#""id":"a""#) && status.contains("Translation: Esperanto (fr), version 1"), "{status}");
+    let broken = ask("{ not JSON");
+    assert!(broken.contains("-32700"), "{broken}");
+    drop(input);
+    assert!(program.wait().unwrap().success());
+
+    // The user finds the translation in the window.
+    let settings = String::from_utf8(folder.read("settings/SteinsGatePatcher/config.toml")).unwrap();
+    assert!(settings.contains("Esperanto"), "{settings}");
+}

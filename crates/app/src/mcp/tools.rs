@@ -1,0 +1,455 @@
+//! The tools of the server, and what an agent gives them.
+
+use std::collections::BTreeMap;
+
+use serde_json::{Map, Value, json};
+
+use super::{Answer, Refusal, Server, pictures, texts, translation};
+
+pub struct Tool {
+    pub name: &'static str,
+    title: &'static str,
+    description: &'static str,
+    effect: Effect,
+    fields: &'static [Field],
+    pub run: fn(&mut Server, &Arguments) -> Answer,
+}
+
+/// What a tool can change. Agents ask the user before the worst ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Effect {
+    /// Nothing.
+    None,
+    /// It adds something, or changes a translation.
+    Writes,
+    /// It takes the place of something that does not come back.
+    Replaces,
+}
+
+struct Field {
+    name: &'static str,
+    kind: Kind,
+    is_needed: bool,
+    description: &'static str,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Kind {
+    Text,
+    Number,
+    Flag,
+    /// One of these words.
+    Choice(&'static [&'static str]),
+    /// Texts with their numbers.
+    Texts,
+}
+
+const fn needed(name: &'static str, kind: Kind, description: &'static str) -> Field {
+    Field { name, kind, is_needed: true, description }
+}
+
+const fn optional(name: &'static str, kind: Kind, description: &'static str) -> Field {
+    Field { name, kind, is_needed: false, description }
+}
+
+const FILE: Field =
+    needed("file", Kind::Text, "Name of the file, such as names or story/00-prologue/SG00_01. SG00_01 is enough.");
+const PICTURE: Field = needed("name", Kind::Text, "Name of the picture, such as system/CONFIG.");
+const LANGUAGE: &str = "Code of its language, such as fr or pt-BR.";
+const AUTHORS: &str = "Names separated by commas.";
+
+pub const TOOLS: &[Tool] = &[
+    Tool {
+        name: "status",
+        title: "See where the translation is",
+        description: "Call it first. Gives the translation that is open, how much of the game it covers, the next text to translate, and the notes of the translators.",
+        effect: Effect::None,
+        fields: &[],
+        run: translation::status,
+    },
+    Tool {
+        name: "guide",
+        title: "Learn how the texts work",
+        description: "Read it once before writing. Explains the files, the tags, the room that the texts have on the screen, the letters, the pictures and patch.toml.",
+        effect: Effect::None,
+        fields: &[],
+        run: translation::guide,
+    },
+    Tool {
+        name: "list_files",
+        title: "List the files of texts",
+        description: "Lists the files of texts in the order of the game, with the number of texts that are translated, to review, or that have a problem.",
+        effect: Effect::None,
+        fields: &[optional("state", Kind::Choice(texts::STATES), "Lists only the files with such texts.")],
+        run: texts::list_files,
+    },
+    Tool {
+        name: "read_texts",
+        title: "Read texts",
+        description: "Reads the texts of a file, in the order of the game. Each one starts with its number:\n\n12 Rintaro: the original, with \\n for a line break\n  = the translation\n  ~ the translation, still to review: the game keeps the original\n  < what the original used to be, when the game changed it after the translation\n  ! what is wrong with the translation\n\nOutside of the story, what the text is comes in brackets instead of who speaks.",
+        effect: Effect::None,
+        fields: &[
+            FILE,
+            optional("from", Kind::Number, "Number of the first text. The default is 1."),
+            optional("count", Kind::Number, "How many texts, 300 at most. The default is 100."),
+            optional("state", Kind::Choice(texts::STATES), "Reads only such texts."),
+        ],
+        run: texts::read_texts,
+    },
+    Tool {
+        name: "write_texts",
+        title: "Write translations",
+        description: "Writes translations in a file and saves it. The window of the program shows them at once. Answers with the problems to fix, if there are some. An empty translation removes the one that was there.",
+        effect: Effect::Writes,
+        fields: &[
+            FILE,
+            needed(
+                "texts",
+                Kind::Texts,
+                "The number of each text with its translation: {\"12\": \"« Qui est là ? »\", \"13\": \"J’ouvre la porte.\"}. Keep the tags of the original.",
+            ),
+            optional(
+                "to_review",
+                Kind::Flag,
+                "true marks them to review: the game keeps the original until someone approves them.",
+            ),
+        ],
+        run: texts::write_texts,
+    },
+    Tool {
+        name: "review_texts",
+        title: "Approve translations, or mark them to review",
+        description: "Approves translations that were to review, or marks some to review, without writing them again.",
+        effect: Effect::Writes,
+        fields: &[
+            FILE,
+            needed(
+                "to_review",
+                Kind::Flag,
+                "false approves them. true marks them to review: the game keeps the original.",
+            ),
+            optional("texts", Kind::Text, "Numbers of the texts, such as 1-40, 52. The default is the whole file."),
+        ],
+        run: texts::review_texts,
+    },
+    Tool {
+        name: "search",
+        title: "Search the whole game",
+        description: "Finds texts by their words, in the original or in the translation, by who says them, or both. Capitals and accents do not matter. Use it to translate the same thing the same way everywhere.",
+        effect: Effect::None,
+        fields: &[
+            optional("words", Kind::Text, "Words that follow each other in the text."),
+            optional("speaker", Kind::Text, "English name of a character, as read_texts gives it."),
+            optional("from", Kind::Number, "Number of the first result, to see the next ones. The default is 1."),
+            optional("count", Kind::Number, "How many results, 300 at most. The default is 40."),
+        ],
+        run: texts::search,
+    },
+    Tool {
+        name: "show_texts",
+        title: "Look at texts on the screen",
+        description: "Draws texts the way the game shows them. A text of the story comes with its scene: background, characters, dialogue box, line breaks. A text of the file pictures comes with the picture around it. The others are alone, in the letters of the game.",
+        effect: Effect::None,
+        fields: &[
+            FILE,
+            needed("line", Kind::Number, "Number of the first text."),
+            optional("count", Kind::Number, "How many texts, 6 at most. The default is 1."),
+            optional("original", Kind::Flag, "true shows the official text instead of the translation."),
+        ],
+        run: texts::show_texts,
+    },
+    Tool {
+        name: "list_pictures",
+        title: "List the pictures",
+        description: "Lists the pictures of the game with their size. Without any argument, gives those that have words to translate and those that the translation replaces.",
+        effect: Effect::None,
+        fields: &[
+            optional(
+                "archive",
+                Kind::Choice(pictures::ARCHIVES),
+                "system has the menus, manual the help, bg the backgrounds, chara the characters, mask the transitions.",
+            ),
+            optional("name", Kind::Text, "A part of their name."),
+            optional("from", Kind::Number, "Number of the first result, to see the next ones. The default is 1."),
+        ],
+        run: pictures::list_pictures,
+    },
+    Tool {
+        name: "show_picture",
+        title: "Look at a picture",
+        description: "Shows a picture of the game as the translation makes it: with the translated words, or with the picture that takes its place.",
+        effect: Effect::None,
+        fields: &[PICTURE, optional("original", Kind::Flag, "true shows the official picture.")],
+        run: pictures::show_picture,
+    },
+    Tool {
+        name: "save_picture",
+        title: "Save a picture as a PNG file",
+        description: "Saves a picture of the game in the originals folder of the translation, at its full size, to draw another one from it. This folder stays out of the .zip for the players.",
+        effect: Effect::Writes,
+        fields: &[
+            PICTURE,
+            optional("original", Kind::Flag, "true saves the official picture, without the translated words."),
+        ],
+        run: pictures::save_picture,
+    },
+    Tool {
+        name: "replace_picture",
+        title: "Replace a picture",
+        description: "Puts a PNG file in the place of a picture of the game. It must have the same size. The program already writes the translated words in the pictures that have some, so this is only for the other changes.",
+        effect: Effect::Replaces,
+        fields: &[PICTURE, needed("png", Kind::Text, "Path of the PNG file. The translation keeps a copy.")],
+        run: pictures::replace_picture,
+    },
+    Tool {
+        name: "restore_picture",
+        title: "Go back to the picture of the game",
+        description: "Deletes the PNG file of the translation that takes the place of a picture.",
+        effect: Effect::Replaces,
+        fields: &[PICTURE],
+        run: pictures::restore_picture,
+    },
+    Tool {
+        name: "write_notes",
+        title: "Write the notes",
+        description: "Writes the notes of the translators: names, tone, words to keep the same, what is left to do. Players never see them, and status shows them.",
+        effect: Effect::Replaces,
+        fields: &[
+            needed("notes", Kind::Text, "The notes, in Markdown."),
+            optional(
+                "add",
+                Kind::Flag,
+                "true writes them after the notes that exist. Otherwise they replace them all.",
+            ),
+        ],
+        run: translation::write_notes,
+    },
+    Tool {
+        name: "edit_details",
+        title: "Edit the details",
+        description: "Changes what players read about the translation. What is not given stays as it is. Raise the version before you share a new one. The name must stay the same: this is how an update is recognized.",
+        effect: Effect::Writes,
+        fields: &[
+            optional("name", Kind::Text, "Its name in the list of the players."),
+            optional("language", Kind::Text, LANGUAGE),
+            optional("version", Kind::Text, "Such as 0.2."),
+            optional("authors", Kind::Text, AUTHORS),
+            optional("description", Kind::Text, "What is translated, what is special about it."),
+            optional("website", Kind::Text, "Address of its page."),
+        ],
+        run: translation::edit_details,
+    },
+    Tool {
+        name: "check",
+        title: "Check the whole translation",
+        description: "Checks everything as an installation does: texts, files, pictures and font. Gives the share of the game that is translated and the list of what is wrong.",
+        effect: Effect::None,
+        fields: &[],
+        run: translation::check,
+    },
+    Tool {
+        name: "export_zip",
+        title: "Make the .zip for the players",
+        description: "Puts the translation in a .zip file that players add to SteinsGatePatcher. The notes and the originals folder stay out of it.",
+        effect: Effect::Writes,
+        fields: &[optional(
+            "file",
+            Kind::Text,
+            "Path of the .zip file. The default is next to the folder of the translation, with its version in the name.",
+        )],
+        run: translation::export_zip,
+    },
+    Tool {
+        name: "install",
+        title: "Install the translation in the game",
+        description: "Installs the translation in the game of this computer. Only when the user asks for it. The game must be closed. It takes the place of the translation that was installed.",
+        effect: Effect::Replaces,
+        fields: &[],
+        run: translation::install,
+    },
+    Tool {
+        name: "restore_game",
+        title: "Put the original game back",
+        description: "Removes the translation that is installed in the game. Only when the user asks for it. The files of the translation stay as they are.",
+        effect: Effect::Replaces,
+        fields: &[],
+        run: translation::restore_game,
+    },
+    Tool {
+        name: "open_translation",
+        title: "Open a translation",
+        description: "Opens the translation of a folder. All the other tools then work on it.",
+        effect: Effect::None,
+        fields: &[needed("folder", Kind::Text, "The folder that has its patch.toml.")],
+        run: translation::open_translation,
+    },
+    Tool {
+        name: "create_translation",
+        title: "Create a translation",
+        description: "Creates a translation in a new folder, with all the texts of the game ready to translate, and opens it.",
+        effect: Effect::Writes,
+        fields: &[
+            needed("folder", Kind::Text, "Path of the folder. It must be empty, or not exist yet."),
+            needed(
+                "name",
+                Kind::Text,
+                "Its name in the list of the players, in its own language: STEINS;GATE en français.",
+            ),
+            needed("language", Kind::Text, LANGUAGE),
+            optional("authors", Kind::Text, AUTHORS),
+        ],
+        run: translation::create_translation,
+    },
+    Tool {
+        name: "set_game",
+        title: "Say where the game is",
+        description: "Only needed when status does not find the game in the Steam libraries of this computer.",
+        effect: Effect::Writes,
+        fields: &[needed("folder", Kind::Text, "The folder that has Game.exe.")],
+        run: translation::set_game,
+    },
+];
+
+impl Tool {
+    /// What an agent knows about it.
+    pub fn describe(&self) -> Value {
+        let properties = self.fields.iter().map(|field| (field.name.to_owned(), field.describe()));
+        let required = self.fields.iter().filter(|field| field.is_needed).map(|field| field.name);
+        json!({
+            "name": self.name,
+            "title": self.title,
+            "description": self.description,
+            "inputSchema": {
+                "type": "object",
+                "properties": properties.collect::<Map<_, _>>(),
+                "required": required.collect::<Vec<_>>(),
+                "additionalProperties": false,
+            },
+            "annotations": {
+                "title": self.title,
+                "readOnlyHint": self.effect == Effect::None,
+                "destructiveHint": self.effect == Effect::Replaces,
+                "openWorldHint": false,
+            },
+        })
+    }
+}
+
+impl Field {
+    fn describe(&self) -> Value {
+        let mut schema = match self.kind {
+            Kind::Text => json!({ "type": "string" }),
+            Kind::Number => json!({ "type": "integer", "minimum": 1 }),
+            Kind::Flag => json!({ "type": "boolean" }),
+            Kind::Choice(words) => json!({ "type": "string", "enum": words }),
+            Kind::Texts => json!({ "type": "object", "additionalProperties": { "type": "string" } }),
+        };
+        schema["description"] = self.description.into();
+        schema
+    }
+
+    /// Reads what an agent gave. Some of them write numbers and words as texts.
+    fn read(&self, given: &Value) -> Result<Argument, Refusal> {
+        let number = |value: &Value| match value {
+            Value::Number(number) => number.as_u64(),
+            Value::String(text) => text.trim().parse().ok(),
+            _ => None,
+        };
+        let number = |value: &Value| number(value).filter(|&number| number > 0).map(|number| number as usize);
+        let read = match (self.kind, given) {
+            (Kind::Text, Value::String(text)) => Some(Argument::Text(text.clone())),
+            (Kind::Text, Value::Number(number)) => Some(Argument::Text(number.to_string())),
+            (Kind::Number, _) => number(given).map(Argument::Number),
+            (Kind::Flag, _) => match given.to_string().trim_matches('"') {
+                "true" => Some(Argument::Flag(true)),
+                "false" => Some(Argument::Flag(false)),
+                _ => None,
+            },
+            (Kind::Choice(words), Value::String(text)) if words.contains(&text.as_str()) => {
+                Some(Argument::Text(text.clone()))
+            }
+            (Kind::Texts, Value::Object(texts)) => {
+                let read = |(at, text): (&String, &Value)| Some((at.trim().parse().ok()?, text.as_str()?.to_owned()));
+                texts.iter().map(read).collect::<Option<_>>().map(Argument::Texts)
+            }
+            (Kind::Texts, Value::Array(texts)) => {
+                let read = |item: &Value| Some((number(&item["line"])?, item["text"].as_str()?.to_owned()));
+                texts.iter().map(read).collect::<Option<_>>().map(Argument::Texts)
+            }
+            _ => None,
+        };
+        let wanted = match self.kind {
+            Kind::Text => "a text".into(),
+            Kind::Number => "a number, from 1".into(),
+            Kind::Flag => "true or false".into(),
+            Kind::Choice(words) => words.join(", or "),
+            Kind::Texts => "the number of each text with its translation, such as {\"12\": \"…\"}".into(),
+        };
+        read.ok_or_else(|| format!("`{}` must be {wanted}.", self.name).into())
+    }
+}
+
+/// What an agent gave to a tool.
+#[derive(Debug, Default)]
+pub struct Arguments(BTreeMap<&'static str, Argument>);
+
+#[derive(Debug)]
+enum Argument {
+    Text(String),
+    Number(usize),
+    Flag(bool),
+    Texts(BTreeMap<usize, String>),
+}
+
+impl Arguments {
+    /// An argument that the tool does not know is refused: the agent would think that it was followed.
+    pub fn read(tool: &Tool, given: &Value) -> Result<Self, Refusal> {
+        let nothing = Map::new();
+        let given = given.as_object().unwrap_or(&nothing);
+        let names = || tool.fields.iter().map(|field| field.name).collect::<Vec<_>>().join(", ");
+        if let Some(unknown) = given.keys().find(|name| tool.fields.iter().all(|field| field.name != **name)) {
+            let known = if tool.fields.is_empty() { "It takes none.".into() } else { format!("It takes {}.", names()) };
+            return Err(format!("{} has no argument `{unknown}`. {known}", tool.name).into());
+        }
+        let mut arguments = Self::default();
+        for field in tool.fields {
+            match given.get(field.name).filter(|value| !value.is_null()) {
+                Some(value) => _ = arguments.0.insert(field.name, field.read(value)?),
+                None if field.is_needed => return Err(format!("{} needs `{}`.", tool.name, field.name).into()),
+                None => {}
+            }
+        }
+        Ok(arguments)
+    }
+
+    pub fn text(&self, name: &str) -> Option<&str> {
+        match self.0.get(name)? {
+            Argument::Text(text) => Some(text),
+            _ => None,
+        }
+    }
+
+    /// A text that the tool cannot do without: `read` made sure that it is there.
+    pub fn needed(&self, name: &str) -> &str {
+        self.text(name).unwrap_or_default()
+    }
+
+    pub fn number(&self, name: &str) -> Option<usize> {
+        match self.0.get(name)? {
+            Argument::Number(number) => Some(*number),
+            _ => None,
+        }
+    }
+
+    pub fn flag(&self, name: &str) -> bool {
+        matches!(self.0.get(name), Some(Argument::Flag(true)))
+    }
+
+    pub fn texts(&self, name: &str) -> impl Iterator<Item = (usize, &str)> {
+        let texts = match self.0.get(name) {
+            Some(Argument::Texts(texts)) => Some(texts),
+            _ => None,
+        };
+        texts.into_iter().flatten().map(|(&number, text)| (number, text.as_str()))
+    }
+}

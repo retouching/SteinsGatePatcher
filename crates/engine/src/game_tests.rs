@@ -150,7 +150,7 @@ fn pictures_of_the_scenes() {
         let overlay = letters.scene(&message, speaker.as_deref(), &pieces);
         println!("  {:?}: {:?}", start.elapsed(), message.text());
         picture.lay(&overlay.image, overlay.left, overlay.top);
-        let png = crate::image::encode_png(picture.width, picture.height, &picture.pixels);
+        let png = picture.to_png();
         std::fs::write(folder.join(format!("{name}-{text}.png")), png).unwrap();
     }
 }
@@ -242,11 +242,7 @@ fn a_full_translation_installs_and_restores() {
     let mut title = image::decode(&archive("system.mpk").read_named("TITLE_CHIP.DDS").unwrap()).unwrap();
     title.pixels.as_chunks_mut::<4>().0.iter_mut().for_each(|pixel| pixel.swap(0, 2));
     std::fs::create_dir_all(translation.join("images/system")).unwrap();
-    std::fs::write(
-        translation.join("images").join(picture),
-        crate::image::encode_png(title.width, title.height, &title.pixels),
-    )
-    .unwrap();
+    std::fs::write(translation.join("images").join(picture), title.to_png()).unwrap();
 
     let (location, found) = crate::find_translations(&translation).unwrap().remove(0);
     let start = std::time::Instant::now();
@@ -458,7 +454,7 @@ fn pictures_with_words() {
             let mut copy = official.clone();
             picture.write(&mut copy, &texts.into_iter().enumerate().collect(), None);
             println!("{} {kind}: {:?}", picture.name, start.elapsed());
-            let png = image::encode_png(copy.width, copy.height, &copy.pixels);
+            let png = copy.to_png();
             std::fs::write(folder.join(format!("{name}-{kind}.png")), png).unwrap();
         }
     }

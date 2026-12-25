@@ -193,7 +193,7 @@ fn creates_a_translation_and_shares_it() {
     window.get_by_label_contains("missing.png");
     click(&mut window, "Close");
 
-    let zip = bench.folder.path.join(window.state().studio.as_ref().unwrap().file_name());
+    let zip = bench.folder.path.join(window.state().studio.as_ref().unwrap().project.zip_name());
     assert!(zip.ends_with("steins-gate-pt-br-0.1.zip"));
     window.state_mut().chosen(Choice::Export, zip.clone());
     window.run_steps(4);
@@ -237,7 +237,7 @@ struct Picture {
 /// Writes a picture of each state of the window in `$SGP_PICTURES`, or only those named in `$SGP_ONLY`.
 #[test]
 #[ignore = "pictures to look at"]
-fn pictures() {
+fn pictures_of_the_window() {
     use Language::{English, French};
     let still = |name, language, size, set| Picture { name, language, size, set, play: |_| {} };
     let played = |name, set, play| Picture { name, language: French, size: USUAL, set, play };

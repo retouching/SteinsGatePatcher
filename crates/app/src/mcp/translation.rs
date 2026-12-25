@@ -1,0 +1,268 @@
+//! The tools about the translation as a whole, and about the game.
+
+use std::fmt::Write;
+
+use sgp_engine::{self as engine, Coverage, Info, Location, Problem, ProblemKind, Project, Report, Section, State};
+
+use super::texts::Count;
+use super::tools::Arguments;
+use super::{Answer, ENGLISH, Refusal, Server, full_path, said};
+use crate::app::is_same;
+use crate::dialogs::Form;
+use crate::task;
+
+/// What the texts look like and what limits them, for the translators and for the agents.
+const GUIDE: &str = include_str!("../../../../docs/texts.md");
+
+/// Problems listed by a check. The rest can wait for these ones.
+const MOST_PROBLEMS: usize = 100;
+
+const SECTIONS: [Section; 4] = [Section::Story, Section::Phone, Section::Tips, Section::Interface];
+
+pub fn guide(_: &mut Server, _: &Arguments) -> Answer {
+    said(GUIDE)
+}
+
+pub fn status(server: &mut Server, _: &Arguments) -> Answer {
+    let game = server.game()?;
+    let mut out = format!("Game: {}\n", game.root().display());
+    let state = {
+        let _turn = server.config.turns().game(&server.progress)?;
+        engine::state(&game)?
+    };
+    let _ = match state {
+        State::Original => writeln!(out, "Installed: nothing. The game is in its original version."),
+        State::Translated(installed) => {
+            let (Info { name, version, .. }, share) = (&installed.translation, ENGLISH.percent(installed.share));
+            writeln!(out, "Installed: {name}, version {version}, {share} translated.")
+        }
+        State::Incomplete(_) => writeln!(out, "Installed: a part of a translation. {}", ENGLISH.incomplete_help()),
+    };
+    if server.open.is_none() && server.folder.is_none() {
+        write_translations(&mut out, server);
+        return said(out);
+    }
+    let project = &server.open()?.project;
+    write_progress(&mut out, project);
+    let _ = match project.notes()?.trim() {
+        "" => writeln!(out, "\nThere are no notes yet. `write_notes` keeps what you decide: names, tone, vocabulary."),
+        notes => writeln!(out, "\nNotes of the translators:\n\n{notes}"),
+    };
+    said(out)
+}
+
+/// Writes the translations that the user has, to open one of them.
+fn write_translations(out: &mut String, server: &Server) {
+    *out += "No translation is open. `open_translation` opens one, and `create_translation` makes a new one.\n";
+    for (location, info) in task::translations(&server.config) {
+        let _ = match info {
+            Ok(info) => write!(out, "- {} ({}, {})", info.name, info.language, info.version),
+            Err(_) => write!(out, "- {}", location.name()),
+        };
+        let note = if location.is_folder() { "" } else { ", to extract first" };
+        let _ = writeln!(out, ": {}{note}", location.path.display());
+    }
+}
+
+fn write_progress(out: &mut String, project: &Project) {
+    let info = project.info();
+    let _ = write!(out, "Translation: {} ({}), version {}", info.name, info.language, info.version);
+    let _ = if info.authors.is_empty() { writeln!(out) } else { writeln!(out, ", {}", ENGLISH.by(&info.authors)) };
+    let _ = writeln!(out, "Folder: {}", project.folder().display());
+    let coverage = |section: Section| {
+        let files = project.documents().iter().enumerate().filter(|(_, document)| document.section == section);
+        sum(files.map(|(file, _)| project.coverage(file)))
+    };
+    let _ = writeln!(out, "Translated: {}", shares(&SECTIONS.map(|section| (section, coverage(section)))));
+    let count = Count::of(project.documents().iter().flat_map(|document| &document.lines));
+    let _ = writeln!(out, "Texts: {count}.");
+    for (state, count) in [("to_review", count.to_review), ("problem", count.wrong)] {
+        if count > 0 {
+            let _ = writeln!(out, "`list_files` with the state {state} says where these {count} are.");
+        }
+    }
+    // The names come first: they are in every scene.
+    let names = project.file("names").map(|file| &project.documents()[file]);
+    let next = names.into_iter().chain(project.documents()).find_map(|document| {
+        let line = document.lines.iter().position(|line| line.translation.is_empty())?;
+        Some((&document.name, line + 1))
+    });
+    let _ = match next {
+        Some((file, line)) => writeln!(out, "Next to translate: {file}, from {line}."),
+        None => writeln!(out, "Every text has a translation."),
+    };
+}
+
+fn sum(parts: impl Iterator<Item = Coverage>) -> Coverage {
+    parts.fold(Coverage::default(), |sum, part| Coverage {
+        translated: sum.translated + part.translated,
+        total: sum.total + part.total,
+    })
+}
+
+/// The share of the game that is translated, then the share of each of its sections.
+fn shares(sections: &[(Section, Coverage)]) -> String {
+    let whole = ENGLISH.percent(sum(sections.iter().map(|(_, part)| *part)).share());
+    let part = |(section, part): &(Section, Coverage)| {
+        format!("{} {}", ENGLISH.section(*section).to_lowercase(), ENGLISH.percent(part.share()))
+    };
+    format!("{whole} of the game ({}).", sections.iter().map(part).collect::<Vec<_>>().join(", "))
+}
+
+pub fn open_translation(server: &mut Server, arguments: &Arguments) -> Answer {
+    server.load(&full_path(arguments.needed("folder")))?;
+    status(server, arguments)
+}
+
+pub fn create_translation(server: &mut Server, arguments: &Arguments) -> Answer {
+    let form = Form { version: "0.1".into(), ..Form::default() };
+    let (info, folder) = (edited(form, arguments)?, full_path(arguments.needed("folder")));
+    let game = server.game()?;
+    {
+        let _turn = server.config.turns().game(&server.progress)?;
+        engine::create(&game, &folder, &info)?;
+    }
+    server.load(&folder)?;
+    status(server, arguments)
+}
+
+pub fn edit_details(server: &mut Server, arguments: &Arguments) -> Answer {
+    let open = server.open()?;
+    let info = edited(Form::of(open.project.info()), arguments)?;
+    let _turn = open.turns.texts();
+    open.project.set_info(info)?;
+    said(format!("patch.toml now has:\n\n{}", open.project.info().to_toml()))
+}
+
+/// Some details, once an agent changed them.
+fn edited(mut form: Form, arguments: &Arguments) -> Result<Info, Refusal> {
+    let fields = [
+        ("name", &mut form.name),
+        ("language", &mut form.language),
+        ("version", &mut form.version),
+        ("authors", &mut form.authors),
+        ("description", &mut form.description),
+        ("website", &mut form.website),
+    ];
+    for (name, field) in fields {
+        if let Some(text) = arguments.text(name) {
+            text.clone_into(field);
+        }
+    }
+    form.info().ok_or_else(|| "A translation needs a name, a version, and a language code such as fr or pt-BR.".into())
+}
+
+pub fn write_notes(server: &mut Server, arguments: &Arguments) -> Answer {
+    let open = server.open()?;
+    let _turn = open.turns.texts();
+    let mut notes = if arguments.flag("add") { open.project.notes()?.trim_end().to_owned() } else { String::new() };
+    if !notes.is_empty() {
+        notes += "\n\n";
+    }
+    notes += arguments.needed("notes").trim();
+    notes.push('\n');
+    open.project.set_notes(&notes)?;
+    said(format!("The notes now have {} characters.", notes.chars().count()))
+}
+
+pub fn check(server: &mut Server, _: &Arguments) -> Answer {
+    let game = server.game()?;
+    let location = Location::new(server.open()?.project.folder().to_owned());
+    let report = {
+        let _turn = server.config.turns().game(&server.progress)?;
+        engine::check(&game, &location, &server.progress)?
+    };
+    said(summary(&server.open()?.project, &report))
+}
+
+/// What a translation covers, and what is wrong with it.
+fn summary(project: &Project, report: &Report) -> String {
+    let mut out = format!("Translated: {}\n", shares(&report.sections));
+    if report.pictures > 0 {
+        let _ = writeln!(out, "Pictures replaced: {}.", report.pictures);
+    }
+    let problems = problems(project, report);
+    if problems.is_empty() {
+        out += "Nothing is wrong.\n";
+    }
+    let (ignored, installed): (Vec<_>, Vec<_>) = problems.iter().partition(|(_, kind)| kind.is_ignored());
+    for (title, group) in [(ENGLISH.ignored(), ignored), (ENGLISH.to_check(), installed)] {
+        if group.is_empty() {
+            continue;
+        }
+        let _ = writeln!(out, "\n{title} ({}):", group.len());
+        for (place, kind) in group.iter().take(MOST_PROBLEMS) {
+            let _ = writeln!(out, "- {place}: {}", ENGLISH.problem(kind));
+        }
+        if group.len() > MOST_PROBLEMS {
+            let _ = writeln!(out, "- and {} more.", group.len() - MOST_PROBLEMS);
+        }
+    }
+    out
+}
+
+/// The problems of the texts, with the numbers that the other tools use, then those of the files.
+fn problems<'a>(project: &'a Project, report: &'a Report) -> Vec<(String, &'a ProblemKind)> {
+    let documents = project.documents();
+    let texts = documents.iter().flat_map(|document| {
+        let lines = document.lines.iter().enumerate();
+        lines.filter_map(|(line, text)| Some((format!("{} {}", document.name, line + 1), text.problem.as_ref()?)))
+    });
+    let is_about_a_file = |problem: &&Problem| {
+        matches!(problem.kind, ProblemKind::NotUtf8 | ProblemKind::Syntax(_) | ProblemKind::UnknownText)
+            || documents.iter().all(|document| document.path != problem.file)
+    };
+    let files = report.problems.iter().filter(is_about_a_file);
+    texts.chain(files.map(|problem| (crate::language::place(problem), &problem.kind))).collect()
+}
+
+pub fn export_zip(server: &mut Server, arguments: &Arguments) -> Answer {
+    let project = &server.open()?.project;
+    let name = project.zip_name();
+    let file = match arguments.text("file").map(full_path) {
+        Some(folder) if folder.is_dir() => folder.join(name),
+        Some(file) => file,
+        None => project.folder().with_file_name(name),
+    };
+    if file.extension().is_none_or(|extension| !extension.eq_ignore_ascii_case("zip")) {
+        return Err("The name of the file must end with .zip.".into());
+    }
+    let is_ours = |info: &engine::Result<Info>| info.as_ref().is_ok_and(|info| is_same(info, project.info()));
+    let is_former = || engine::find_translations(&file).is_ok_and(|found| found.iter().any(|(_, info)| is_ours(info)));
+    if file.exists() && !is_former() {
+        return Err(format!("{} exists, and is not this translation. Choose another name.", file.display()).into());
+    }
+    project.pack(&file)?;
+    said(format!("The players can install {}.", file.display()))
+}
+
+pub fn install(server: &mut Server, _: &Arguments) -> Answer {
+    let game = server.game()?;
+    let project = &server.open()?.project;
+    let (location, info) = (Location::new(project.folder().to_owned()), project.info().clone());
+    let is_empty = (0..project.documents().len()).all(|file| project.coverage(file).translated == 0);
+    if is_empty && !project.has_pictures() {
+        return Err(ENGLISH.nothing_translated().into());
+    }
+    let report = {
+        let _turn = server.config.turns().game(&server.progress)?;
+        engine::install(&game, &location, &info, &server.progress)?
+    };
+    let summary = summary(&server.open()?.project, &report);
+    said(format!("{} is installed. The user can start the game.\n{summary}", info.name))
+}
+
+pub fn restore_game(server: &mut Server, _: &Arguments) -> Answer {
+    let game = server.game()?;
+    let _turn = server.config.turns().game(&server.progress)?;
+    engine::restore(&game)?;
+    said("The game is in its original version.")
+}
+
+pub fn set_game(server: &mut Server, arguments: &Arguments) -> Answer {
+    let game = engine::Game::open(&full_path(arguments.needed("folder")))?;
+    server.config.change(|config| config.game = Some(game.root().to_owned()));
+    // The texts of the translation come from the game.
+    server.open = None;
+    status(server, arguments)
+}

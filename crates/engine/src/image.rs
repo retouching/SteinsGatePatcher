@@ -15,6 +15,10 @@ impl Image {
         Self { width, height, pixels: color.repeat(width * height) }
     }
 
+    pub fn to_png(&self) -> Vec<u8> {
+        encode_png(self.width, self.height, &self.pixels)
+    }
+
     /// A part of the image, which must be inside it.
     pub fn part(&self, left: usize, top: usize, width: usize, height: usize) -> Self {
         let rows = (top..top + height).flat_map(|y| &self.pixels[(y * self.width + left) * 4..][..width * 4]);
@@ -228,7 +232,7 @@ pub fn edited(data: &[u8], edit: impl FnOnce(&mut Image)) -> Result<Vec<u8>, Str
     if data.starts_with(b"DDS ") {
         return Ok(Texture::parse(data)?.with_pixels(&picture));
     }
-    Ok(encode_png(picture.width, picture.height, &picture.pixels))
+    Ok(picture.to_png())
 }
 
 /// A DXT5 texture, the only kind the game uses.
