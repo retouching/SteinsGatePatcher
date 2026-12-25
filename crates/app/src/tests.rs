@@ -980,6 +980,7 @@ fn pictures_of_the_window() {
     let played = |name, set, play| Picture { name, language: French, size: USUAL, set, play };
     let pictures = [
         still("installed-fr", French, USUAL, |_| {}),
+        still("installed-en", English, vec2(980.0, 744.0), |app| app.found.as_mut().unwrap().translations.truncate(2)),
         still("readme-window", English, vec2(980.0, 744.0), |app| {
             let found = app.found.as_mut().unwrap();
             found.translations.truncate(2);

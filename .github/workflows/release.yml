@@ -15,14 +15,14 @@ jobs:
     strategy:
       matrix:
         include:
-          - system: windows-latest
+          - runner: windows-latest
             program: SteinsGatePatcher.exe
-            pack: 7z a ../SteinsGatePatcher-windows.zip .
+            system: Win.x86_64.exe
           # The oldest one: the program needs a glibc at least as recent.
-          - system: ubuntu-22.04
+          - runner: ubuntu-22.04
             program: SteinsGatePatcher
-            pack: tar czf ../SteinsGatePatcher-linux.tar.gz --transform 's,^\.,SteinsGatePatcher,' .
-    runs-on: ${{ matrix.system }}
+            system: Linux.x86_64
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     defaults:
       run:
@@ -32,18 +32,17 @@ jobs:
       - name: Compare the tag with the version
         run: grep -qxF "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
       - run: rustup update stable --no-self-update
+      # They also compare the version with the README and the changelog.
       - run: cargo test --workspace --locked
       - run: cargo build --release --locked -p steins-gate-patcher
-      - name: Pack
+      - name: Name the program
         run: |
-          mkdir package
-          cp "target/release/${{ matrix.program }}" package/
-          cat crates/{app,engine}/assets/fonts/LICENSE.txt > "package/Font licenses.txt"
-          cd package && ${{ matrix.pack }}
+          mkdir release
+          cp "target/release/${{ matrix.program }}" "release/SteinsGatePatcher.${GITHUB_REF_NAME#v}.${{ matrix.system }}"
       - uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.system }}
-          path: SteinsGatePatcher-*
+          path: release
           if-no-files-found: error
 
   publish:
@@ -52,10 +51,12 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v5
       - uses: actions/download-artifact@v7
         with:
+          path: release
           merge-multiple: true
-      - run: gh release create "$GITHUB_REF_NAME" SteinsGatePatcher-* --verify-tag --generate-notes ${{ contains(github.ref_name, '-') && '--prerelease' || '' }}
+      - run: scripts/release-notes.sh "${GITHUB_REF_NAME#v}" "$PWD/release" > notes.md
+      - run: gh release create "$GITHUB_REF_NAME" release/* --verify-tag --title "SteinsGatePatcher ${GITHUB_REF_NAME#v}" --notes-file notes.md ${{ contains(github.ref_name, '-') && '--prerelease' || '' }}
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
