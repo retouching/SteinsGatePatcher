@@ -129,6 +129,31 @@ fn what_someone_enlarged_is_still_large_the_next_time() {
 }
 
 #[test]
+fn a_window_opens_as_it_was_left() {
+    let bench = Bench::new();
+    let mut window = open(bench.app(Language::English, vec![]), vec2(1200.0, 800.0), true);
+    settle(&mut window);
+    let leave = |window: &mut Harness<'_, App>, [is_maximized, is_minimized]: [bool; 2]| {
+        let view = window.input_mut().viewports.get_mut(&ViewportId::ROOT).unwrap();
+        (view.maximized, view.minimized) = (Some(is_maximized), Some(is_minimized));
+        window.event(Event::WindowFocused(false));
+        window.run_steps(2);
+        let config = &window.state().config;
+        (config.window().size(), config.window().is_maximized)
+    };
+    assert_eq!(leave(&mut window, [false, false]), (vec2(1200.0, 800.0), false));
+    window.set_size(vec2(1920.0, 1040.0));
+    assert_eq!(leave(&mut window, [true, false]), (vec2(1200.0, 800.0), true));
+    // Windows says that it is not maximized anymore, but this is how it comes back.
+    assert_eq!(leave(&mut window, [false, true]), (vec2(1200.0, 800.0), true));
+
+    window.set_size(USUAL);
+    window.input_mut().viewports.get_mut(&ViewportId::ROOT).unwrap().events.push(ViewportEvent::Close);
+    assert_eq!(leave(&mut window, [false, false]), (USUAL, false));
+    assert_eq!(window.state().config.room(), USUAL + vec2(0.0, 100.0), "as if nobody had changed it");
+}
+
+#[test]
 fn every_translation_that_left_the_list_can_come_back() {
     let bench = Bench::new();
     let names = ["Esperanto", "Lojban", "Volapük"];

@@ -5,14 +5,39 @@ use std::fs::{self, File, TryLockError};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use eframe::egui::{Vec2, vec2};
 use serde::{Deserialize, Serialize};
 use sgp_engine::{Game, Info, Progress, Result};
 
 use crate::language::Language;
+use crate::view;
 
 const FOLDER: &str = "SteinsGatePatcher";
 /// Nothing is enlarged, in percent.
 pub const USUAL_ZOOM: u32 = 100;
+
+/// In points of the system: they stay the same when someone enlarges what is in the window.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WindowSize {
+    width: u32,
+    height: u32,
+    /// It takes the whole screen. The size is the one that it goes back to.
+    pub is_maximized: bool,
+}
+
+impl WindowSize {
+    pub fn new(size: Vec2) -> Self {
+        let [width, height] = [size.x, size.y].map(|side| side.round() as u32);
+        Self { width, height, is_maximized: false }
+    }
+
+    /// Someone can have written anything in the settings.
+    pub fn size(self) -> Vec2 {
+        const LARGEST: Vec2 = Vec2::splat(20_000.0);
+        vec2(self.width as f32, self.height as f32).clamp(view::SMALLEST, LARGEST)
+    }
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -20,6 +45,8 @@ pub struct Config {
     pub language: Option<Language>,
     /// How large everything is in the window, in percent, once someone has changed it.
     pub zoom: Option<u32>,
+    /// The window as it was left, once someone has changed it.
+    window: Option<WindowSize>,
     /// Folder of the game, when the player chose it.
     pub game: Option<PathBuf>,
     /// Translations added by the player: files, and the folders where some are written.
@@ -82,6 +109,29 @@ impl Config {
     /// How large everything is, within what the window accepts.
     pub fn zoom(&self) -> u32 {
         self.zoom.unwrap_or(USUAL_ZOOM).clamp(20, 500)
+    }
+
+    fn usual_window(&self) -> WindowSize {
+        WindowSize::new(view::USUAL * self.zoom() as f32 / 100.0)
+    }
+
+    /// The window opens as it was left.
+    pub fn window(&self) -> WindowSize {
+        self.window.unwrap_or_else(|| self.usual_window())
+    }
+
+    pub fn set_window(&mut self, window: WindowSize) {
+        let window = Some(window).filter(|&window| window != self.usual_window());
+        if window != self.window {
+            self.change(|config| config.window = window);
+        }
+    }
+
+    /// What the screen needs to have for the window, in points of the system.
+    pub fn room(&self) -> Vec2 {
+        /// The title of the window and the bar of the desktop. Whoever chose a size had room for them.
+        const BARS: Vec2 = vec2(0.0, 100.0);
+        self.window().size() + if self.window.is_none() { BARS } else { Vec2::ZERO }
     }
 
     /// The game that the player chose, or the one of the Steam libraries.
@@ -270,11 +320,24 @@ mod tests {
 
     use super::*;
 
+    /// Someone wrote in the file with a text editor.
+    #[test]
+    fn a_window_can_always_be_used() {
+        for (text, size) in [
+            ("[window]\nwidth = 3", view::SMALLEST),
+            ("[window]\nwidth = 1000\nheight = 4000000000", vec2(1000.0, 20_000.0)),
+            ("zoom = 200", 2.0 * view::USUAL),
+        ] {
+            assert_eq!(toml::from_str::<Config>(text).unwrap().window().size(), size, "{text}");
+        }
+    }
+
     #[test]
     fn keeps_every_setting() {
         let mut config = Config {
             language: Some(Language::French),
             zoom: Some(150),
+            window: Some(WindowSize { is_maximized: true, ..WindowSize::new(vec2(1280.0, 800.0)) }),
             game: Some("/games/STEINS;GATE".into()),
             translations: vec!["/home/me/fr.sgpatch".into()],
             ..Config::default()

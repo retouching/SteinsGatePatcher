@@ -10,7 +10,7 @@ use eframe::egui::util::IdTypeMap;
 use eframe::egui::{Context, Event, Id, Key, Memory, OpenUrl, ViewportCommand};
 use sgp_engine::{Error, Game, Info, Installed, Location, Project, Report, Snapshot, State, find_translations};
 
-use crate::config::{Config, USUAL_ZOOM};
+use crate::config::{Config, USUAL_ZOOM, WindowSize};
 use crate::dialogs::{Dialog, Form};
 use crate::language::Language;
 use crate::meter::{Meter, Reading};
@@ -140,12 +140,14 @@ pub struct App {
     gives_up: bool,
     /// How large everything was in the last picture, in percent.
     zoom: u32,
+    window: WindowSize,
 }
 
 impl App {
     pub fn new(config: Config) -> Self {
         Self {
             language: config.language.unwrap_or_else(Language::of_the_system),
+            window: config.window(),
             config,
             meter: Meter::new(),
             found: None,
@@ -272,6 +274,7 @@ impl App {
         }
         self.update.follow();
         self.remember_the_zoom(ctx);
+        self.follow_the_window(ctx);
         if let Some(studio) = &mut self.studio {
             if self.is_in_studio { studio.update(ctx) } else { studio.wait(ctx) }
         }
@@ -312,6 +315,7 @@ impl App {
             self.act(ctx, Action::Cancel);
         } else if close {
             self.remember_place();
+            self.config.set_window(self.window);
         } else if self.closing && self.work().is_none() {
             self.closing = false;
             ctx.send_viewport_cmd(ViewportCommand::Close);
@@ -324,6 +328,23 @@ impl App {
         let zoom = (ctx.zoom_factor() * 100.0).round() as u32;
         if std::mem::replace(&mut self.zoom, zoom) != zoom && zoom != self.config.zoom() {
             self.config.change(|config| config.zoom = Some(zoom).filter(|&zoom| zoom != USUAL_ZOOM));
+        }
+    }
+
+    /// The window opens the next time as it is left. A computer that shuts down does not close it.
+    fn follow_the_window(&mut self, ctx: &Context) {
+        let (is_shown, is_maximized, is_left) = ctx.input(|input| {
+            let window = input.viewport();
+            let is_shown = window.minimized != Some(true) && window.fullscreen != Some(true);
+            (is_shown, window.maximized == Some(true), input.events.contains(&Event::WindowFocused(false)))
+        });
+        if is_shown && !is_maximized {
+            self.window = WindowSize::new(ctx.content_rect().size() * ctx.zoom_factor());
+        } else if is_shown {
+            self.window.is_maximized = true;
+        }
+        if is_left {
+            self.config.set_window(self.window);
         }
     }
 

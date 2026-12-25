@@ -64,12 +64,13 @@ fn main() -> eframe::Result {
     // What the file manager opens with the program.
     let given: Vec<_> = arguments.filter_map(|path| std::path::absolute(path).ok()).collect();
     let config = Config::load();
-    let zoom = config.zoom() as f32 / 100.0;
+    let (zoom, window, room) = (config.zoom() as f32 / 100.0, config.window(), config.room());
     let viewport = ViewportBuilder::default()
         .with_title(NAME)
         .with_app_id("steins-gate-patcher")
         .with_icon(eframe::icon_data::from_png_bytes(ICON).unwrap_or_default())
-        .with_inner_size(view::USUAL * zoom)
+        .with_inner_size(window.size())
+        .with_maximized(window.is_maximized)
         .with_min_inner_size(view::SMALLEST);
     let options = eframe::NativeOptions { viewport, system_font_fallback: false, ..Default::default() };
     eframe::run_native(
@@ -78,10 +79,12 @@ fn main() -> eframe::Result {
         Box::new(move |creation| {
             theme::install(&creation.egui_ctx);
             creation.egui_ctx.set_zoom_factor(zoom);
+            system::need_room(&creation.egui_ctx, room);
             system::respect_the_wish_for_calm(&creation.egui_ctx);
             #[cfg(windows)]
             if let Some(window) = creation.winit_window() {
                 theme::paint_title_bar(window);
+                system::keep_on_the_screen(window);
             }
             Ok(Box::new(Window::open(&creation.egui_ctx, config, given)))
         }),

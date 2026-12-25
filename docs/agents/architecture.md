@@ -133,7 +133,7 @@ After 10 seconds:
 - without a key, the cursor of the text stops blinking
 - behind the translations, the studio stops `Watch` and forgets its thumbnails. Its texts stay in memory
 
-The window opens at 980 × 750 points (`USUAL`). Under 640 × 420 (`SMALLEST`), everything scrolls together. egui makes everything larger with Ctrl and +, and the settings keep this zoom.
+The window opens at 980 × 750 points (`USUAL`) the first time, then as it was left: the settings keep its size and whether it was maximized. Its place is up to the desktop. Under 640 × 420 (`SMALLEST`), everything scrolls together. egui makes everything larger with Ctrl and +, and the settings keep this zoom.
 
 egui numbers the widgets in their order. What is not always there goes in its own `within`: otherwise the widgets after it get other numbers, and the keyboard loses its place.
 

@@ -5,11 +5,10 @@ use std::pin::Pin;
 use std::process::Command;
 use std::sync::mpsc::{Receiver, channel};
 
-use eframe::egui::{Context, Id, ViewportCommand};
+use eframe::egui::{Context, Id, Vec2, ViewportCommand};
 use sgp_engine::EXTENSION;
 
 use crate::theme;
-use crate::view;
 
 /// What the player is choosing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -120,19 +119,48 @@ pub fn open_folder(path: &Path) {
     }
 }
 
+fn room() -> Id {
+    Id::unique("room that the window needs")
+}
+
+/// Tells what the screen must have for the window that opens, in points of the system.
+pub fn need_room(ctx: &Context, needed: Vec2) {
+    ctx.data_mut(|data| data.insert_temp(room(), needed));
+}
+
 /// The window takes all of a small screen when it opens: its bottom would go under the bar of the desktop.
 pub fn fit_a_small_screen(ctx: &Context) {
-    /// Height that the usual window needs, with its title and the bar of the desktop.
-    const ENOUGH: f32 = view::USUAL.y + 100.0;
-    let known = Id::unique("screen");
     // The size of the screen comes with the first pictures.
     let Some(screen) = ctx.input(|input| input.viewport().monitor_size) else { return };
-    if ctx.data(|data| data.get_temp::<()>(known)).is_none() {
-        ctx.data_mut(|data| data.insert_temp(known, ()));
-        if screen.y < ENOUGH {
-            ctx.send_viewport_cmd(ViewportCommand::Maximized(true));
-        }
+    let Some(needed) = ctx.data_mut(|data| data.remove_temp::<Vec2>(room())) else { return };
+    let screen = screen * ctx.zoom_factor();
+    if screen.x < needed.x || screen.y < needed.y {
+        ctx.send_viewport_cmd(ViewportCommand::Maximized(true));
     }
+}
+
+/// Windows gives its place to a window before it knows its size: the bottom of a tall one would be under the taskbar.
+#[cfg(windows)]
+pub fn keep_on_the_screen(window: &winit::window::Window) {
+    /// Height of the taskbar, in points.
+    const TASKBAR: f64 = 48.0;
+    let (Some(screen), Ok(place)) = (window.current_monitor(), window.outer_position()) else { return };
+    if window.is_maximized() {
+        return;
+    }
+    let (start, room, size) = (screen.position(), screen.size(), window.outer_size());
+    let taskbar = (TASKBAR * screen.scale_factor()).round() as i32;
+    let x = inside(place.x, size.width as i32, start.x, room.width as i32);
+    let y = inside(place.y, size.height as i32, start.y, room.height as i32 - taskbar);
+    if (x, y) != (place.x, place.y) {
+        window.set_outer_position(winit::dpi::PhysicalPosition::new(x, y));
+    }
+}
+
+/// The nearest place where something ends inside a room. It starts there in any case.
+#[cfg(any(windows, test))]
+fn inside(place: i32, size: i32, start: i32, room: i32) -> i32 {
+    place.min(start + room - size).max(start)
 }
 
 /// Stops the motion if the player asked the system for it. The answer can take a while.
@@ -180,4 +208,18 @@ fn is_motion_unwanted() -> Option<bool> {
 pub fn can_drop_files() -> bool {
     let wayland = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
     !cfg!(target_os = "linux") || !(wayland("WAYLAND_DISPLAY") || wayland("WAYLAND_SOCKET"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_ends_on_its_screen() {
+        // The second screen of a desktop, 1080 high with a taskbar of 48.
+        assert_eq!(inside(130, 1032, 0, 1080 - 48), 0);
+        assert_eq!(inside(130, 782, 0, 1080 - 48), 130);
+        assert_eq!(inside(2020, 1900, 1920, 1920), 1940);
+        assert_eq!(inside(-200, 4000, -1920, 1920), -1920, "one that is too large starts there");
+    }
 }
