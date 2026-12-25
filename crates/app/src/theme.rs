@@ -2,6 +2,7 @@
 
 use std::sync::{Arc, OnceLock};
 
+use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{
     self, Button, Color32, Context, CornerRadius, CursorIcon, FallbackRequest, FocusDirection, FontData,
     FontDefinitions, FontFamily, FontId, FontProvider, Painter, Pos2, Rect, Response, RichText, Shape, Stroke,
@@ -162,6 +163,9 @@ pub fn button(ui: &mut Ui, kind: Kind, label: impl Into<RichText>) -> Response {
     sized_button(ui, kind, label, vec2(0.0, 36.0))
 }
 
+/// Size of the button that does what the page is for.
+pub const MAIN: Vec2 = vec2(140.0, 44.0);
+
 /// A button that takes at least some room.
 pub fn sized_button(ui: &mut Ui, kind: Kind, label: impl Into<RichText>, size: Vec2) -> Response {
     // A faded orange would be hard to read, and would still call for a click.
@@ -222,9 +226,24 @@ fn has_keyboard(response: &Response) -> bool {
 }
 
 pub fn title(text: impl Into<String>, size: f32) -> RichText {
-    // The letters look further apart when they are large.
-    let spacing = if size > 30.0 { -1.0 } else { 0.0 };
-    RichText::new(text).font(FontId::new(size, display())).extra_letter_spacing(spacing).color(TEXT)
+    RichText::new(text).font(FontId::new(size, display())).color(TEXT)
+}
+
+/// The title of the window. Large letters look too far apart, but the words must not touch each other.
+pub fn headline(text: &str, size: f32, color: Color32) -> LayoutJob {
+    let (letters, words) =
+        if size < 30.0 { (0.0, 0.0) } else { ((-0.03 * size).round(), (-0.03 * size).round() + 2.0) };
+    let format = |extra_letter_spacing| TextFormat {
+        extra_letter_spacing,
+        ..TextFormat::simple(FontId::new(size, display()), color)
+    };
+    let mut job = LayoutJob::default();
+    for part in text.split_inclusive(char::is_whitespace) {
+        let word = part.trim_end();
+        job.append(word, 0.0, format(letters));
+        job.append(&part[word.len()..], 0.0, format(words));
+    }
+    job
 }
 
 pub fn strong(text: impl Into<String>) -> RichText {

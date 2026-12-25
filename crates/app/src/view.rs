@@ -31,6 +31,8 @@ const LIST: f32 = 290.0;
 const HEADER: f32 = 56.0;
 const ROW: f32 = 54.0;
 const ROW_GAP: f32 = 2.0;
+/// Room for the button that closes a message, after its title.
+const CROSS: f32 = 48.0;
 /// Height that is enough for a translation. What the window has left goes to the tubes.
 const ENOUGH: f32 = 384.0;
 const LATEST_VERSION: &str = "https://github.com/retouching/SteinsGatePatcher/releases/latest";
@@ -137,8 +139,10 @@ impl Status {
     fn of(area: Rect) -> Self {
         if area.width() < NARROW {
             Self { size: 32.0, title: 30.0, detail: 52.0, height: 84.0 }
-        } else {
+        } else if area.width() < WIDEST {
             Self { size: 40.0, title: 35.0, detail: 62.0, height: 96.0 }
+        } else {
+            Self { size: 56.0, title: 45.0, detail: 79.0, height: 114.0 }
         }
     }
 }
@@ -156,7 +160,8 @@ impl View<'_> {
     fn panel(&mut self, ui: &mut Ui, above: Rect, found: &Found) {
         let failure = self.app.notice.as_ref().and_then(|notice| failure(self.t, notice));
         let has_status = found.game.is_some() || failure.is_some();
-        let status = if has_status { self.status(ui, above, failure) } else { 20.0 };
+        // In its own part: the button of a message must not take the keyboard away from what is under it.
+        let status = if has_status { within(ui, above, |ui| self.status(ui, above, failure)) } else { 20.0 };
         let panel = above.with_min_y(above.top() + status);
         theme::well(ui.painter(), panel);
         self.app.meter.light_a_panel(ui.painter(), panel, self.window, self.glass);
@@ -180,12 +185,6 @@ impl View<'_> {
         let has_failed = failure.is_some();
         let left = within(ui, line, |ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if has_failed {
-                    let is_left = !self.is_behind && ui.input(|input| input.key_pressed(Key::Escape));
-                    if widgets::icon_button(ui, Icon::Cross, t.close()).clicked() || is_left {
-                        self.actions.push(Action::Dismiss);
-                    }
-                }
                 match (app.work(), app.state()) {
                     (Some((Job::Install(..), _)), _) => self.button(ui, Kind::Secondary, t.cancel(), Action::Cancel),
                     (Some(_), _) | (None, State::Original) => {}
@@ -197,9 +196,18 @@ impl View<'_> {
         });
         let room = (if left < area.right() { left - 20.0 } else { area.right() }) - area.left();
         let [title, detail] = failure.unwrap_or_else(|| self.state_of_the_game());
-        let color = if has_failed { theme::BAD } else { theme::TEXT };
-        let title = theme::title(&title, largest(ui, &title, place.size, room)).color(color);
-        widgets::caption(ui, title, area.left_top() + vec2(0.0, place.title), room);
+        let color = if has_failed || app.is_incomplete() { theme::BAD } else { theme::TEXT };
+        let title_room = if has_failed { room - CROSS } else { room };
+        let title = theme::headline(&title, largest(ui, &title, place.size, title_room), color);
+        let middle = area.left_top() + vec2(0.0, place.title);
+        let width = widgets::caption(ui, title, middle, title_room);
+        if has_failed {
+            let cross = Rect::from_center_size(middle + vec2(width + CROSS / 2.0, 0.0), vec2(36.0, 36.0));
+            let is_left = !self.is_behind && ui.input(|input| input.key_pressed(Key::Escape));
+            if within(ui, cross, |ui| widgets::icon_button(ui, Icon::Cross, t.close())).clicked() || is_left {
+                self.actions.push(Action::Dismiss);
+            }
+        }
         let detail = widgets::lines_of(ui, theme::body(detail), room, 3);
         let height = detail.size().y;
         let one_line = height / detail.rows.len().max(1) as f32;
@@ -393,7 +401,7 @@ impl View<'_> {
                 };
                 let has_content = matches!(app.report(location), Some(Ok(report)) if !is_empty(report));
                 ui.add_enabled_ui(is_free && has_content, |ui| {
-                    if theme::sized_button(ui, kind, label, vec2(140.0, 44.0)).clicked() {
+                    if theme::sized_button(ui, kind, label, theme::MAIN).clicked() {
                         self.actions.push(Action::Install);
                     }
                 });
@@ -472,7 +480,11 @@ impl View<'_> {
     }
 
     fn button(&mut self, ui: &mut Ui, kind: Kind, label: &str, action: Action) {
-        if theme::button(ui, kind, label).clicked() {
+        let response = match kind {
+            Kind::Primary => theme::sized_button(ui, kind, label, theme::MAIN),
+            _ => theme::button(ui, kind, label),
+        };
+        if response.clicked() {
             self.actions.push(action);
         }
     }
@@ -525,7 +537,7 @@ fn largest(ui: &Ui, title: &str, usual: f32, room: f32) -> f32 {
     let width = |size: f32| {
         ui.painter().layout_no_wrap(title.to_owned(), FontId::new(size, theme::display()), theme::TEXT).size().x
     };
-    [usual, 32.0, 26.0].into_iter().find(|&size| size <= usual && width(size) <= room).unwrap_or(21.0)
+    [usual, 40.0, 32.0, 26.0].into_iter().find(|&size| size <= usual && width(size) <= room).unwrap_or(21.0)
 }
 
 /// A line of the report: a name, a gauge and a number.
