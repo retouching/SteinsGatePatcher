@@ -34,7 +34,7 @@ pub use image::Image;
 pub use install::{Installed, State, check, install, restore, state};
 pub use po::Mistake;
 pub use progress::Progress;
-pub use project::{Document, Line, Original, Picture, Place, Project};
+pub use project::{Document, Line, Original, Picture, Place, Project, find_words};
 pub use report::{Coverage, Problem, ProblemKind, Report};
 pub use screen::{Preview, Screen};
 pub use template::create;

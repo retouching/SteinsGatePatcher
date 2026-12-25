@@ -150,6 +150,14 @@ fn translates_in_the_studio() {
     window.run_steps(12);
     window.get_by_label_contains("C’est qui ?");
 
+    // The results show the text where the words are, here the original of a translated line.
+    window.key_press_modifiers(Modifiers::COMMAND, Key::F);
+    window.run_steps(2);
+    write(&mut window, "who is");
+    window.get_by_label("Rintaro “Who is it?”");
+    click(&mut window, "Clear");
+    window.get_by_label("Rintaro “C’est qui ?”");
+
     window.key_press_modifiers(Modifiers::COMMAND, Key::ArrowUp);
     window.run_steps(2);
     assert_eq!(current(&window).line, 1);

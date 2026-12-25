@@ -3,10 +3,10 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::io;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use unicode_normalization::UnicodeNormalization;
-use unicode_normalization::char::is_combining_mark;
+use unicode_normalization::char::{decompose_compatible, is_combining_mark};
 
 use crate::captions::{self, TABLE};
 use crate::catalog::{Catalog, Section, StringId, Target, TextFile, Unit};
@@ -789,13 +789,42 @@ fn is_png_of(path: &str, picture: &str) -> bool {
 
 /// A text without its capitals nor its accents, and with the quotes that keyboards have.
 fn plain(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    text.chars().for_each(|c| push_plain(c, &mut out));
+    out
+}
+
+/// The same for a character. An accent alone gives nothing, and a ligature gives its letters.
+fn push_plain(c: char, out: &mut String) {
     let simple = |c: char| match c {
         '’' | '‘' => '\'',
         '“' | '”' | '«' | '»' => '"',
         c if c.is_whitespace() => ' ',
         c => c,
     };
-    text.nfkd().filter(|c| !is_combining_mark(*c)).flat_map(char::to_lowercase).map(simple).collect()
+    decompose_compatible(c, |c| {
+        if !is_combining_mark(c) {
+            out.extend(c.to_lowercase().map(simple));
+        }
+    });
+}
+
+/// Where some words are in a text, compared the way `Project::search` does it.
+pub fn find_words(text: &str, words: &str) -> Option<Range<usize>> {
+    let wanted = plain(words.trim());
+    if wanted.is_empty() {
+        return None;
+    }
+    let mut simple = String::with_capacity(text.len());
+    // The character that each byte of the plain text comes from.
+    let mut origins = Vec::with_capacity(text.len());
+    for (at, c) in text.char_indices() {
+        push_plain(c, &mut simple);
+        origins.resize(simple.len(), at);
+    }
+    let start = simple.find(&wanted)?;
+    let last = origins[start + wanted.len() - 1];
+    Some(origins[start]..last + text[last..].chars().next().map_or(0, char::len_utf8))
 }
 
 fn create_parent(path: &Path) -> Result<()> {
@@ -974,6 +1003,12 @@ mod tests {
         assert_eq!(project.search("\"qui est"), [], "a quote and its space are not the same");
         assert_eq!(project.search("est la"), [place(0)]);
         assert!(project.search("  ").is_empty() && project.search("nothing like this").is_empty());
+
+        let found = |text: &'static str, words: &str| find_words(text, words).map(|place| &text[place]);
+        assert_eq!(found("Le choix de Steins Gate", "STEINS g"), Some("Steins G"));
+        assert_eq!(found("« Là, l’Été ! »", "l'ete"), Some("l’Été"));
+        assert_eq!(found("Un œuf", "f"), Some("f"));
+        assert_eq!([found("Rien", "tout"), found("Rien", " ")], [None; 2]);
 
         assert_eq!(project.notes().unwrap(), "");
         project.set_notes("Okabe says « tu » to everyone.").unwrap();

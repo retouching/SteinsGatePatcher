@@ -1,12 +1,14 @@
 //! The list of texts, and the text being translated.
 
-use eframe::egui::text::{CCursor, CCursorRange};
+use std::ops::Range;
+
+use eframe::egui::text::{CCursor, CCursorRange, LayoutJob, TextFormat};
 use eframe::egui::{
-    Align, Color32, FontId, Id, Key, KeyboardShortcut, Label, Layout, Margin, Modifiers, Pos2, Rect, Response,
-    RichText, Role, ScrollArea, Sense, Shape, Stroke, StrokeKind, TextEdit, TextStyle, Ui, WidgetInfo, WidgetText,
-    pos2, vec2,
+    Align, Color32, FontFamily, FontId, Id, Key, KeyboardShortcut, Label, Layout, Margin, Modifiers, Pos2, Rect,
+    Response, RichText, Role, ScrollArea, Sense, Shape, Stroke, StrokeKind, TextEdit, TextStyle, Ui, WidgetInfo,
+    WidgetText, pos2, vec2,
 };
-use sgp_engine::Place;
+use sgp_engine::{Place, find_words};
 
 use super::view::{View, search_id, writing, writing_font};
 use super::{Chapter, Filter};
@@ -184,7 +186,10 @@ impl View<'_> {
         let sense = if is_current { Sense::click() } else { Sense::CLICK };
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), sense);
         let is_translated = !line.translation.is_empty();
-        let text = if is_translated { &line.translation } else { original.text }.replace('\n', " ");
+        // The results show the text where the words were found.
+        let is_official =
+            !is_translated || studio.is_searching() && find_words(&line.translation, &studio.words).is_none();
+        let text = if is_official { original.text } else { &line.translation }.replace('\n', " ");
         let speaker = original.speaker.map(|name| studio.project.speaker(name));
         // In the glossary and in the mails, what the text is takes the place of who speaks.
         let section = studio.project.documents()[place.file].section;
@@ -222,8 +227,13 @@ impl View<'_> {
             let name = RichText::new(speaker).font(FontId::new(13.0, theme::medium())).color(color);
             left += line_of(ui, name, pos2(left, middle), rect.right() - left - 8.0) + 7.0;
         }
-        let color = if is_translated { theme::TEXT } else { theme::FAINT };
-        line_of(ui, theme::small(text).color(color), pos2(left, middle), rect.right() - left - 8.0);
+        let color = if is_official { theme::FAINT } else { theme::TEXT };
+        let room = rect.right() - left - 8.0;
+        let text = match find_words(&text, &studio.words) {
+            Some(found) => around(ui, &text, found, room).into(),
+            None => WidgetText::from(theme::small(text).color(color)),
+        };
+        line_of(ui, text, pos2(left, middle), room);
         theme::focus_ring_inside(ui, &response, 7);
         response
     }
@@ -372,6 +382,28 @@ impl View<'_> {
         state.store(ui.ctx(), field_id(place));
         self.studio.takes_focus = true;
     }
+}
+
+/// A line of the results, with what was found in white. It starts two words before if the start of the text
+/// takes all the room.
+fn around(ui: &Ui, text: &str, found: Range<usize>, room: f32) -> LayoutJob {
+    let write = |job: &mut LayoutJob, text: &str, family, color| {
+        job.append(text, 0.0, TextFormat::simple(FontId::new(13.0, family), color));
+    };
+    let start_at = |start: usize| {
+        let mut job = LayoutJob::default();
+        write(&mut job, if start > 0 { "…" } else { "" }, FontFamily::Proportional, theme::FAINT);
+        write(&mut job, &text[start..found.start], FontFamily::Proportional, theme::FAINT);
+        write(&mut job, &text[found.clone()], theme::medium(), theme::TEXT);
+        job
+    };
+    let mut job = start_at(0);
+    if ui.painter().layout_job(job.clone()).size().x > room - 12.0 {
+        let words = text[..found.start].rmatch_indices(' ').nth(2);
+        job = start_at(words.map_or(0, |(at, _)| at + 1));
+    }
+    write(&mut job, &text[found.end..], FontFamily::Proportional, theme::FAINT);
+    job
 }
 
 /// Each text keeps its own cursor, and what can be undone.
