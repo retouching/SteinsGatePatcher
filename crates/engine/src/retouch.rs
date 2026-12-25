@@ -3,7 +3,7 @@
 use ab_glyph::{Font, FontArc, GlyphId, PxScale, ScaleFont, point};
 use serde::Deserialize;
 
-use crate::image::{Image, blend};
+use crate::image::{Area, Image, blend};
 
 /// The fonts closest to those of the pictures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -54,6 +54,15 @@ fn natural() -> f32 {
     1.0
 }
 
+impl Look {
+    /// How far the words can go around their room, with what surrounds them.
+    pub fn reach(&self) -> i32 {
+        /// The sides of the letters rarely fall on whole pixels.
+        const MARGIN: i32 = 4;
+        self.halo.as_ref().map_or(0, Halo::reach) + MARGIN
+    }
+}
+
 /// A glow or a shadow under the letters.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -88,48 +97,6 @@ pub enum Align {
     Right,
 }
 
-/// A rectangle: left, top, right and bottom. The last two are outside.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-pub struct Area(pub i32, pub i32, pub i32, pub i32);
-
-impl Area {
-    pub fn grown(self, by: i32) -> Self {
-        Self(self.0 - by, self.1 - by, self.2 + by, self.3 + by)
-    }
-
-    pub fn moved(self, right: i32, down: i32) -> Self {
-        Self(self.0 + right, self.1 + down, self.2 + right, self.3 + down)
-    }
-
-    pub fn shared(self, other: Self) -> Self {
-        let (left, top) = (self.0.max(other.0), self.1.max(other.1));
-        Self(left, top, self.2.min(other.2).max(left), self.3.min(other.3).max(top))
-    }
-
-    /// The smallest one that has both.
-    pub fn with(self, other: Self) -> Self {
-        Self(self.0.min(other.0), self.1.min(other.1), self.2.max(other.2), self.3.max(other.3))
-    }
-
-    fn of(picture: &Image) -> Self {
-        Self(0, 0, picture.width as i32, picture.height as i32)
-    }
-
-    pub fn width(self) -> usize {
-        (self.2 - self.0) as usize
-    }
-
-    pub fn height(self) -> usize {
-        (self.3 - self.1) as usize
-    }
-}
-
-impl From<Area> for [i32; 4] {
-    fn from(area: Area) -> Self {
-        [area.0, area.1, area.2, area.3]
-    }
-}
-
 /// Place of some words in a picture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Place {
@@ -140,14 +107,11 @@ pub struct Place {
     pub align: Align,
 }
 
-impl Place {
-    pub fn moved(self, right: i32, down: i32) -> Self {
-        Self { at: self.at.moved(right, down), room: self.room.moved(right, down), align: self.align }
-    }
-}
-
-/// Takes the official words away. What was under the letters is worked out from what is around them.
-pub fn erase(picture: &mut Image, place: &Place, look: &Look) {
+/// Takes the official words away. What was under the letters is worked out from what is around them. The image is a
+/// part of the picture that has all the room of the words, and `corner` is the place of this part.
+pub fn erase(picture: &mut Image, corner: (i32, i32), place: &Place, look: &Look) {
+    let place =
+        Place { at: place.at.moved(-corner.0, -corner.1), room: place.room.moved(-corner.0, -corner.1), ..*place };
     let margin = look.halo.as_ref().map_or(0, Halo::edge) + 2;
     let mut words = place.at.grown(margin as i32 + 3);
     if look.on_line {
@@ -156,12 +120,12 @@ pub fn erase(picture: &mut Image, place: &Place, look: &Look) {
         // The tails of some letters.
         words.3 += place.at.height() as i32 / 2;
     }
-    let area = words.shared(place.room).shared(Area::of(picture));
+    let area = words.shared(place.room).shared(picture.area());
     let size @ (width, height) = (area.width(), area.height());
     if width < 3 || height < 3 {
         return;
     }
-    let part = picture.part(area.0 as usize, area.1 as usize, width, height);
+    let part = picture.part(area);
     let pixels = part.pixels.as_chunks::<4>().0;
     let on_edge =
         |at: usize| at.is_multiple_of(width) || at % width == width - 1 || at < width || at >= width * (height - 1);
@@ -344,12 +308,13 @@ fn sides(values: &[[f32; 4]], holes: &[bool], width: usize) -> f32 {
 /// Letters narrower than this are hard to read: below, they get smaller instead.
 const NARROWEST: f32 = 0.72;
 
-/// Writes words, as large as the official ones if there is room for them.
-pub fn write(picture: &mut Image, place: &Place, look: &Look, text: &str, font: &FontArc) {
+/// Writes words, as large as the official ones if there is room for them. The image is a part of the picture, and
+/// `corner` is its place.
+pub fn write(picture: &mut Image, corner: (i32, i32), place: &Place, look: &Look, text: &str, font: &FontArc) {
     let line = Line::fitted(place, look, text, font);
     let ink = line.ink(font);
     let (left, bottom) = ink.start(place);
-    line.draw(font, picture, (left - ink.left, bottom), look);
+    line.draw(font, picture, corner, (left - ink.left, bottom), look);
 }
 
 /// Where the words go, as high as the official ones.
@@ -448,7 +413,7 @@ impl Line {
         Ink { left: edges[0], width: (edges[1] - edges[0]).max(1.0), above: edges[2], below: edges[3] }
     }
 
-    fn draw(&self, font: &FontArc, picture: &mut Image, (left, bottom): (f32, f32), look: &Look) {
+    fn draw(&self, font: &FontArc, picture: &mut Image, corner: (i32, i32), (left, bottom): (f32, f32), look: &Look) {
         let scaled = font.as_scaled(self.scale);
         let ink = self.ink(font);
         let reach = look.halo.as_ref().map_or(0, Halo::reach) + 2;
@@ -476,8 +441,9 @@ impl Line {
         let mut paint = |values: &[f32], shift: [i32; 2], color: &dyn Fn(i32) -> [u8; 3]| {
             for (at, &value) in values.iter().enumerate().filter(|(_, value)| **value > 0.002) {
                 let (x, y) = (area.0 + shift[0] + (at % width) as i32, area.1 + shift[1] + (at / width) as i32);
+                let [r, g, b] = color(y);
+                let (x, y) = (x - corner.0, y - corner.1);
                 if (0..picture.width as i32).contains(&x) && (0..picture.height as i32).contains(&y) {
-                    let [r, g, b] = color(y);
                     let under = (y as usize * picture.width + x as usize) * 4;
                     let under: &mut [u8; 4] =
                         picture.pixels[under..].first_chunk_mut().expect("four channels per pixel");
@@ -548,7 +514,7 @@ mod tests {
 
     fn written(picture: &Image, place: &Place, look: &Look, text: &str) -> Image {
         let mut picture = picture.clone();
-        write(&mut picture, place, look, text, &look.face.font());
+        write(&mut picture, (0, 0), place, look, text, &look.face.font());
         picture
     }
 
@@ -571,7 +537,7 @@ mod tests {
             let look = Look { halo, ..look() };
             let mut picture = written(&empty, &place, &look, "QUICKLY");
             assert!(difference(&picture, &empty, 40).is_some());
-            erase(&mut picture, &place, &look);
+            erase(&mut picture, (0, 0), &place, &look);
             assert_eq!(difference(&picture, &empty, 20), None, "the background comes back");
 
             let translated = written(&picture, &place, &look, "ÉÇÀ gjp");
@@ -586,7 +552,7 @@ mod tests {
         empty.lay(&Image::filled(300, 2, [255; 4]), 5, 54);
         let look = Look { on_line: true, ..look() };
         let mut picture = written(&empty, &place, &look, "TITLE");
-        erase(&mut picture, &place, &look);
+        erase(&mut picture, (0, 0), &place, &look);
         assert_eq!(difference(&picture, &empty, 20), None);
     }
 
@@ -595,7 +561,7 @@ mod tests {
         let (empty, place) = (Image::filled(SIZE.0, SIZE.1, [0; 4]), place("WORD"));
         let mut picture = written(&empty, &place, &look(), "WORD");
         assert!(picture.pixels.iter().any(|&value| value > 0));
-        erase(&mut picture, &place, &look());
+        erase(&mut picture, (0, 0), &place, &look());
         assert!(picture.pixels == empty.pixels);
     }
 
@@ -606,7 +572,7 @@ mod tests {
         let look = Look { halo, ..look() };
         let place = Place { room: place.at.grown(3), ..place };
         let mut picture = written(&empty, &place, &look, "WORDS");
-        erase(&mut picture, &place, &look);
+        erase(&mut picture, (0, 0), &place, &look);
         assert!(picture.pixels.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 255));
     }
 

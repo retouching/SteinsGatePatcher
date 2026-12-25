@@ -2,20 +2,22 @@
 //! Run them with `cargo test -p sgp-engine -- --ignored`. `STEINSGATE_DIR` overrides the folder.
 //! They never write to the game folder.
 
+use std::io::Cursor;
 use std::path::PathBuf;
 
 use crate::captions;
 use crate::catalog::{Catalog, StringId, Target};
 use crate::charset::{self, Style};
 use crate::drawing::{CELL, Cell, Composer, Drawn, Sheet};
+use crate::format;
 use crate::glyphs::Glyphs;
-use crate::image;
-use crate::letters::Letters;
+use crate::image::Image;
+use crate::letters::{BOX_PICTURE, Letters};
 use crate::markup::{self, Piece};
 use crate::mpk::Archive;
 use crate::project::Project;
 use crate::scene::{self, Layer};
-use crate::screen::Screen;
+use crate::screen::{Preview, Screen, Shown};
 use crate::testing::{Folder, strings};
 use crate::{Game, Info, Progress, State};
 
@@ -26,6 +28,11 @@ fn game_folder() -> PathBuf {
 
 fn archive(name: &str) -> Archive {
     Archive::open(&game_folder().join("USRDIR").join(name)).unwrap()
+}
+
+/// All the letters of a font.
+fn sheet(system: &mut Archive) -> Sheet {
+    Sheet::whole("FONT.PNG", Cursor::new(system.read_named("FONT.PNG").unwrap())).unwrap()
 }
 
 fn catalog_of_the_game() -> crate::Result<Catalog> {
@@ -130,9 +137,8 @@ fn every_text_of_a_scene_has_its_picture() {
 fn pictures_of_the_scenes() {
     let catalog = catalog_of_the_game().unwrap();
     let mut screen = Screen::new(&Game::open(&game_folder()).unwrap());
-    let mut system = archive("system.mpk");
-    let sheet = Sheet::decode("FONT.PNG", &system.read_named("FONT.PNG").unwrap()).unwrap();
-    let letters = Letters::new(&mut system, sheet, Glyphs::default()).unwrap();
+    let letters = Letters::new(sheet(&mut archive("system.mpk")), None, Glyphs::default());
+    let dialogue_box = Shown { name: BOX_PICTURE.into(), ..Shown::default() };
     let folder = std::env::var_os("SGP_PICTURES").map_or_else(std::env::temp_dir, PathBuf::from);
     let wanted = std::env::var("SGP_ONLY").unwrap_or_else(|_| "SG01_13:10".into());
     for place in wanted.split(',') {
@@ -140,19 +146,15 @@ fn pictures_of_the_scenes() {
         let script = catalog.scripts.iter().position(|script| script.name.starts_with(name)).unwrap();
         let index = text.parse().unwrap();
         let shot = &scene::read(&catalog.scripts[script])[&index];
-        let start = std::time::Instant::now();
-        let mut picture = screen.scene(shot).unwrap();
-        println!("{place}: {:?}, {:?}", start.elapsed(), shot.layers);
-        let start = std::time::Instant::now();
         let message = catalog.message(StringId { script, index }).unwrap();
         let speaker =
             message.speaker.as_ref().map(|name| name.iter().map(|&glyph| Piece::Glyph(glyph)).collect::<Vec<_>>());
         let pieces = markup::parse(&message.text(), message.style).unwrap();
-        let overlay = letters.scene(&message, speaker.as_deref(), &pieces);
-        println!("  {:?}: {:?}", start.elapsed(), message.text());
-        picture.lay(&overlay.image, overlay.left, overlay.top);
-        let png = picture.to_png();
-        std::fs::write(folder.join(format!("{name}-{text}.png")), png).unwrap();
+        let overlay = letters.scene(&message, speaker.as_deref(), &pieces, &dialogue_box);
+        let start = std::time::Instant::now();
+        let picture = screen.draw(&Preview::of_scene(shot.clone(), overlay), (1920, 1080)).unwrap();
+        println!("{place}: {:?}, {:?}\n  {:?}", start.elapsed(), shot.layers, message.text());
+        std::fs::write(folder.join(format!("{name}-{text}.png")), picture.to_png()).unwrap();
     }
 }
 
@@ -202,7 +204,7 @@ fn pictures_of_the_menus() {
             for spot in preview.spots().to_vec() {
                 preview = preview.pointing_at(spot.place);
             }
-            let picture = screen.picture(&preview).unwrap();
+            let picture = screen.draw(&preview, (4000, 4000)).unwrap();
             std::fs::write(folder.join(format!("{name}-{shown}.png")), picture.to_png()).unwrap();
         }
     }
@@ -226,7 +228,7 @@ fn preview_of_the_drawn_letters() {
         "Ação não põe ÃÕ ãõ avó avô",
         "Őszi tűző ŐŰ őű",
     ];
-    let sheet = Sheet::decode("FONT.PNG", &archive("system.mpk").read_named("FONT.PNG").unwrap()).unwrap();
+    let sheet = sheet(&mut archive("system.mpk"));
     let width = 1500;
     let mut pixels = vec![0; width * LINES.len() * 2 * 60 * 4];
     for (row, (line, style)) in
@@ -292,7 +294,7 @@ fn a_full_translation_installs_and_restores() {
         std::fs::write(&path, crate::po::write("fr", &entries)).unwrap();
     }
     let picture = "system/TITLE_CHIP.png";
-    let mut title = image::decode(&archive("system.mpk").read_named("TITLE_CHIP.DDS").unwrap()).unwrap();
+    let mut title = format::decode(&archive("system.mpk").read_named("TITLE_CHIP.DDS").unwrap()).unwrap();
     title.pixels.as_chunks_mut::<4>().0.iter_mut().for_each(|pixel| pixel.swap(0, 2));
     std::fs::create_dir_all(translation.join("images/system")).unwrap();
     std::fs::write(translation.join("images").join(picture), title.to_png()).unwrap();
@@ -425,8 +427,7 @@ fn compare_strings(official: &mut Archive, translated: &mut Archive) {
 
 /// Writes a picture of the first dialogues, with the font and the strings of the patched game.
 fn draw_dialogues(archives: &std::path::Path) {
-    let sheet = Archive::open(&archives.join("system.mpk")).unwrap().read_named("FONT.PNG").unwrap();
-    let sheet = Sheet::decode("FONT.PNG", &sheet).unwrap();
+    let sheet = sheet(&mut Archive::open(&archives.join("system.mpk")).unwrap());
     let mut scripts = Archive::open(&archives.join("script.mpk")).unwrap();
     let scene = scripts.read_named("SG00_01.SCX").unwrap();
     let mails = scripts.read_named("_MAIL.SCX").unwrap();
@@ -453,7 +454,7 @@ fn save_preview(name: &str, width: usize, mut pixels: Vec<u8>) {
         pixel[2] = pixel[2].max(24);
     });
     let path = std::env::temp_dir().join(name);
-    std::fs::write(&path, crate::image::encode_png(width, pixels.len() / width / 4, &pixels)).unwrap();
+    std::fs::write(&path, Image { width, height: pixels.len() / width / 4, pixels }.to_png()).unwrap();
     println!("{}", path.display());
 }
 
@@ -495,7 +496,7 @@ fn pictures_with_words() {
         let Some(entry) = picture.find_in(&archive) else { continue };
         let data = archive.read(entry).unwrap();
         assert!(picture.is(&data), "{} is not the picture of the table", picture.name);
-        let official = image::decode(&data).unwrap();
+        let mut source = format::Source::new(Cursor::new(&data)).unwrap();
         let name = picture.name.replace('/', "-");
         let same = picture.words.iter().map(|words| words.text.clone());
         let translated = picture
@@ -504,10 +505,11 @@ fn pictures_with_words() {
             .map(|words| french.get(words.text.as_str()).map_or_else(|| words.text.clone(), |text| (*text).to_owned()));
         for (kind, texts) in [("same", same.collect::<Vec<_>>()), ("french", translated.collect())] {
             let start = std::time::Instant::now();
-            let mut copy = official.clone();
-            picture.write(&mut copy, &texts.into_iter().enumerate().collect(), None);
+            let texts = texts.into_iter().enumerate().collect();
+            let edits = picture.edits(source.area(), &texts);
+            let parts = picture.make(&mut source, &edits, None).unwrap();
             println!("{} {kind}: {:?}", picture.name, start.elapsed());
-            let png = copy.to_png();
+            let png = format::encode_with(&mut source, &parts).unwrap();
             std::fs::write(folder.join(format!("{name}-{kind}.png")), png).unwrap();
         }
     }

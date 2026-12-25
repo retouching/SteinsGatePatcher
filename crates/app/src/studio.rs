@@ -1047,7 +1047,8 @@ impl Stage {
         self.asked += 1;
         match preview(&wanted.subject) {
             Ok(preview) => {
-                let room = preview.page().map_or(wanted.room, |page| self.room_of_a_page(page, wanted.room.0));
+                let page = preview.size().filter(|_| preview.is_page());
+                let room = page.map_or(wanted.room, |page| self.room_of_a_page(page, wanted.room.0));
                 self.viewer.draw(Subject::Screen(self.asked), preview, room);
             }
             Err(error) => {

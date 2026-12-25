@@ -7,12 +7,12 @@ use crate::captions::{self, Words};
 use crate::catalog::{BOARDS, Catalog, MAILS, Section, StringId, TIPS, Target};
 use crate::charset::Style;
 use crate::error::Result;
+use crate::image::Area;
 use crate::letters::Letters;
 use crate::markup::Piece;
 use crate::menus::{self, Item, Layout, Look, MenuKind, Run};
-use crate::retouch::Area;
 use crate::scene::{self, Shot};
-use crate::screen::{Content, Layer, Preview, Sheet};
+use crate::screen::{Layer, Preview, Shown};
 use crate::texts;
 
 /// A menu of the game, its mails, its glossary or a page of its message boards.
@@ -55,7 +55,7 @@ pub struct Spot {
 pub(crate) struct Menus {
     pub list: Vec<Menu>,
     strings: HashMap<StringId, Place>,
-    words: HashMap<captions::Id, Place>,
+    pub words: HashMap<captions::Id, Place>,
     /// The first menu that has each text, and its first screen that shows it.
     homes: HashMap<Place, (usize, Option<usize>)>,
 }
@@ -230,19 +230,19 @@ fn words_in(picture: &str, part: Area) -> impl Iterator<Item = (captions::Id, &'
 }
 
 /// A screen under construction.
-struct Canvas<'a> {
+struct Assembly<'a> {
     letters: &'a Letters,
     layers: Vec<Layer>,
     spots: Vec<(Place, Area)>,
 }
 
-impl Canvas<'_> {
+impl Assembly<'_> {
     fn write(&mut self, texts: Vec<Written>, look: &Look, at: (i32, i32), room: u32) {
         let (places, texts): (Vec<_>, Vec<_>) =
             texts.into_iter().map(|(place, text, style)| (place, (text, style))).unzip();
-        let (overlay, areas) = self.letters.label(&texts, look, at, room);
+        let (text, areas) = self.letters.label(&texts, look, at, room);
         self.spots.extend(places.into_iter().zip(areas).filter_map(|(place, area)| place.zip(area)));
-        self.layers.push(Layer::Text(overlay));
+        self.layers.push(Layer::Text(text));
     }
 
     fn finish(self, layout: &Layout) -> Preview {
@@ -250,7 +250,7 @@ impl Canvas<'_> {
         let shown = self.spots.into_iter().map(|(place, area)| (place, area.shared(layout.window)));
         let spots = shown.filter(|(_, area)| area.width() > 0 && area.height() > 0);
         let spots = spots.map(|(place, area)| Spot { place, area: area.into() }).collect();
-        Preview::with(Content::Sheet(Sheet { size: layout.size, layers: self.layers }), spots)
+        Preview::of_screen(layout.size, self.layers, spots)
     }
 }
 
@@ -314,11 +314,13 @@ impl Project {
 
     fn compose(&self, layout: &Layout, shot: Option<Shot>, is_translated: bool) -> Preview {
         let layers = Vec::from_iter(shot.map(Layer::Scene));
-        let mut canvas = Canvas { letters: &self.letters, layers, spots: Vec::new() };
+        let mut assembly = Assembly { letters: &self.letters, layers, spots: Vec::new() };
+        // Most menus take many pieces from the same picture.
+        let mut pictures = HashMap::<_, Shown>::new();
         for item in &layout.show {
             match item {
                 Item::Piece { of, from, to } => {
-                    let shown = self.shown(of, is_translated);
+                    let shown = pictures.entry(of).or_insert_with(|| self.shown(of, is_translated)).clone();
                     let (right, down) = (to.0 - from.0, to.1 - from.1);
                     let mut part = *from;
                     for (id, words) in words_in(of, *from).filter(|((picture, _), _)| self.catalog.is_known(*picture)) {
@@ -331,11 +333,11 @@ impl Project {
                         let text = shown.words.get(&id.1);
                         let area = text.map_or(words.at, |text| captions::area(id, text, shown.font.as_ref()));
                         let place = self.menus.words.get(&id);
-                        canvas.spots.extend(place.map(|&place| (place, area.moved(right, down))));
+                        assembly.spots.extend(place.map(|&place| (place, area.moved(right, down))));
                     }
-                    canvas.layers.push(Layer::Piece { shown, from: part, to: (part.0 + right, part.1 + down) });
+                    assembly.layers.push(Layer::Piece { shown, from: part, to: (part.0 + right, part.1 + down) });
                 }
-                Item::Fill(color, area) => canvas.layers.push(Layer::Fill(*color, *area)),
+                Item::Fill(color, area) => assembly.layers.push(Layer::Fill(*color, *area)),
                 Item::Text { runs, look, to, room } => {
                     let texts = runs.iter().filter_map(|run| match run {
                         Run::Plain(text) => Some((None, plain(text), Style::Proportional)),
@@ -345,11 +347,11 @@ impl Project {
                             Some((None, text, style))
                         }
                     });
-                    canvas.write(texts.collect(), look, *to, *room);
+                    assembly.write(texts.collect(), look, *to, *room);
                 }
             }
         }
-        canvas.finish(layout)
+        assembly.finish(layout)
     }
 
     /// A string of a script, or its translation. Nothing if the script does not have it.

@@ -2,12 +2,15 @@
 
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use eframe::egui::{Color32, ColorImage, Context, Rect, pos2};
 use sgp_engine::{Error, Game, Image, Place, Preview, Screen};
 
 /// Thumbnails that wait to be drawn. The others were scrolled away.
 const MOST_THUMBNAILS: usize = 24;
+/// Without a request for this long, the pictures of the last drawings leave the memory.
+const REST: Duration = Duration::from_secs(10);
 
 /// A thread that draws. It stops with its owner.
 pub struct Viewer {
@@ -69,7 +72,7 @@ impl Viewer {
         let (sender, answers) = channel();
         let (queue, mut screen, ctx) = (shared.clone(), Screen::new(game), ctx.clone());
         std::thread::spawn(move || {
-            while let Some(Request { subject, preview, room }) = queue.next() {
+            while let Some(Request { subject, preview, room }) = queue.next(|| screen.rest()) {
                 let result = screen.draw(&preview, room).map(|image| Lit::new(&image, &preview));
                 if sender.send(Drawn { subject, result }).is_err() {
                     return;
@@ -134,10 +137,12 @@ impl Shared {
         self.queue.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Waits for a request: the screen first, then the last thumbnail, which is in view.
-    fn next(&self) -> Option<Request> {
+    /// Waits for a request: the screen first, then the last thumbnail, which is in view. `rest` is called once if none
+    /// comes for a while.
+    fn next(&self, rest: impl FnOnce()) -> Option<Request> {
         let mut queue = self.lock();
         queue.drawing = None;
+        let mut rest = Some(rest);
         loop {
             if queue.is_over {
                 return None;
@@ -146,7 +151,14 @@ impl Shared {
                 queue.drawing = Some(request.subject.clone());
                 return Some(request);
             }
-            queue = self.changed.wait(queue).unwrap_or_else(PoisonError::into_inner);
+            let patience = if rest.is_some() { REST } else { Duration::MAX };
+            let (waited, wait) = self.changed.wait_timeout(queue, patience).unwrap_or_else(PoisonError::into_inner);
+            queue = waited;
+            if wait.timed_out()
+                && let Some(rest) = rest.take()
+            {
+                rest();
+            }
         }
     }
 }
@@ -172,7 +184,7 @@ impl Lit {
         Self {
             image: ColorImage::from_rgba_unmultiplied([image.width, image.height], &image.pixels),
             light: Color32::from_rgb(r, g, b),
-            is_page: preview.page().is_some(),
+            is_page: preview.is_page(),
             spots: spots.collect(),
         }
     }

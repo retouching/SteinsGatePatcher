@@ -7,6 +7,7 @@ use std::fs;
 use std::io;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use unicode_normalization::char::{decompose_compatible, is_combining_mark};
 
@@ -15,22 +16,22 @@ pub use self::menus::{Menu, Spot};
 use crate::captions::{self, TABLE};
 use crate::catalog::{Catalog, Section, StringId, Target, TextFile, Unit};
 use crate::charset::FIXED_WIDTH;
-use crate::drawing::{FontFile, Sheet};
+use crate::drawing::FontFile;
 use crate::error::{At, Error, Result};
+use crate::format;
 use crate::game::Game;
 use crate::glyphs::Glyphs;
-use crate::image;
 use crate::install::{modified, official, write_soon};
-use crate::letters::{Letters, Overlay};
+use crate::letters::{BOX_PICTURE, Letters, Overlay};
 use crate::markup::Piece;
 use crate::mpk::Archive;
-use crate::patch::{FONTS, PICTURES, SYSTEM};
+use crate::patch::{FONTS, PICTURES, SYSTEM, letters_of_the_game};
 use crate::pictures::{self, Fingerprints};
 use crate::po;
 use crate::progress::Progress;
 use crate::report::{Coverage, Problem, ProblemKind, Report};
 use crate::scene::Shot;
-use crate::screen::{Content, Preview, Screen, Shown};
+use crate::screen::{Preview, Screen, Shown};
 use crate::template::text_file;
 use crate::texts;
 use crate::translation::{EXTENSION, Files, Info, Location, MANIFEST, NOTES, find, pack};
@@ -502,13 +503,13 @@ impl Project {
             // The words of another picture may be anywhere.
             let is_known = self.catalog.is_known(picture) && shown.own.is_none();
             let focus = is_known.then(|| table.words[words].at);
-            return Ok(Preview::new(Content::Picture(Shown { focus, ..shown })));
+            return Ok(Preview::of_picture(Shown { focus, ..shown }));
         }
         let text = self.draw(place, is_translated)?;
-        Ok(Preview::new(match self.shot(place) {
-            Some(shot) => Content::Scene(shot.clone(), text),
-            None => Content::Page(text),
-        }))
+        Ok(match self.shot(place) {
+            Some(shot) => Preview::of_scene(shot.clone(), text),
+            None => Preview::of_page(text),
+        })
     }
 
     /// What the screen shows behind a text, when it is known.
@@ -522,7 +523,7 @@ impl Project {
         self.shot_at(id.script, id.index)
     }
 
-    /// Draws a text the way the game shows it.
+    /// Puts a text where the game shows it.
     fn draw(&self, place: Place, is_translated: bool) -> Result<Overlay> {
         let file = &self.catalog.files[place.file];
         let unit = &file.units[place.line];
@@ -531,6 +532,7 @@ impl Project {
         // While a tag is being written, it is shown as it is.
         let read =
             |unit: &Unit, text: &str, style| texts::read(unit, text, style).unwrap_or_else(|_| menus::plain(text));
+        let picture = || self.shown(BOX_PICTURE, is_translated);
         let name = |glyphs: &[u16]| -> Vec<Piece> {
             let translated = is_translated.then(|| self.translated_name(glyphs)).flatten();
             translated.unwrap_or_else(|| glyphs.iter().map(|&glyph| Piece::Glyph(glyph)).collect())
@@ -540,24 +542,24 @@ impl Project {
                 let style = texts::style_of_name(glyphs);
                 let name = read(unit, text, style);
                 let Some(&id) = self.speakers.first.get(glyphs) else {
-                    return Ok(self.letters.page(&name, style, PAGE_WIDTH));
+                    return Ok(self.letters.page(&name, style, PAGE_WIDTH).into());
                 };
                 let message = self.catalog.message(id)?;
                 let said = read(unit, &message.text(), message.style);
-                Ok(self.letters.scene(&message, Some(&name), &said))
+                Ok(self.letters.scene(&message, Some(&name), &said, &picture()))
             }
             Target::Lines(lines) => {
                 let style = self.catalog.message(lines.first)?.style;
-                Ok(self.letters.page(&read(unit, text, style), style, lines.width))
+                Ok(self.letters.page(&read(unit, text, style), style, lines.width).into())
             }
             Target::Strings(strings) | Target::Title { strings, .. } => {
                 let message = self.catalog.message(strings[0])?;
                 let pieces = read(unit, text, message.style);
                 if file.section != Section::Story {
-                    return Ok(self.letters.page(&pieces, message.style, PAGE_WIDTH));
+                    return Ok(self.letters.page(&pieces, message.style, PAGE_WIDTH).into());
                 }
                 let name = message.speaker.as_deref().map(name);
-                Ok(self.letters.scene(&message, name.as_deref(), &pieces))
+                Ok(self.letters.scene(&message, name.as_deref(), &pieces, &picture()))
             }
             Target::Words(_) => unreachable!("words are drawn in their picture"),
         }
@@ -603,7 +605,7 @@ impl Project {
 
     /// A picture of the game, or what the translation makes of it.
     pub fn preview_of(&self, picture: &str, is_translated: bool) -> Preview {
-        Preview::new(Content::Picture(self.shown(picture, is_translated)))
+        Preview::of_picture(self.shown(picture, is_translated))
     }
 
     fn shown(&self, picture: &str, is_translated: bool) -> Shown {
@@ -614,7 +616,7 @@ impl Project {
         Shown {
             name: picture.to_owned(),
             own: own.map(|own| self.folder.join(&own.path)),
-            words: words.unwrap_or_default(),
+            words: Arc::new(words.unwrap_or_default()),
             font: self.others.font.clone(),
             focus: None,
         }
@@ -624,24 +626,13 @@ impl Project {
     pub fn words_in(&self, picture: &str) -> Vec<Place> {
         let number = TABLE.pictures.iter().position(|known| known.name == picture);
         let places = number.into_iter().flat_map(|number| self.places_in(number));
-        let mut places: Vec<_> = places.map(|(place, _)| place).collect();
-        places.dedup();
-        places
+        places.map(|(place, _)| place).collect::<BTreeSet<_>>().into_iter().collect()
     }
 
     /// The texts of a picture of the table, and which of its words they are.
     fn places_in(&self, picture: usize) -> impl Iterator<Item = (Place, usize)> {
-        let files = self.catalog.files.iter().enumerate();
-        let units = files.flat_map(|(file, texts)| {
-            texts.units.iter().enumerate().map(move |(line, unit)| (Place { file, line }, &unit.target))
-        });
-        let words = units.filter_map(|(place, target)| match target {
-            Target::Words(words) => Some((place, words)),
-            _ => None,
-        });
-        words.flat_map(move |(place, words)| {
-            words.iter().filter(move |(known, _)| *known == picture).map(move |&(_, word)| (place, word))
-        })
+        let words = 0..TABLE.pictures[picture].words.len();
+        words.filter_map(move |word| Some((*self.menus.words.get(&(picture, word))?, word)))
     }
 
     /// The pictures that show a text.
@@ -664,7 +655,7 @@ impl Project {
 
     /// Saves a picture in the folder of the translation, as a model to draw another one from.
     pub fn export_picture(&self, picture: &str, is_translated: bool) -> Result<PathBuf> {
-        let png = Screen::new(&self.game).picture(&self.preview_of(picture, is_translated))?.to_png();
+        let png = Screen::new(&self.game).export(&self.shown(picture, is_translated))?;
         let names = std::iter::once(picture.to_owned()).chain((2..).map(|number| format!("{picture}-{number}")));
         let mut paths = names.map(|name| self.folder.join(format!("originals/{name}.png")));
         // Someone may be drawing over the model that was saved before.
@@ -686,7 +677,7 @@ impl Project {
         let entry = captions::find(&archive, stem).ok_or_else(missing)?;
         let png = fs::read(file).at(file)?;
         let checked = pictures::check_size(pictures::size(&mut archive, entry)?, &png);
-        let checked = checked.and_then(|()| image::decode_png(&png).map(|_| ()).map_err(ProblemKind::BadPicture));
+        let checked = checked.and_then(|()| format::check_png(&png).map_err(ProblemKind::BadPicture));
         if let Err(problem) = checked {
             return Ok(Err(problem));
         }
@@ -773,10 +764,10 @@ impl Others {
             has_bad_font |= read.is_none();
             font = font.or(read);
         }
-        let mut system = Archive::open(&official(game, SYSTEM)?)?;
-        let sheet = pictures.iter().find(|picture| picture.archive == SYSTEM && picture.name == FONTS[0]);
-        let sheet = sheet.map_or_else(|| system.read_named(FONTS[0]), |picture| files.read(&picture.path))?;
-        let letters = Letters::new(&mut system, Sheet::decode(FONTS[0], &sheet)?, Glyphs::default())?;
+        let own = pictures.iter().find(|picture| picture.archive == SYSTEM && picture.name == FONTS[0]);
+        let data = own.map(|own| files.read(&own.path)).transpose()?;
+        let sheet = letters_of_the_game(&|name| official(game, name), data)?;
+        let letters = Letters::new(sheet, own.map(|own| folder.join(&own.path)), Glyphs::default());
         Ok((Self { pictures, problems: report.problems, replaced, font, has_bad_font, stamps }, letters))
     }
 }
@@ -1156,20 +1147,25 @@ mod tests {
         let mut project = bench.open();
         assert!(project.has_screen(place(0)));
         assert_eq!(project.shot(place(0)).unwrap().layers.len(), 1);
-        let [official, translated] = [false, true].map(|is_translated| project.draw(place(0), is_translated).unwrap());
-        assert_eq!((official.image.width, official.left), (1920, 0));
-        assert_ne!(official.image, translated.image);
+        let mut screen = Screen::new(&bench.game);
+        let mut drawn = |project: &mut Project, text: Place, is_translated: bool| {
+            let preview = project.preview(text, is_translated).unwrap();
+            let picture = screen.draw(&preview, (4000, 4000)).unwrap();
+            assert_eq!(preview.size(), Some((picture.width, picture.height)));
+            (picture, preview.is_page())
+        };
+        let [official, translated] = [false, true].map(|is_translated| drawn(&mut project, place(0), is_translated));
+        assert_eq!((official.0.width, official.0.height, official.1), (1920, 1080, false));
+        assert_ne!(official, translated);
         // A line without translation shows the official text.
-        assert_eq!(project.draw(place(1), true).unwrap(), project.draw(place(1), false).unwrap());
+        assert_eq!(drawn(&mut project, place(1), true), drawn(&mut project, place(1), false));
 
         // A text that no menu shows.
         let place = Place { file: project.speakers.file, line: 0 };
         project.speakers.first.clear();
         assert!(!project.has_screen(place));
-        assert!(project.draw(place, false).unwrap().image.width < 1920);
-        let preview = project.preview(place, false).unwrap();
-        let drawn = Screen::new(&bench.game).draw(&preview, (4000, 4000)).unwrap();
-        assert_eq!(preview.page(), Some((drawn.width, drawn.height)));
+        let (name, is_page) = drawn(&mut project, place, false);
+        assert!(is_page && name.width < 1920 / 2);
     }
 
     #[test]
@@ -1246,7 +1242,7 @@ mod tests {
         assert!(save(&project).ends_with("originals/system/SIGN-2.png"));
         assert!(save(&project).ends_with("originals/system/SIGN-2.png"), "it is the same one");
         let small = bench.folder.path.join("small.png");
-        fs::write(&small, image::encode_png(4, 4, &[9; 64])).unwrap();
+        fs::write(&small, crate::Image::filled(4, 4, [9; 4]).to_png()).unwrap();
         let refused = project.import_picture("system/SIGN", &small).unwrap();
         assert_eq!(refused, Err(ProblemKind::PictureSize((320, 160), (4, 4))));
 

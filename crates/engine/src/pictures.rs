@@ -1,11 +1,13 @@
 //! The pictures that a translation puts in the place of those of the game.
 
 use std::collections::BTreeMap;
+use std::io::Cursor;
 use std::path::Path;
 
 use crate::captions::{TABLE, find, fingerprint};
 use crate::error::{Error, Result};
-use crate::image::{self, Texture};
+use crate::format::{self, SIDE, encode_with};
+use crate::image::Image;
 use crate::install::write_soon;
 use crate::mpk::Archive;
 use crate::patch::{PICTURES, Source};
@@ -39,15 +41,35 @@ impl Picture {
     }
 
     /// The picture in the format of the official one.
-    pub fn make(png: &[u8], official: &[u8]) -> Result<Vec<u8>, String> {
-        let picture = image::decode_png(png)?;
+    pub fn make(png: Vec<u8>, official: &[u8]) -> Result<Vec<u8>, String> {
+        let mut source = format::Source::new(Cursor::new(&png))?;
+        let area = source.area();
         if official.starts_with(b"DDS ") {
-            return Ok(Texture::parse(official)?.with_pixels(&picture));
+            let (mut texture, mut result) = (official.to_vec(), Ok(()));
+            let (mut rows, mut top) = (Image { width: source.width, height: 0, pixels: Vec::new() }, 0);
+            // Whole blocks, or what is left at the bottom.
+            let mut put = |rows: &mut Image| {
+                result =
+                    std::mem::replace(&mut result, Ok(())).and_then(|()| format::put(&mut texture, rows, (0, top)));
+                top += rows.height;
+                rows.height = 0;
+                rows.pixels.clear();
+            };
+            source.rows(area, |row| {
+                rows.pixels.extend_from_slice(row.as_flattened());
+                rows.height += 1;
+                if rows.height == SIDE {
+                    put(&mut rows);
+                }
+            })?;
+            put(&mut rows);
+            return result.map(|()| texture);
         }
-        if image::is_plain_png(png) {
-            return Ok(png.to_vec());
+        if format::is_plain_png(&png) {
+            format::check_png(&png)?;
+            return Ok(png);
         }
-        Ok(picture.to_png())
+        encode_with(&mut source, &[])
     }
 }
 
@@ -95,14 +117,13 @@ pub fn list(official: Source, files: &Files, report: &mut Report) -> Result<Vec<
 
 /// Size of a picture of the game, from its first bytes.
 pub fn size(archive: &mut Archive, entry: usize) -> Result<(usize, usize)> {
-    let start = archive.read_start(entry, 128)?;
-    let size = if start.starts_with(b"DDS ") { image::dds_size(&start) } else { image::png_size(&start) };
-    size.map_err(|reason| Error::game_file(&archive.entries()[entry].name, reason))
+    let start = archive.read_start(entry, format::START)?;
+    format::size(&start).map_err(|reason| Error::game_file(&archive.entries()[entry].name, reason))
 }
 
 /// Checks that a PNG file can take the place of a picture of this size.
 pub fn check_size(wanted: (usize, usize), png: &[u8]) -> Result<(), ProblemKind> {
-    match image::png_size(png) {
+    match format::png_size(png) {
         Err(reason) => Err(ProblemKind::BadPicture(reason)),
         Ok(size) if size != wanted => Err(ProblemKind::PictureSize(wanted, size)),
         Ok(_) => Ok(()),
@@ -134,7 +155,7 @@ impl Fingerprints {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::image::Image;
+    use crate::format::decode;
     use crate::progress::Progress;
     use crate::testing::{self, Folder};
     use crate::{Info, Report, install};
@@ -151,11 +172,11 @@ mod tests {
         let info = Info { name: "fr".into(), ..Info::default() };
         let report = install(&game, &translation, &info, &Progress::default()).unwrap();
         let mut archive = Archive::open(&folder.path.join(SYSTEM)).unwrap();
-        (image::decode(&archive.read_named("SIGN.DDS").unwrap()).unwrap(), report)
+        (decode(&archive.read_named("SIGN.DDS").unwrap()).unwrap(), report)
     }
 
     fn official() -> Image {
-        image::decode(&testing::sign().0).unwrap()
+        decode(&testing::sign().0).unwrap()
     }
 
     /// The rows where two pictures are not the same.

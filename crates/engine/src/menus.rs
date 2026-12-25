@@ -9,7 +9,8 @@ mod phone;
 mod system;
 
 use crate::catalog::{BOARDS, MAILS, SYSTEM, Section, TIPS};
-use crate::retouch::{Align, Area};
+use crate::image::Area;
+use crate::retouch::Align;
 use crate::screen::{HEIGHT, PIXELS, WIDTH};
 
 pub use self::boards::page;

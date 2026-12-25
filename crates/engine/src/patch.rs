@@ -2,13 +2,14 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Cursor;
 use std::path::PathBuf;
 
 use crate::captions::{self, TABLE};
 use crate::catalog::Catalog;
 use crate::drawing::{FontFile, Sheet};
 use crate::error::{Error, Result};
-use crate::image::{self, Image};
+use crate::format::{self, encode_with};
 use crate::mpk::{Archive, Changes};
 use crate::pictures::{self, Picture};
 use crate::progress::Progress;
@@ -47,11 +48,8 @@ impl Patch {
         report.pictures = pictures.len();
         let replaced = pictures.iter().filter_map(Picture::captions).collect();
 
-        let sheet = match pictures.iter().find(|picture| picture.archive == SYSTEM && picture.name == FONTS[0]) {
-            Some(picture) => files.read(&picture.path)?,
-            None => Archive::open(&official(SYSTEM)?)?.read_named(FONTS[0])?,
-        };
-        let sheet = Sheet::decode(FONTS[0], &sheet)?;
+        let own = pictures.iter().find(|picture| picture.archive == SYSTEM && picture.name == FONTS[0]);
+        let sheet = letters_of_the_game(official, own.map(|own| files.read(&own.path)).transpose()?)?;
         progress.advance(1)?;
         let mut font = None::<FontFile>;
         for path in files.list("font", &["ttf", "otf"]) {
@@ -93,7 +91,7 @@ impl Patch {
         }
         for picture in self.pictures.iter().filter(|picture| picture.archive == name) {
             let make = move |official: Vec<u8>| {
-                Picture::make(&self.files.read(&picture.path)?, &official).or_else(|reason| {
+                Picture::make(self.files.read(&picture.path)?, &official).or_else(|reason| {
                     let kind = ProblemKind::BadPicture(reason);
                     problems.borrow_mut().push(Problem { file: picture.path.clone(), line: 0, kind });
                     Ok(official)
@@ -106,7 +104,8 @@ impl Patch {
             if picture.archive() == name
                 && let Some(entry) = picture.find_in(archive)
             {
-                changes.insert(entry, Box::new(move |official| write_words(picture, &official, words, &self.font)));
+                changes
+                    .insert(entry, Box::new(move |official| write_words(picture, official, words, self.font.as_ref())));
             }
         }
         if name == SYSTEM && !self.texts.glyphs.is_empty() {
@@ -116,7 +115,7 @@ impl Patch {
                 let base = changes.remove(&entry);
                 let draw = move |official: Vec<u8>| {
                     let base = if let Some(base) = base { base(official)? } else { official };
-                    let mut sheet = Sheet::decode(font, &base)?;
+                    let mut sheet = Sheet::whole(font, Cursor::new(base))?;
                     self.texts.glyphs.draw_on(&mut sheet, centred);
                     Ok(sheet.encode())
                 };
@@ -127,13 +126,35 @@ impl Patch {
     }
 }
 
+/// The usual letters of the font, from the sheet that the translation puts in the place of the one of the game or
+/// from this one.
+pub fn letters_of_the_game(official: Source, own: Option<Vec<u8>>) -> Result<Sheet> {
+    if let Some(own) = own {
+        return Sheet::common(FONTS[0], Cursor::new(own));
+    }
+    let mut archive = Archive::open(&official(SYSTEM)?)?;
+    let entry = archive.find_named(FONTS[0])?;
+    Sheet::common(FONTS[0], archive.entry(entry))
+}
+
 /// The official picture with translated words.
 fn write_words(
     picture: &captions::Picture,
-    official: &[u8],
+    mut official: Vec<u8>,
     words: &BTreeMap<usize, String>,
-    font: &Option<FontFile>,
+    font: Option<&FontFile>,
 ) -> Result<Vec<u8>> {
-    let edit = |image: &mut Image| picture.write(image, words, font.as_ref());
-    image::edited(official, edit).map_err(|reason| Error::game_file(&picture.name, reason))
+    let mut write = || {
+        let mut source = format::Source::new(Cursor::new(&official))?;
+        let edits = picture.edits(source.area(), words);
+        let parts = picture.make(&mut source, &edits, font)?;
+        if !source.is_texture {
+            return encode_with(&mut source, &parts);
+        }
+        for (area, part) in &parts {
+            format::put(&mut official, part, (area.0 as usize, area.1 as usize))?;
+        }
+        Ok(std::mem::take(&mut official))
+    };
+    write().map_err(|reason| Error::game_file(&picture.name, reason))
 }

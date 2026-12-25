@@ -1,10 +1,12 @@
 //! Reads the STEINS;GATE files, builds and installs translations.
 
+mod canvas;
 mod captions;
 mod catalog;
 mod charset;
 mod drawing;
 mod error;
+mod format;
 mod game;
 mod glyphs;
 mod image;

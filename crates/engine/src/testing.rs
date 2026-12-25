@@ -5,7 +5,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::charset::{self, Style};
-use crate::image::{Image, Texture, encode_png};
+use crate::format;
+use crate::image::{Area, Image};
 use crate::mpk::{ENTRY, HEADER, align};
 
 /// A temporary folder, deleted at the end of the test.
@@ -66,18 +67,19 @@ pub(crate) fn texture(image: &Image) -> Vec<u8> {
     data[12..16].copy_from_slice(&(image.height as u32).to_le_bytes());
     data[16..20].copy_from_slice(&(image.width as u32).to_le_bytes());
     data[84..88].copy_from_slice(b"DXT5");
-    Texture::parse(&data).unwrap().with_pixels(image)
+    format::put(&mut data, image, (0, 0)).unwrap();
+    data
 }
 
 /// A picture with two words, and the table that says where they are.
 pub(crate) fn sign() -> (Vec<u8>, String) {
-    use crate::retouch::{self, Align, Area, Face, Look, Place};
+    use crate::retouch::{self, Align, Face, Look, Place};
 
     let look = Look { face: Face::SansBold, color: [255; 3], bottom: None, halo: None, stretch: 1.0, on_line: false };
     let mut picture = Image::filled(320, 160, [40, 60, 90, 255]);
     for (text, at) in [("OPEN", Area(20, 20, 84, 44)), ("CLOSED", Area(20, 100, 118, 124))] {
         let place = Place { at, room: at.grown(20), align: Align::Left };
-        retouch::write(&mut picture, &place, &look, text, &look.face.font());
+        retouch::write(&mut picture, (0, 0), &place, &look, text, &look.face.font());
     }
     let picture = texture(&picture);
     let table = format!(
@@ -226,8 +228,8 @@ fn make(folder: &Folder, others: &[(&str, Vec<u8>)]) -> crate::Game {
         .step_by(4)
         .enumerate()
         .for_each(|(at, alpha)| *alpha = if at % 48 < 12 { 255 } else { 0 });
-    let font = encode_png(width, height, &pixels);
-    let picture = encode_png(4, 2, &[9; 32]);
+    let font = Image { width, height, pixels }.to_png();
+    let picture = Image::filled(4, 2, [9; 4]).to_png();
     let dialogue_box = texture(&Image::filled(3072, 1788, [30, 20, 40, 200]));
     let sign = sign().0;
     let files = [
@@ -238,7 +240,7 @@ fn make(folder: &Folder, others: &[(&str, Vec<u8>)]) -> crate::Game {
         ("SIGN.DDS", &sign),
     ];
     folder.write("STEINS;GATE/USRDIR/system.mpk", archive(&files));
-    let background = encode_png(1920, 1080, &[70, 90, 60, 255].repeat(1920 * 1080));
+    let background = Image::filled(1920, 1080, [70, 90, 60, 255]).to_png();
     folder.write("STEINS;GATE/USRDIR/bg.mpk", archive(&[("BG00.PNG", &background)]));
     for name in ["chara", "manual", "mask"] {
         folder.write(&format!("STEINS;GATE/USRDIR/{name}.mpk"), archive(&[]));

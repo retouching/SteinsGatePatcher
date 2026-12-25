@@ -89,6 +89,12 @@ impl Archive {
         self.read_start(index, u64::MAX)
     }
 
+    /// An entry, read when it is needed.
+    pub fn entry(&mut self, index: usize) -> Reader<'_> {
+        let Entry { offset, size, .. } = self.entries[index];
+        Reader { file: &mut self.file, start: offset, size, at: 0, is_placed: false }
+    }
+
     /// Reads the first bytes of an entry.
     pub fn read_start(&mut self, index: usize, length: u64) -> Result<Vec<u8>> {
         let Entry { offset, size, .. } = self.entries[index];
@@ -98,11 +104,14 @@ impl Archive {
         Ok(data)
     }
 
-    /// Reads an entry that the game cannot do without.
+    /// Position of an entry that the game cannot do without.
+    pub fn find_named(&self, name: &str) -> Result<usize> {
+        self.find(name).ok_or_else(|| Error::game_file(&file_name(&self.path), format!("{name} is missing")))
+    }
+
+    #[cfg(test)]
     pub fn read_named(&mut self, name: &str) -> Result<Vec<u8>> {
-        let missing = || Error::game_file(&file_name(&self.path), format!("{name} is missing"));
-        let index = self.find(name).ok_or_else(missing)?;
-        self.read(index)
+        self.read(self.find_named(name)?)
     }
 
     /// Writes a copy of the archive to `path`, with `changes` applied to some entries.
@@ -147,6 +156,43 @@ impl Archive {
             progress.advance(copied)?;
         }
         Ok(())
+    }
+}
+
+/// The bytes of one entry.
+pub struct Reader<'a> {
+    file: &'a mut File,
+    start: u64,
+    size: u64,
+    at: u64,
+    /// Whether the file is where the next bytes are.
+    is_placed: bool,
+}
+
+impl Read for Reader<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        if !self.is_placed {
+            self.file.seek(SeekFrom::Start(self.start + self.at))?;
+            self.is_placed = true;
+        }
+        let left = self.size.saturating_sub(self.at);
+        let length = buffer.len().min(usize::try_from(left).unwrap_or(usize::MAX));
+        let length = self.file.read(&mut buffer[..length])?;
+        self.at += length as u64;
+        Ok(length)
+    }
+}
+
+impl Seek for Reader<'_> {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        let place = match to {
+            SeekFrom::Start(at) => Some(at),
+            SeekFrom::Current(by) => self.at.checked_add_signed(by),
+            SeekFrom::End(by) => self.size.checked_add_signed(by),
+        };
+        self.at = place.ok_or(io::ErrorKind::InvalidInput)?;
+        self.is_placed = false;
+        Ok(self.at)
     }
 }
 
@@ -201,6 +247,26 @@ mod tests {
 
         progress.cancel();
         assert!(matches!(source.write_with(Changes::new(), &copy, &progress), Err(Error::Cancelled)));
+    }
+
+    #[test]
+    fn reads_an_entry_step_by_step() {
+        let folder = Folder::temporary();
+        folder.write("a.mpk", archive(&[("a", b"before"), ("b", b"0123456789"), ("c", b"after")]));
+        let mut source = Archive::open(&folder.path.join("a.mpk")).unwrap();
+        let mut entry = source.entry(1);
+        let mut start = [0; 4];
+        entry.read_exact(&mut start).unwrap();
+        assert_eq!(&start, b"0123");
+        let mut rest = String::new();
+        entry.read_to_string(&mut rest).unwrap();
+        assert_eq!(rest, "456789");
+        assert_eq!(entry.seek(SeekFrom::End(-3)).unwrap(), 7);
+        entry.read_exact(&mut start[..3]).unwrap();
+        assert_eq!(&start[..3], b"789");
+        assert!(entry.seek(SeekFrom::Current(-11)).is_err());
+        assert_eq!(entry.seek(SeekFrom::Start(40)).unwrap(), 40);
+        assert_eq!(entry.read(&mut start).unwrap(), 0, "nothing of the next entry");
     }
 
     #[test]

@@ -4,26 +4,25 @@
 //! approximations.
 
 use std::collections::HashMap;
+use std::fmt;
+use std::path::PathBuf;
+use std::sync::Arc;
 
 use crate::charset::{self, Style};
 use crate::drawing::{CELL, Cell, Sheet};
-use crate::error::{Error, Result};
 use crate::glyphs::Glyphs;
-use crate::image::{Image, Texture};
+use crate::image::{Area, Image};
 use crate::markup::{Message, Piece};
 use crate::menus::Look;
-use crate::mpk::Archive;
-use crate::retouch::{Align, Area};
+use crate::retouch::Align;
 use crate::sc3::{Token, code};
-use crate::screen::{HEIGHT, PIXELS, WIDTH};
+use crate::screen::{HEIGHT, Layer, PIXELS, Shown, WIDTH};
 use crate::texts::{BOX_LINES, BOX_WIDTH, wrap};
 
-/// Texture that holds the dialogue box.
-const BOX_FILE: &str = "DATA01.DDS";
-/// Place of the box in its texture, then of the two ends of the plate around a name:
-/// left, top, width, height.
-const BOX: [usize; 4] = [1150, 1206, 1920, 330];
-const PLATE: [[usize; 4]; 2] = [[1158, 1180, 288, 20], [1450, 1180, 288, 20]];
+/// The picture that has the dialogue box: the place of the box in it, then of the two ends of the plate around a name.
+pub const BOX_PICTURE: &str = "system/DATA01";
+const BOX: Area = Area::sized(1150, 1206, WIDTH as i32, 330);
+const PLATE: [Area; 2] = [Area::sized(1158, 1180, 288, 20), Area::sized(1450, 1180, 288, 20)];
 
 /// Height of a line, in units of the screen.
 const LINE: f32 = 38.0;
@@ -31,28 +30,57 @@ const LINE: f32 = 38.0;
 const LEFT: f32 = (1280.0 - BOX_WIDTH as f32) / 2.0;
 /// Top of the texts that choose their place.
 const PAGE_TOP: f32 = 75.0;
-/// Room above the box for the name, in pixels.
-const NAME_ROOM: usize = 60;
+/// Top of the box, then of the plate around a name and of the room for the name, in pixels.
+const BOX_TOP: i32 = HEIGHT as i32 - (BOX.3 - BOX.1);
+const PLATE_TOP: i32 = BOX_TOP - 14;
+const NAME_TOP: i32 = BOX_TOP - 60;
 /// Height of the capitals in the cell of a letter, in pixels.
 const CAPITALS: (f32, f32) = (4.5, 42.5);
 const SHADOW: i32 = 2;
 
 /// Something to show above a scene, or alone. Its place is in pixels of a 1920 × 1080 screen.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Overlay {
-    pub image: Image,
-    pub left: i32,
-    pub top: i32,
+    pub layers: Vec<Layer>,
+    pub area: Area,
 }
 
-/// The font of the game with the letters of the translation, and the dialogue box.
-pub struct Letters {
-    sheet: Sheet,
-    glyphs: Glyphs,
+/// Letters to write.
+#[derive(Debug, Clone)]
+pub struct Text {
+    letters: Vec<Placed>,
+    /// The room that they take, in pixels.
+    pub area: Area,
+    pub font: Arc<Font>,
+}
+
+/// The letters of the game and those of a translation.
+#[derive(Clone)]
+pub struct Font {
+    sheet: Arc<Sheet>,
     /// The letters that the font of the game lacks.
     new: HashMap<u16, Cell>,
-    empty_box: Image,
-    plate: [Image; 2],
+    /// The sheet that the translation puts in the place of the one of the game.
+    pub own: Option<PathBuf>,
+}
+
+impl Font {
+    /// Another one each time that the sheet is read.
+    pub fn number(&self) -> usize {
+        self.sheet.number
+    }
+}
+
+impl fmt::Debug for Font {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "Font({} new letters)", self.new.len())
+    }
+}
+
+/// Puts texts where the game shows them, in its font with the letters of the translation.
+pub struct Letters {
+    glyphs: Glyphs,
+    font: Arc<Font>,
 }
 
 /// A letter, where it goes on the screen, in units.
@@ -66,21 +94,10 @@ struct Placed {
 }
 
 impl Letters {
-    pub fn new(system: &mut Archive, sheet: Sheet, glyphs: Glyphs) -> Result<Self> {
-        let bad = |reason: String| Error::game_file(BOX_FILE, reason);
-        let data = system.read_named(BOX_FILE)?;
-        let texture = Texture::parse(&data).map_err(bad)?;
-        if texture.width < 3072 || texture.height < 1540 {
-            return Err(bad("unexpected size".into()));
-        }
-        let texture = texture.decode();
-        let part = |[left, top, width, height]: [usize; 4]| texture.part(left, top, width, height);
-        let mut empty_box = Image::filled(WIDTH, NAME_ROOM + BOX[3], [0; 4]);
-        empty_box.lay(&part(BOX), 0, NAME_ROOM as i32);
-        let mut letters =
-            Self { sheet, glyphs: Glyphs::default(), new: HashMap::new(), empty_box, plate: PLATE.map(part) };
-        letters.learn(glyphs);
-        Ok(letters)
+    /// `own` is the sheet of the translation, if it has one.
+    pub fn new(sheet: Sheet, own: Option<PathBuf>, glyphs: Glyphs) -> Self {
+        let new = glyphs.cells().collect();
+        Self { glyphs, font: Arc::new(Font { sheet: Arc::new(sheet), new, own }) }
     }
 
     pub fn glyphs(&self) -> &Glyphs {
@@ -88,49 +105,48 @@ impl Letters {
     }
 
     pub fn sheet(&self) -> &Sheet {
-        &self.sheet
+        &self.font.sheet
     }
 
     /// Changes the letters added to the font.
     pub fn learn(&mut self, glyphs: Glyphs) {
-        self.new = glyphs.cells().collect();
+        let new = glyphs.cells().collect();
+        self.font = Arc::new(Font { new, ..Font::clone(&self.font) });
         self.glyphs = glyphs;
     }
 
-    /// A text of a scene: in the dialogue box, or where its codes place it.
-    pub fn scene(&self, message: &Message, name: Option<&[Piece]>, text: &[Piece]) -> Overlay {
+    /// A text of a scene: in the dialogue box, or where its codes place it. `picture` is the one that has the box.
+    pub fn scene(&self, message: &Message, name: Option<&[Piece]>, text: &[Piece], picture: &Shown) -> Overlay {
         let top = message.start().iter().find_map(|token| match token {
             Token::Code(code::TOP, arguments) => Some(PAGE_TOP + number(arguments)),
             _ => None,
         });
         if let Some(top) = top {
-            return self.alone(&self.place(message, text, top));
+            return self.alone(self.place(message, text, top)).into();
         }
-        let box_top = (HEIGHT - BOX[3]) as f32 / PIXELS;
-        let margin = (BOX[3] as f32 / PIXELS - BOX_LINES as f32 * LINE) / 2.0;
-        let mut image = self.empty_box.clone();
-        let above = HEIGHT - image.height;
+        let box_top = BOX_TOP as f32 / PIXELS;
+        let margin = (BOX.height() as f32 / PIXELS - BOX_LINES as f32 * LINE) / 2.0;
+        let piece = |from: Area, to| Layer::Piece { shown: picture.clone(), from, to };
+        let mut layers = vec![piece(BOX, (0, BOX_TOP))];
         let mut letters = self.place(message, text, box_top + margin);
         if let Some(name) = name {
-            let at = (LEFT, box_top - 31.0);
-            let end = self.write(name, message.style, at, &mut Pen::default(), &mut letters);
-            let line = (NAME_ROOM - self.plate[0].height + 6) as i32;
+            let end = self.write(name, message.style, (LEFT, box_top - 31.0), &mut Pen::default(), &mut letters);
             let (before, after) = ((LEFT * PIXELS) as i32 - 6, (end * PIXELS) as i32 + 6);
-            image.lay(&self.plate[0], before - self.plate[0].width as i32, line);
-            image.lay(&self.plate[1], after, line);
+            layers.push(piece(PLATE[0], (before - PLATE[0].width() as i32, PLATE_TOP)));
+            layers.push(piece(PLATE[1], (after, PLATE_TOP)));
         }
-        self.draw(&letters, &mut image, (0, above as i32));
-        Overlay { image, left: 0, top: above as i32 }
+        layers.push(Layer::Text(self.alone(letters)));
+        Overlay { layers, area: Area(0, NAME_TOP, WIDTH as i32, HEIGHT as i32) }
     }
 
     /// A text on its own, broken into lines of a given width.
-    pub fn page(&self, text: &[Piece], style: Style, width: u32) -> Overlay {
+    pub fn page(&self, text: &[Piece], style: Style, width: u32) -> Text {
         let mut letters = Vec::new();
         let mut state = Pen::default();
         for (number, line) in self.wrap(text, style, width).into_iter().enumerate() {
             self.write(&text[line], style, (0.0, number as f32 * LINE), &mut state, &mut letters);
         }
-        self.alone(&letters)
+        self.alone(letters)
     }
 
     /// Number of lines of a text in some room.
@@ -146,7 +162,7 @@ impl Letters {
         look: &Look,
         at: (i32, i32),
         room: u32,
-    ) -> (Overlay, Vec<Option<Area>>) {
+    ) -> (Text, Vec<Option<Area>>) {
         let size = look.size;
         let middle = (CAPITALS.0 + CAPITALS.1) / 2.0 * size;
         let mut top = (at.1 as f32 - middle) / PIXELS;
@@ -178,7 +194,7 @@ impl Letters {
         align(&mut letters[line_start..], end);
         let mut start = 0;
         let areas = ends.into_iter().map(|end| area(&letters[std::mem::replace(&mut start, end)..end])).collect();
-        (self.alone(&letters), areas)
+        (self.alone(letters), areas)
     }
 
     fn wrap(&self, text: &[Piece], style: Style, width: u32) -> Vec<std::ops::Range<usize>> {
@@ -249,30 +265,59 @@ impl Letters {
         x
     }
 
-    /// An image just large enough for some letters.
-    fn alone(&self, letters: &[Placed]) -> Overlay {
-        let edge = |value: f32| (value * PIXELS) as i32;
-        let left = letters.iter().map(|letter| edge(letter.x)).min().unwrap_or(0) - SHADOW;
-        let top = letters.iter().map(|letter| edge(letter.y)).min().unwrap_or(0) - SHADOW;
-        let side = |letter: &Placed| (CELL as f32 * letter.size) as i32 + 2 * SHADOW;
-        let right = letters.iter().map(|letter| edge(letter.x) + side(letter)).max().unwrap_or(left + 1);
-        let bottom = letters.iter().map(|letter| edge(letter.y) + side(letter)).max().unwrap_or(top + 1);
+    fn alone(&self, letters: Vec<Placed>) -> Text {
+        let area = letters.iter().map(Placed::area).reduce(Area::with).unwrap_or(Area(0, 0, 1, 1));
         // A code can place a text far outside of the screen.
-        let size = |from: i32, to: i32| (to - from).clamp(1, 2 * WIDTH as i32) as usize;
-        let mut image = Image::filled(size(left, right), size(top, bottom), [0; 4]);
-        self.draw(letters, &mut image, (left, top));
-        Overlay { image, left, top }
+        let far = 2 * WIDTH as i32;
+        let area = Area(area.0, area.1, area.2.min(area.0.saturating_add(far)), area.3.min(area.1.saturating_add(far)));
+        Text { letters, area, font: self.font.clone() }
+    }
+}
+
+impl From<Text> for Overlay {
+    fn from(text: Text) -> Self {
+        Self { area: text.area, layers: vec![Layer::Text(text)] }
+    }
+}
+
+impl Placed {
+    /// The pixels that it takes with its shadow.
+    fn area(&self) -> Area {
+        let [left, top] = [self.x, self.y].map(|place| (place * PIXELS) as i32 - SHADOW);
+        let side = (CELL as f32 * self.size) as i32 + 4 * SHADOW;
+        Area::sized(left, top, side, side)
+    }
+}
+
+impl Text {
+    /// Its glyphs that are not in memory.
+    pub fn others(&self) -> Vec<u16> {
+        let is_known = |glyph: u16| self.font.new.contains_key(&glyph) || self.font.sheet.has(glyph);
+        let mut others: Vec<_> = self.letters.iter().map(|letter| letter.glyph).filter(|&n| !is_known(n)).collect();
+        others.sort_unstable();
+        others.dedup();
+        others
     }
 
-    /// Draws letters on an image whose top left corner is at a given place of the screen.
-    fn draw(&self, letters: &[Placed], image: &mut Image, (left, top): (i32, i32)) {
+    /// Writes the letters that are at least partly on an image, whose top left corner is at a given place of the
+    /// screen. `others` has the glyphs that are not in memory.
+    pub fn write(&self, image: &mut Image, (left, top): (i32, i32), others: &HashMap<u16, Cell>) {
+        let shown = image.area().moved(left, top);
+        let letters = || self.letters.iter().filter(|letter| !letter.area().shared(shown).is_empty());
+        let mut cell = Image::filled(CELL, CELL, [0; 4]);
         for shift in [SHADOW, 0] {
             // Dark letters are on a light page, where they have no shadow.
-            for letter in letters.iter().filter(|letter| shift == 0 || !is_dark(letter.color)) {
-                let cell = self.new.get(&letter.glyph).cloned().unwrap_or_else(|| self.sheet.cell(letter.glyph));
+            for letter in letters().filter(|letter| shift == 0 || !is_dark(letter.color)) {
                 let [r, g, b] = if shift > 0 { [0; 3] } else { letter.color };
-                let pixels = cell.alpha().iter().flat_map(|&alpha| [r, g, b, alpha]).collect();
-                let cell = Image { width: CELL, height: CELL, pixels };
+                let mut draw = |rows: &mut dyn Iterator<Item = &[u8]>| {
+                    let pixels = cell.pixels.as_chunks_mut().0.iter_mut();
+                    pixels.zip(rows.flatten()).for_each(|(pixel, &alpha)| *pixel = [r, g, b, alpha]);
+                };
+                match self.font.new.get(&letter.glyph).or_else(|| others.get(&letter.glyph)) {
+                    Some(cell) => draw(&mut cell.rows().map(<[u8; CELL]>::as_slice)),
+                    None if self.font.sheet.has(letter.glyph) => draw(&mut self.font.sheet.rows(letter.glyph)),
+                    None => continue,
+                }
                 let (x, y) = (letter.x * PIXELS - (left - shift) as f32, letter.y * PIXELS - (top - shift) as f32);
                 if letter.size == 1.0 {
                     image.lay(&cell, x.round() as i32, y.round() as i32);
@@ -370,14 +415,10 @@ mod tests {
     use super::*;
     use crate::markup;
     use crate::sc3::tokens;
-    use crate::testing::{self, Folder};
+    use crate::testing;
 
     fn letters() -> Letters {
-        let folder = Folder::temporary();
-        testing::game(&folder);
-        let mut system = Archive::open(&folder.path.join("STEINS;GATE/USRDIR/system.mpk")).unwrap();
-        let sheet = Sheet::decode("FONT.PNG", &system.read_named("FONT.PNG").unwrap()).unwrap();
-        Letters::new(&mut system, sheet, Glyphs::default()).unwrap()
+        Letters::new(Sheet::blank(), None, Glyphs::default())
     }
 
     /// Places a text of the game: its codes, then its letters.
@@ -420,8 +461,9 @@ mod tests {
     fn an_empty_text_can_be_drawn() {
         let letters = letters();
         let empty = letters.page(&[], Style::Proportional, 900);
-        assert_eq!((empty.image.width, empty.image.height), (1, 1));
+        assert_eq!((empty.area.width(), empty.area.height()), (1, 1));
         let page = letters.page(&markup::parse("a\nb", Style::Proportional).unwrap(), Style::Proportional, 900);
-        assert!(page.image.height > (LINE * PIXELS) as usize);
+        assert!(page.area.height() > (LINE * PIXELS) as usize);
+        assert_eq!(page.others(), []);
     }
 }

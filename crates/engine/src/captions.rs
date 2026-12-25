@@ -1,6 +1,7 @@
 //! The words drawn in the pictures of the game, listed in `captions.toml`, and their translations.
 
 use std::collections::BTreeMap;
+use std::io::{Read, Seek};
 use std::sync::LazyLock;
 
 use ab_glyph::{Font, FontArc};
@@ -9,11 +10,12 @@ use sha2::{Digest, Sha256};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::drawing::FontFile;
-use crate::image::Image;
+use crate::format::{SIDE, Source};
+use crate::image::{Area, Image};
 use crate::mpk::Archive;
 use crate::patch::PICTURES;
 use crate::report::ProblemKind;
-use crate::retouch::{self, Align, Area, Look, Place};
+use crate::retouch::{self, Align, Look, Place};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -50,6 +52,14 @@ pub struct Words {
     align: Align,
 }
 
+/// A part of a picture that changes with its translated words. Whatever is erased and written for them is in it.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Edit<'a> {
+    pub area: Area,
+    /// The number of the words in the picture, and their translation.
+    pub words: Vec<(usize, &'a str)>,
+}
+
 /// Some words of the table: the number of the picture, then their own.
 pub type Id = (usize, usize);
 
@@ -82,31 +92,53 @@ impl Picture {
         self.sha256 == fingerprint(official)
     }
 
-    /// Puts words in the place of the official ones, in the official picture.
-    pub fn write(&self, picture: &mut Image, translations: &BTreeMap<usize, String>, font: Option<&FontFile>) {
-        let whole = Area(0, 0, picture.width as i32, picture.height as i32);
-        self.write_part(picture, whole, translations, font);
+    /// What to change in a part of the picture. The words that are only partly there keep their official text.
+    pub fn edits<'a>(&self, part: Area, translations: &'a BTreeMap<usize, String>) -> Vec<Edit<'a>> {
+        // They have whole blocks of the textures, which are never shared with another edit.
+        let down = |side: i32| side.div_euclid(SIDE as i32) * SIDE as i32;
+        let mut edits: Vec<Edit> = Vec::new();
+        for (number, words) in self.words.iter().enumerate() {
+            let Area(left, top, right, bottom) = words.room.grown(words.look().reach());
+            let area = Area(down(left), down(top), down(right - 1), down(bottom - 1));
+            let area = Area(area.0, area.1, area.2 + SIDE as i32, area.3 + SIDE as i32);
+            let text = translations.get(&number).filter(|_| part.holds(words.room));
+            let mut edit = Edit { area, words: text.map(|text| (number, text.as_str())).into_iter().collect() };
+            // Words that are close to each other go together, translated or not: the edits always have the same area.
+            while let Some(at) = edits.iter().position(|other| !other.area.shared(edit.area).is_empty()) {
+                let other = edits.swap_remove(at);
+                edit.area = edit.area.with(other.area);
+                edit.words.extend(other.words);
+            }
+            edits.push(edit);
+        }
+        edits.retain(|edit| !edit.words.is_empty());
+        edits.iter_mut().for_each(|edit| edit.words.sort_unstable());
+        edits
     }
 
-    /// The same, in a part of the picture. Words that are only partly in it are left out.
-    pub fn write_part(
+    /// Makes the parts of the official picture that change, and says where they go.
+    pub fn make<R: Read + Seek>(
         &self,
-        part: &mut Image,
-        area: Area,
-        translations: &BTreeMap<usize, String>,
+        official: &mut Source<R>,
+        edits: &[Edit],
         font: Option<&FontFile>,
-    ) {
-        let words = translations.iter().filter_map(|(&number, text)| Some((self.words.get(number)?, text)));
-        let words: Vec<_> = words
-            .filter(|(words, _)| words.room.shared(area) == words.room)
-            .map(|(words, text)| (words, words.place().moved(-area.0, -area.1), text))
-            .collect();
-        for (words, place, _) in &words {
-            retouch::erase(part, place, words.look());
+    ) -> Result<Vec<(Area, Image)>, String> {
+        let areas: Vec<_> = edits.iter().map(|edit| edit.area.shared(official.area())).collect();
+        if areas.iter().any(|area| area.is_empty()) {
+            return Err("unexpected size".into());
         }
-        for (words, place, text) in &words {
-            retouch::write(part, place, words.look(), text, &font_for(words, text, font));
+        let mut parts = official.parts(&areas)?;
+        for ((part, area), edit) in parts.iter_mut().zip(&areas).zip(edits) {
+            let corner = (area.0, area.1);
+            let words = || edit.words.iter().map(|&(number, text)| (&self.words[number], text));
+            for (words, _) in words() {
+                retouch::erase(part, corner, &words.place(), words.look());
+            }
+            for (words, text) in words() {
+                retouch::write(part, corner, &words.place(), words.look(), text, &font_for(words, text, font));
+            }
         }
+        Ok(areas.into_iter().zip(parts).collect())
     }
 }
 
@@ -182,6 +214,30 @@ mod tests {
                 assert_eq!(words.at.shared(words.room), words.at, "{name}");
                 assert_eq!(tidy(&words.text), words.text, "{name}");
             }
+        }
+    }
+
+    #[test]
+    fn the_changes_of_a_picture_are_apart() {
+        for picture in &TABLE.pictures {
+            let translations = (0..picture.words.len()).map(|number| (number, "WORD".to_owned())).collect();
+            let whole = Area(0, 0, 8192, 8192);
+            let edits = picture.edits(whole, &translations);
+            assert_eq!(edits.iter().map(|edit| edit.words.len()).sum::<usize>(), picture.words.len());
+            for (number, edit) in edits.iter().enumerate() {
+                let sides: [i32; 4] = edit.area.into();
+                assert!(sides.iter().all(|side| side % SIDE as i32 == 0), "{}: {:?}", picture.name, edit.area);
+                assert!(edit.words.iter().all(|&(words, _)| edit.area.holds(picture.words[words].room)));
+                assert!(edits[..number].iter().all(|other| other.area.shared(edit.area).is_empty()));
+            }
+            // One translated word changes the same part, whether the others are translated or not.
+            let (number, room) = (0, picture.words[0].room);
+            let alone = [(number, "WORD".to_owned())].into();
+            let [edit] = &picture.edits(whole, &alone)[..] else { panic!("{}", picture.name) };
+            assert_eq!(edit.words, [(number, "WORD")]);
+            assert!(edits.iter().any(|other| other.area == edit.area));
+            // Nothing changes where a part of the room is not shown.
+            assert_eq!(picture.edits(Area(room.0 + 1, 0, 8192, 8192), &alone), []);
         }
     }
 

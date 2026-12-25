@@ -1,6 +1,62 @@
-//! PNG files and the DDS textures of the game.
+//! Images in memory, and areas of images.
 
-use std::io::Cursor;
+use std::convert::Infallible;
+
+use crate::format::encode_png;
+
+/// Red, green, blue and opacity.
+pub type Pixel = [u8; 4];
+
+/// A rectangle: left, top, right and bottom. The last two are outside.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+pub struct Area(pub i32, pub i32, pub i32, pub i32);
+
+impl Area {
+    pub const fn sized(left: i32, top: i32, width: i32, height: i32) -> Self {
+        Self(left, top, left + width, top + height)
+    }
+
+    pub fn grown(self, by: i32) -> Self {
+        Self(self.0 - by, self.1 - by, self.2 + by, self.3 + by)
+    }
+
+    pub fn moved(self, right: i32, down: i32) -> Self {
+        Self(self.0 + right, self.1 + down, self.2 + right, self.3 + down)
+    }
+
+    pub fn shared(self, other: Self) -> Self {
+        let (left, top) = (self.0.max(other.0), self.1.max(other.1));
+        Self(left, top, self.2.min(other.2).max(left), self.3.min(other.3).max(top))
+    }
+
+    /// The smallest one that has both.
+    pub fn with(self, other: Self) -> Self {
+        Self(self.0.min(other.0), self.1.min(other.1), self.2.max(other.2), self.3.max(other.3))
+    }
+
+    pub fn width(self) -> usize {
+        (self.2 - self.0).max(0) as usize
+    }
+
+    pub fn height(self) -> usize {
+        (self.3 - self.1).max(0) as usize
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.0 >= self.2 || self.1 >= self.3
+    }
+
+    /// Whether another one is entirely in it.
+    pub fn holds(self, other: Self) -> bool {
+        self.shared(other) == other
+    }
+}
+
+impl From<Area> for [i32; 4] {
+    fn from(area: Area) -> Self {
+        [area.0, area.1, area.2, area.3]
+    }
+}
 
 /// An image in RGBA, eight bits per channel.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -11,77 +67,44 @@ pub struct Image {
 }
 
 impl Image {
-    pub fn filled(width: usize, height: usize, color: [u8; 4]) -> Self {
+    pub fn filled(width: usize, height: usize, color: Pixel) -> Self {
         Self { width, height, pixels: color.repeat(width * height) }
     }
 
     pub fn to_png(&self) -> Vec<u8> {
-        encode_png(self.width, self.height, &self.pixels)
+        let rows = |put: &mut dyn FnMut(&[Pixel])| {
+            (0..self.height).for_each(|y| put(self.row(y)));
+            Ok::<_, Infallible>(())
+        };
+        let Ok(png) = encode_png(self.width, self.height, rows);
+        png
+    }
+
+    pub fn area(&self) -> Area {
+        Area(0, 0, self.width as i32, self.height as i32)
+    }
+
+    pub fn row(&self, y: usize) -> &[Pixel] {
+        &self.pixels.as_chunks().0[y * self.width..][..self.width]
     }
 
     /// A part of the image, which must be inside it.
-    pub fn part(&self, left: usize, top: usize, width: usize, height: usize) -> Self {
-        let rows = (top..top + height).flat_map(|y| &self.pixels[(y * self.width + left) * 4..][..width * 4]);
-        Self { width, height, pixels: rows.copied().collect() }
-    }
-
-    /// The image reduced to fit in a room `(width, height)`, or as it is when it is smaller.
-    pub fn shrunk(&self, room: (usize, usize)) -> Self {
-        let scale = (room.0 as f32 / self.width as f32).min(room.1 as f32 / self.height as f32);
-        if scale >= 1.0 {
-            return self.clone();
-        }
-        let size = |side: usize| ((side as f32 * scale).round() as usize).max(1);
-        let (width, height) = (size(self.width), size(self.height));
-        // For each pixel of the small side: the first pixel it covers, and how much of each.
-        let shares = |from: usize, to: usize| -> Vec<(usize, Vec<f32>)> {
-            let step = from as f32 / to as f32;
-            let share = |target: usize| {
-                let (start, end) = (target as f32 * step, ((target + 1) as f32 * step).min(from as f32));
-                let first = start as usize;
-                let covered = |pixel: usize| (end.min(pixel as f32 + 1.0) - start.max(pixel as f32)) / (end - start);
-                (first, (first..(end.ceil() as usize).min(from)).map(covered).collect())
-            };
-            (0..to).map(share).collect()
-        };
-        let (columns, rows) = (shares(self.width, width), shares(self.height, height));
-        let source = self.pixels.as_chunks::<4>().0;
-        let mut pixels = Vec::with_capacity(width * height * 4);
-        let mut line = vec![[0f32; 4]; self.width];
-        for (top, weights) in &rows {
-            line.fill([0.0; 4]);
-            for (row, &weight) in weights.iter().enumerate() {
-                for (sum, &[r, g, b, a]) in line.iter_mut().zip(&source[(top + row) * self.width..][..self.width]) {
-                    // Transparent pixels have no color to give.
-                    let alpha = f32::from(a) * weight;
-                    let color = [f32::from(r) * alpha, f32::from(g) * alpha, f32::from(b) * alpha, alpha];
-                    (0..4).for_each(|channel| sum[channel] += color[channel]);
-                }
-            }
-            for (left, weights) in &columns {
-                let mut sum = [0f32; 4];
-                for (pixel, &weight) in line[*left..].iter().zip(weights) {
-                    (0..4).for_each(|channel| sum[channel] += pixel[channel] * weight);
-                }
-                let alpha = sum[3].max(1e-6);
-                pixels
-                    .extend([sum[0] / alpha, sum[1] / alpha, sum[2] / alpha, sum[3]].map(|value| (value + 0.5) as u8));
-            }
-        }
-        Self { width, height, pixels }
+    pub fn part(&self, part: Area) -> Self {
+        let columns = part.0 as usize..part.2 as usize;
+        let rows = (part.1..part.3).flat_map(|y| self.row(y as usize)[columns.clone()].as_flattened());
+        Self { width: part.width(), height: part.height(), pixels: rows.copied().collect() }
     }
 
     /// Lays another image over this one. What is outside is left out.
     pub fn lay(&mut self, other: &Self, left: i32, top: i32) {
-        let (first, last) = (0.max(-left), (other.width as i32).min(self.width as i32 - left));
-        if first >= last {
+        let part = other.area().shared(self.area().moved(-left, -top));
+        if part.is_empty() {
             return;
         }
-        for y in 0.max(-top)..(other.height as i32).min(self.height as i32 - top) {
-            let source = &other.pixels[(y as usize * other.width + first as usize) * 4..];
-            let target = &mut self.pixels[((y + top) as usize * self.width + (first + left) as usize) * 4..];
-            let length = (last - first) as usize;
-            for (under, &over) in target.as_chunks_mut().0.iter_mut().zip(source.as_chunks().0).take(length) {
+        for y in part.1..part.3 {
+            let source = &other.row(y as usize)[part.0 as usize..part.2 as usize];
+            let start = (y + top) as usize * self.width + (part.0 + left) as usize;
+            for (under, &over) in self.pixels.as_chunks_mut().0[start..].iter_mut().zip(source) {
                 blend(under, over);
             }
         }
@@ -102,11 +125,9 @@ impl Image {
             range.map(place).collect()
         };
         let columns = mix(left, width, other.width, self.width);
-        let source = other.pixels.as_chunks::<4>().0;
-        let row_length = self.width;
         for (y, above, below, down) in mix(top, height, other.height, self.height) {
-            let (above, below) = (&source[above * other.width..], &source[below * other.width..]);
-            let target = &mut self.pixels.as_chunks_mut::<4>().0[y * row_length..][..row_length];
+            let (above, below) = (other.row(above), other.row(below));
+            let target = &mut self.pixels.as_chunks_mut().0[y * self.width..][..self.width];
             for &(x, before, after, right) in &columns {
                 let corners = [
                     (above[before], (256 - right) * (256 - down)),
@@ -132,7 +153,7 @@ impl Image {
 }
 
 /// Puts a pixel over another.
-pub fn blend(under: &mut [u8; 4], over: [u8; 4]) {
+pub fn blend(under: &mut Pixel, over: Pixel) {
     match (over[3], under[3]) {
         (0, _) => {}
         (255, _) | (_, 0) => *under = over,
@@ -150,158 +171,11 @@ pub fn blend(under: &mut [u8; 4], over: [u8; 4]) {
     }
 }
 
-/// Largest side accepted, to refuse absurd files before allocating anything.
-const MAX_SIDE: u32 = 8192;
-
-/// Size of the header of a DDS file.
-const DDS_HEADER: usize = 128;
-/// Bytes of a DXT5 block of 4 × 4 pixels.
-const BLOCK: usize = 16;
-
-/// Reads the size of a PNG file from its header.
-pub fn png_size(data: &[u8]) -> Result<(usize, usize), String> {
-    let side = |at: usize| Some(u32::from_be_bytes(data.get(at..at + 4)?.try_into().ok()?) as usize);
-    match (data.starts_with(b"\x89PNG\r\n\x1a\n"), side(16), side(20)) {
-        (true, Some(width), Some(height)) => Ok((width, height)),
-        _ => Err("not a PNG file".into()),
-    }
-}
-
-/// Whether the game can read a PNG file as it is: all of its own have eight bits per channel,
-/// no palette and no interlacing.
-pub fn is_plain_png(data: &[u8]) -> bool {
-    matches!(data.get(24..29), Some([8, 0 | 2 | 6, 0, 0, 0]))
-}
-
-pub fn decode_png(data: &[u8]) -> Result<Image, String> {
-    let mut decoder = png::Decoder::new(Cursor::new(data));
-    decoder.set_transformations(png::Transformations::normalize_to_color8() | png::Transformations::ALPHA);
-    let mut reader = decoder.read_info().map_err(|error| error.to_string())?;
-    let (width, height) = (reader.info().width, reader.info().height);
-    if width > MAX_SIDE || height > MAX_SIDE {
-        return Err(format!("{width} × {height} pixels is too large"));
-    }
-    let mut data = vec![0; reader.output_buffer_size().ok_or("image too large")?];
-    let frame = reader.next_frame(&mut data).map_err(|error| error.to_string())?;
-    data.truncate(frame.buffer_size());
-    let pixels = match frame.color_type {
-        png::ColorType::Rgba => data,
-        png::ColorType::GrayscaleAlpha => {
-            data.as_chunks().0.iter().flat_map(|&[gray, alpha]| [gray, gray, gray, alpha]).collect()
-        }
-        color => return Err(format!("unsupported colour type {color:?}")),
-    };
-    Ok(Image { width: width as usize, height: height as usize, pixels })
-}
-
-pub fn encode_png(width: usize, height: usize, pixels: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut encoder = png::Encoder::new(&mut out, width as u32, height as u32);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    encoder.set_compression(png::Compression::Fast);
-    // Writing to memory cannot fail, and the size of the buffer is ours.
-    let mut writer = encoder.write_header().expect("valid PNG header");
-    writer.write_image_data(pixels).expect("pixels match the size");
-    writer.finish().expect("PNG written to memory");
-    out
-}
-
-/// Reads the size of a DDS file from its header.
-pub fn dds_size(data: &[u8]) -> Result<(usize, usize), String> {
-    if data.len() < DDS_HEADER || &data[..4] != b"DDS " || &data[84..88] != b"DXT5" {
-        return Err("not a DXT5 texture".into());
-    }
-    let side = |at| crate::mpk::u32_at(data, at);
-    let (height, width) = (side(12), side(16));
-    if width == 0 || height == 0 || width > MAX_SIDE || height > MAX_SIDE {
-        return Err(format!("unsupported size: {width} × {height}"));
-    }
-    Ok((width as usize, height as usize))
-}
-
-/// Reads a picture of the game, whatever its format.
-pub fn decode(data: &[u8]) -> Result<Image, String> {
-    if data.starts_with(b"DDS ") { Ok(Texture::parse(data)?.decode()) } else { decode_png(data) }
-}
-
-/// A picture of the game once changed, in the same format.
-pub fn edited(data: &[u8], edit: impl FnOnce(&mut Image)) -> Result<Vec<u8>, String> {
-    let mut picture = decode(data)?;
-    edit(&mut picture);
-    if data.starts_with(b"DDS ") {
-        return Ok(Texture::parse(data)?.with_pixels(&picture));
-    }
-    Ok(picture.to_png())
-}
-
-/// A DXT5 texture, the only kind the game uses.
-pub struct Texture<'a> {
-    pub width: usize,
-    pub height: usize,
-    data: &'a [u8],
-}
-
-impl<'a> Texture<'a> {
-    pub fn parse(data: &'a [u8]) -> Result<Self, String> {
-        let (width, height) = dds_size(data)?;
-        if data.len() < DDS_HEADER + width.div_ceil(4) * height.div_ceil(4) * BLOCK {
-            return Err("texture cut short".into());
-        }
-        Ok(Self { width, height, data })
-    }
-
-    pub fn decode(&self) -> Image {
-        let mut pixels = vec![0; self.width * self.height * 4];
-        texpresso::Format::Bc3.decompress(&self.data[DDS_HEADER..], self.width, self.height, &mut pixels);
-        Image { width: self.width, height: self.height, pixels }
-    }
-
-    /// The texture with the pixels of `image`. Blocks that did not change keep their exact bytes,
-    /// so the parts of the picture nobody touched lose no quality.
-    pub fn with_pixels(&self, image: &Image) -> Vec<u8> {
-        let official = self.decode();
-        let columns = self.width.div_ceil(4);
-        let mut out = self.data.to_vec();
-        let params = texpresso::Params { algorithm: texpresso::Algorithm::ClusterFit, ..Default::default() };
-        for (index, block) in
-            out[DDS_HEADER..].as_chunks_mut::<BLOCK>().0.iter_mut().take(columns * self.height.div_ceil(4)).enumerate()
-        {
-            let at = (index % columns * 4, index / columns * 4);
-            let (wanted, mask) = block_pixels(image, at);
-            if wanted != block_pixels(&official, at).0 {
-                texpresso::Format::Bc3.compress_block_masked(wanted, mask, params, block);
-            }
-        }
-        out
-    }
-}
-
-/// The 16 pixels of a block, and which of them are inside the image.
-fn block_pixels(image: &Image, (left, top): (usize, usize)) -> ([[u8; 4]; 16], u32) {
-    let mut pixels = [[0; 4]; 16];
-    let mut mask = 0;
-    for (index, pixel) in pixels.iter_mut().enumerate() {
-        let (x, y) = (left + index % 4, top + index / 4);
-        if x < image.width && y < image.height {
-            let at = (y * image.width + x) * 4;
-            pixel.copy_from_slice(&image.pixels[at..at + 4]);
-            // Fully transparent pixels have no visible colour: editors change it when they save.
-            if pixel[3] == 0 {
-                *pixel = [0; 4];
-            }
-            mask |= 1 << index;
-        }
-    }
-    (pixels, mask)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::texture;
 
-    fn image(width: usize, height: usize, pixel: impl Fn(usize, usize) -> [u8; 4]) -> Image {
+    fn image(width: usize, height: usize, pixel: impl Fn(usize, usize) -> Pixel) -> Image {
         let pixels = (0..width * height).flat_map(|index| pixel(index % width, index / width)).collect();
         Image { width, height, pixels }
     }
@@ -312,21 +186,18 @@ mod tests {
         let over = image(2, 2, |x, _| [0, 200, 0, if x == 0 { 255 } else { 128 }]);
         let mut out = under.clone();
         out.lay(&over, 3, -1);
-        let pixel = |image: &Image, x: usize, y: usize| -> [u8; 4] {
-            image.pixels[(y * image.width + x) * 4..][..4].try_into().unwrap()
-        };
-        assert_eq!((pixel(&out, 3, 0), pixel(&out, 3, 1)), ([0, 200, 0, 255], [100, 0, 0, 255]));
+        assert_eq!((out.row(0)[3], out.row(1)[3]), ([0, 200, 0, 255], [100, 0, 0, 255]));
         out.lay(&over, -1, 0);
-        assert_eq!(pixel(&out, 0, 0), [50, 100, 0, 255]);
+        assert_eq!(out.row(0)[0], [50, 100, 0, 255]);
         out.lay(&over, 40, 40);
-        assert_eq!(out.part(1, 0, 2, 3), under.part(1, 0, 2, 3));
+        assert_eq!(out.part(Area(1, 0, 3, 3)), under.part(Area(1, 0, 3, 3)));
 
         // Over nothing, a pixel keeps its color.
         let mut empty = Image::filled(2, 1, [9, 9, 9, 0]);
         empty.lay(&over, 0, 0);
-        assert_eq!(pixel(&empty, 1, 0), [0, 200, 0, 128]);
+        assert_eq!(empty.row(0)[1], [0, 200, 0, 128]);
         empty.lay(&over, 0, 0);
-        assert_eq!(pixel(&empty, 1, 0), [0, 200, 0, 192]);
+        assert_eq!(empty.row(0)[1], [0, 200, 0, 192]);
     }
 
     #[test]
@@ -334,9 +205,9 @@ mod tests {
         let picture = image(2, 1, |x, _| [x as u8 * 200, 0, 0, 255]);
         let mut out = Image::filled(8, 4, [0, 0, 0, 0]);
         out.lay_stretched(&picture, [2.0, 1.0, 4.0, 2.0]);
-        let reds: Vec<_> = out.part(0, 1, 8, 1).pixels.chunks(4).map(|pixel| (pixel[0], pixel[3])).collect();
+        let reds: Vec<_> = out.row(1).iter().map(|pixel| (pixel[0], pixel[3])).collect();
         assert_eq!(reds, [(0, 0), (0, 0), (0, 255), (50, 255), (150, 255), (200, 255), (0, 0), (0, 0)]);
-        assert!(out.part(0, 0, 8, 1).pixels.iter().all(|&byte| byte == 0));
+        assert!(out.row(0).as_flattened().iter().all(|&byte| byte == 0));
 
         // The same picture, as it is.
         let picture = image(5, 4, |x, y| [x as u8 * 9, y as u8 * 9, 1, 255 - x as u8]);
@@ -346,43 +217,5 @@ mod tests {
         // Mostly outside.
         out.lay_stretched(&picture, [-50.0, -40.0, 100.0, 80.0]);
         out.lay_stretched(&picture, [50.0, 40.0, 10.0, 10.0]);
-    }
-
-    #[test]
-    fn png_survives_a_round_trip() {
-        let picture = image(13, 7, |x, y| [x as u8 * 19, y as u8 * 30, 200, 255 - x as u8]);
-        let png = encode_png(picture.width, picture.height, &picture.pixels);
-        assert_eq!(png_size(&png[..24]), Ok((13, 7)));
-        assert!(png_size(&png[1..]).is_err());
-        assert_eq!(decode_png(&png).unwrap(), picture);
-        assert!(decode_png(&png[..40]).is_err());
-    }
-
-    #[test]
-    fn only_the_changed_blocks_are_compressed_again() {
-        let official = texture(&image(16, 10, |x, y| [x as u8 * 15, y as u8 * 20, 90, 255]));
-        let mut edited = Texture::parse(&official).unwrap().decode();
-        assert!(Texture::parse(&official).unwrap().with_pixels(&edited) == official);
-
-        edited.pixels[(5 * 16 + 9) * 4..][..4].copy_from_slice(&[255, 255, 255, 255]);
-        let changed = Texture::parse(&official).unwrap().with_pixels(&edited);
-        let blocks = |data: &[u8]| data[DDS_HEADER..].chunks(BLOCK).map(<[u8]>::to_vec).collect::<Vec<_>>();
-        let different: Vec<_> = blocks(&official)
-            .iter()
-            .zip(&blocks(&changed))
-            .enumerate()
-            .filter(|(_, (a, b))| a != b)
-            .map(|(i, _)| i)
-            .collect();
-        assert_eq!(different, [6]);
-    }
-
-    #[test]
-    fn refuses_other_textures() {
-        assert!(Texture::parse(b"DDS ").is_err());
-        let mut data = texture(&image(8, 8, |_, _| [1, 2, 3, 4]));
-        assert!(Texture::parse(&data[..data.len() - 1]).is_err());
-        data[84..88].copy_from_slice(b"DXT1");
-        assert!(Texture::parse(&data).is_err());
     }
 }

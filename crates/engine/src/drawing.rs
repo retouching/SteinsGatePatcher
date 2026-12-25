@@ -1,11 +1,18 @@
 //! Draws the characters that the game font lacks: accents on its own letters first, then the
 //! font file of the translation.
 
+use std::collections::HashMap;
+use std::convert::Infallible;
+use std::io::{Read, Seek};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use ab_glyph::{Font, FontArc, PxScale, ScaleFont, point};
 use unicode_normalization::char::decompose_canonical;
 
 use crate::charset::{self, Style};
 use crate::error::{Error, Result};
+use crate::format::{Source, encode_png};
+use crate::image::{Area, Pixel};
 
 /// Side of a glyph on the font sheet, in pixels.
 pub const CELL: usize = 48;
@@ -14,6 +21,8 @@ const COLUMNS: usize = 64;
 /// Size of a font sheet, in pixels.
 const WIDTH: usize = COLUMNS * CELL;
 const HEIGHT: usize = charset::GLYPHS as usize / COLUMNS * CELL;
+/// The first glyphs: nearly all that the English version writes, and the letters that the drawn ones are made of.
+const COMMON: usize = 704;
 /// Pixels per unit of `charset::width`.
 pub const UNIT: f32 = CELL as f32 / charset::FULL_WIDTH as f32;
 
@@ -28,33 +37,60 @@ const PEN: f32 = 4.2;
 
 /// A sheet of the game font: white glyphs, of which only the opacity matters.
 pub struct Sheet {
+    /// The first rows, or all of them.
     alpha: Vec<u8>,
+    /// Another one each time that a sheet is read.
+    pub number: usize,
 }
 
 impl Sheet {
-    pub fn decode(name: &str, png: &[u8]) -> Result<Self> {
-        let image = crate::image::decode_png(png).map_err(|reason| Error::game_file(name, reason))?;
-        if (image.width, image.height) != (WIDTH, HEIGHT) {
-            return Err(Error::game_file(name, "unexpected font size"));
-        }
-        Ok(Self { alpha: image.pixels.as_chunks().0.iter().map(|&[_, _, _, alpha]| alpha).collect() })
+    /// Reads the glyphs that the texts use the most. `cells` reads the others.
+    pub fn common(name: &str, png: impl Read + Seek) -> Result<Self> {
+        Self::read(name, png, COMMON / COLUMNS)
+    }
+
+    /// Reads the whole sheet, to change it.
+    pub fn whole(name: &str, png: impl Read + Seek) -> Result<Self> {
+        Self::read(name, png, HEIGHT / CELL)
+    }
+
+    fn read(name: &str, png: impl Read + Seek, rows: usize) -> Result<Self> {
+        let mut alpha = Vec::with_capacity(rows * CELL * WIDTH);
+        read_rows(name, png, rows, |row| alpha.extend(row.iter().map(|pixel| pixel[3])))?;
+        Ok(Self { alpha, number: next_number() })
     }
 
     #[cfg(test)]
     pub fn blank() -> Self {
-        Self { alpha: vec![0; WIDTH * HEIGHT] }
+        Self { alpha: vec![0; WIDTH * HEIGHT], number: next_number() }
     }
 
     pub fn encode(&self) -> Vec<u8> {
-        let pixels: Vec<u8> = self.alpha.iter().flat_map(|&alpha| [255, 255, 255, alpha]).collect();
-        crate::image::encode_png(WIDTH, HEIGHT, &pixels)
+        let mut pixels = vec![[255; 4]; WIDTH];
+        let rows = |put: &mut dyn FnMut(&[Pixel])| {
+            for row in self.alpha.as_chunks::<WIDTH>().0 {
+                pixels.iter_mut().zip(row).for_each(|(pixel, &alpha)| pixel[3] = alpha);
+                put(&pixels);
+            }
+            Ok::<_, Infallible>(())
+        };
+        let Ok(png) = encode_png(WIDTH, HEIGHT, rows);
+        png
+    }
+
+    /// Whether a glyph was read.
+    pub fn has(&self, glyph: u16) -> bool {
+        offset(glyph, CELL - 1) < self.alpha.len()
+    }
+
+    /// The rows of a glyph that was read.
+    pub fn rows(&self, glyph: u16) -> impl Iterator<Item = &[u8]> {
+        (0..CELL).map(move |y| &self.alpha[offset(glyph, y)..][..CELL])
     }
 
     pub fn cell(&self, glyph: u16) -> Cell {
         let mut cell = Cell::empty();
-        for (y, row) in cell.rows_mut().enumerate() {
-            row.copy_from_slice(&self.alpha[offset(glyph, y)..][..CELL]);
-        }
+        cell.rows_mut().zip(self.rows(glyph)).for_each(|(row, known)| row.copy_from_slice(known));
         cell
     }
 
@@ -63,6 +99,37 @@ impl Sheet {
             self.alpha[offset(glyph, y)..][..CELL].copy_from_slice(row);
         }
     }
+}
+
+/// Tells what was read from what is read later. It is never 0.
+fn next_number() -> usize {
+    static LAST: AtomicUsize = AtomicUsize::new(0);
+    LAST.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+/// Reads some glyphs of a sheet that may be far in it.
+pub fn cells(name: &str, png: impl Read + Seek, glyphs: &[u16]) -> Result<HashMap<u16, Cell>> {
+    let place = |glyph: u16| (usize::from(glyph) / COLUMNS, usize::from(glyph) % COLUMNS * CELL);
+    let mut cells: HashMap<_, _> = glyphs.iter().map(|&glyph| (glyph, Cell { alpha: Vec::new() })).collect();
+    let last = glyphs.iter().map(|&glyph| place(glyph).0 + 1).max().unwrap_or(0);
+    let mut y = 0;
+    read_rows(name, png, last, |row| {
+        for (&glyph, cell) in cells.iter_mut().filter(|(glyph, _)| place(**glyph).0 == y / CELL) {
+            cell.alpha.extend(row[place(glyph).1..][..CELL].iter().map(|pixel| pixel[3]));
+        }
+        y += 1;
+    })?;
+    Ok(cells)
+}
+
+/// Gives the pixels of the first rows of glyphs.
+fn read_rows(name: &str, png: impl Read + Seek, rows: usize, take: impl FnMut(&[Pixel])) -> Result<()> {
+    let bad = |reason: String| Error::game_file(name, reason);
+    let mut source = Source::new(png).map_err(bad)?;
+    if (source.width, source.height) != (WIDTH, HEIGHT) {
+        return Err(bad("unexpected font size".into()));
+    }
+    source.rows(Area(0, 0, WIDTH as i32, (rows * CELL) as i32), take).map_err(bad)
 }
 
 /// Position of a row of a glyph in the sheet.
@@ -93,11 +160,12 @@ impl Cell {
         Self { alpha: vec![0; CELL * CELL] }
     }
 
+    #[cfg(test)]
     pub fn alpha(&self) -> &[u8] {
         &self.alpha
     }
 
-    fn rows(&self) -> impl Iterator<Item = &[u8; CELL]> {
+    pub fn rows(&self) -> impl Iterator<Item = &[u8; CELL]> {
         self.alpha.as_chunks().0.iter()
     }
 
@@ -641,6 +709,8 @@ pub struct FontFile {
     font: FontArc,
     /// Scale that gives its capitals the height of the game's.
     letters: PxScale,
+    /// Another one each time that a font is read.
+    pub number: usize,
 }
 
 impl FontFile {
@@ -649,7 +719,7 @@ impl FontFile {
         let capital = font.outline(font.glyph_id('H')).or_else(|| font.outline(font.glyph_id('口')))?;
         let height = (capital.bounds.max.y - capital.bounds.min.y).abs();
         let letters = PxScale::from(CAPITALS / height * font.height_unscaled());
-        Some(Self { font, letters })
+        Some(Self { font, letters, number: next_number() })
     }
 
     pub fn font(&self) -> &FontArc {
