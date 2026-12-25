@@ -63,6 +63,51 @@ The engine breaks a line at a space or next to a Japanese glyph, except where th
 
 A mail with links must keep their number and order: the script answers by number.
 
+## Scenes
+
+The program never runs the code of a scene: `scene.rs` reads the instructions that change the picture, one after the other.
+
+The screen has 1280 × 720 units, and one unit is 1.5 pixels of the pictures. The font is 32 units high, with 38 units between the lines.
+
+| Bytes | Instruction |
+|---|---|
+| `01 0B 01 0C <kind>` | Shows a text: one expression, or three when the kind is 3, then the u16 number of the string |
+| `10 01 <bit> <file>` | Loads a background |
+| `10 02 <bit> <bit>` | Copies the second background to the first |
+| `10 05 00 <16, 32, 64 or 128> <file>` | Loads a character |
+| `00 12 <flag>`, `00 13 <flag>` | Sets or clears a flag: `0x960` + n shows the background n, `0x96A` + n the character n |
+| `FE 28 0A <operand> 14 14 00 <expression>` | Sets a variable |
+| `00 0D 86 00 00 <u16 label> <u16 return>` | Calls a macro of `MACROSYS` |
+
+Each background and character has 40 variables: backgrounds 0 to 7 from `0x1194`, characters on the screen from `0x13EC`, characters getting ready from `0x148C`.
+
+- Background: x, y, left, top, scale, width, height, file, priority, mode. Mode 0 shows the picture from (x, y), mode 1 stretches a part of it to the screen, mode 2 zooms on (x, y) by a scale in thousandths. The priority is 0 for the background 0 and 14 for the others.
+- Character: x, y, then the scale at +5 and +6, the opacity at +7, the priority at +10, the expression at +12. The file is in the variable `0x166C` + n. On the screen, the priorities are 9, 7, 5 and 3: the first character is in front.
+
+| Macros | Effect |
+|---|---|
+| 6 to 13 | Reset a background |
+| 29 | Clears everything |
+| 63 to 66, 606 to 609 | Remove a character |
+| 67 to 70 | Reset a character getting ready |
+| 159 to 236 | Bring characters |
+| 248 to 337 | Remove characters |
+| 415 to 440 | Background 1 takes the place of 0. From 425, the characters leave |
+| 441 to 449 | Background 2 takes the place of 1 |
+| 503 to 510, 525 to 532 | Show, hide a background |
+
+`BG` entries are numbered by the scripts. In `chara`, an even entry is a picture and the next one is its `.lay`:
+
+- u32 number of parts, u32 number of blocks
+- parts: u32 id, u32 first block, u32 number of blocks. The id is 1 for the body, `0x20000000 \| e` for the expression e, `0x40000000 \| e << 8 \| m` for its mouth m
+- blocks: 4 × f32, where a square of 30 pixels goes, then where it comes from
+
+The exact place of the texts and of the name in the dialogue box, and the colors, are in `Game.exe`. Those of `letters.rs` are approximations. How the phone, the message boards, the glossary and the menus place their texts is not known: the studio draws these texts alone.
+
+## Words in pictures
+
+`captions.toml` lists the words of 19 pictures of `system` and `manual`. Left out on purpose: the large ghost words behind the titles, the Japanese words, the logos, the artwork of the galleries, `ACTIVE USER`, `DLC Ver.`, and the days of the phone.
+
 ## Font
 
 `FONT.PNG` and `FONT2.PNG` are 3072 × 2208, 64 × 46 cells of 48 pixels, and only their alpha matters. A glyph number is a cell number. In `FONT2` the glyphs from 128 on are centered in their cell.

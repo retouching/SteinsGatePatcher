@@ -4,19 +4,24 @@
 |---|---|
 | `cargo test --workspace` | Everything that needs neither the game nor a screen |
 | `cargo test -p sgp-engine -- --include-ignored` | Also reads the installed game: every script, archive and text goes through a round trip, a full translation is installed on a copy, and `docs/example/` is checked |
-| `cargo test -p steins-gate-patcher pictures -- --ignored` | Draws the window in each of its states, as PNG files to look at |
+| `cargo test -p steins-gate-patcher pictures_of_the_window -- --ignored` | Draws the window in each of its states, as PNG files to look at |
+| `cargo test -p steins-gate-patcher pictures_of_the_studio -- --ignored` | The same for the studio, with the installed game and a copy of the translation of `$SGP_TRANSLATION` |
 
 The tests that need the game find it like the program does, or in `$STEINSGATE_DIR`. They only write in temporary folders, on copies.
 
-`testing.rs` makes a very small game (one scene, one font, one picture) for the tests of both crates. It is behind the feature `testing`.
+`testing.rs` makes a very small game (one scene, one font, a few pictures) for the tests of both crates. It is behind the feature `testing`, which also adds the picture `system/SIGN` to the table of the captions.
 
-The window is tested with egui_kittest: `Bench` opens it on the small game, finds the buttons by their accessible name and clicks them.
+The window is tested with egui_kittest: `Bench` opens it on the small game, finds the buttons by their accessible name and clicks them. A text that is only painted has no such name.
+
+`mcp/tests.rs` is an agent that translates the small game. `crates/app/tests/agent.rs` starts the program itself and talks to it.
 
 ## Pictures
 
 - `SGP_PICTURES`: folder where they go. The default is the temporary folder
 - `SGP_ONLY`: names to draw, separated by commas. The default is all of them
 
-They need Vulkan, and Mesa's software driver is enough. One process draws its pictures one after the other: several Vulkan instances that start together crash.
+Two tests of the engine use them too: `pictures_of_the_scenes` draws texts of the game (`SGP_ONLY=SG01_13:10,SG05_03:120`), and `pictures_with_words` the pictures of the captions with other words.
+
+Those of the window need Vulkan, and Mesa's software driver is enough. One process draws its pictures one after the other: several Vulkan instances that start together crash.
 
 `window` is the picture of the README, copied to `docs/images/window.png`.

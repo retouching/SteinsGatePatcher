@@ -12,19 +12,35 @@
 | `charset` | Characters, widths and alphabets of the font |
 | `markup` | Turns a string into text with `{tags}`, and back |
 | `catalog` | Lists every text to translate, as files, contexts and notes |
-| `po` | Reads and writes PO files |
-| `translation` | Finds translations in a folder or a zip, reads `patch.toml` and the files |
+| `po` | Reads, writes and updates PO files |
+| `translation` | Finds translations in a folder or a zip, reads `patch.toml` and the files, makes the `.zip` for the players |
 | `texts` | Matches the entries with the game, checks them, writes the new strings |
 | `drawing`, `glyphs` | Draws the missing letters, and chooses the glyphs that hold them |
 | `image` | PNG, and DXT5 textures |
+| `pictures` | The PNG files that take the place of pictures, and the versions that they were made for |
+| `captions`, `retouch` | The words drawn in the pictures: `captions.toml` says where they are and what they look like, `retouch` erases them and writes others |
 | `patch` | Everything that a translation changes, archive by archive |
 | `install` | Installs, restores, and says what is installed |
 | `template` | Writes a new translation from the texts of the game |
+| `project` | A translation open in the studio: reads, checks, writes, searches |
+| `scene`, `letters`, `screen` | Draws what the game shows for a text or a picture |
 | `report`, `progress` | What the window shows after and during the work |
 
 An installation goes through `Patch::prepare` (read the translation, check it, plan the letters), then writes the archives. `check` stops after the first part.
 
 An entry of a PO file belongs to a text when the file name, the context and the source are the same. The folders do not count. When more than half of at least 100 entries match nothing, the translation is refused as made for another version of the game.
+
+### When the game changes
+
+- A text whose original is not the same any more: its entry matches nothing, and the official text stays. In a `Project`, the translation goes to the text that has the same context, as a draft with its former original.
+- A picture with words: `captions.toml` has the SHA-256 of the picture that the words were measured on. With another picture, the words are not written.
+- A picture that a PNG replaces: `images/fingerprints.toml` has the SHA-256 of the official one. With another one, the PNG is left out.
+
+### Project
+
+`Project` holds the texts of the game and those of a translation folder. `write` changes a text in memory and checks it, `save` writes the changed entries in the files as they are now on the disk. Comments, references, unknown entries and what other programs changed stay. `refresh` reads again the files whose size or date changed, and keeps what is not saved.
+
+`preview` gives what a text shows, and a `Screen` draws it on any thread. The archives are closed after each drawing: Windows does not replace a file that is open.
 
 ### Files in the game folder
 
@@ -48,15 +64,40 @@ An archive of the game is only replaced by renaming a complete file over it. An 
 |---|---|
 | `app` | The state of the window. `Action`s are the only way to change it |
 | `view` | Draws the state and returns the actions |
-| `task` | One worker thread, one job at a time: `Look`, `Check`, `Install`, `Restore` |
+| `studio` | The state of the studio. Its submodules draw it: `view` (bar, screen), `texts`, `pictures` |
+| `studio/viewer` | A thread that draws the screen and the thumbnails |
+| `dialogs`, `widgets` | What opens in the middle of the window, and the parts that several pages share |
+| `task` | One worker thread, one job at a time: `Look`, `Check`, `Install`, `Restore`, `Create`, `Edit` |
 | `meter`, `nixie` | The divergence meter that shows the translated share |
 | `theme` | Colors, fonts, buttons |
 | `language` | Every text, in English and French |
 | `system` | File choosers, file manager, drag and drop |
-| `config` | Settings, and the lock that keeps a second window from opening |
+| `config` | Settings, and the locks |
+| `mcp` | The tools for agents |
 
-The window does not repaint when nothing moves. The tubes are drawn once by threads, then shown as textures.
+The window does not repaint when nothing moves. The tubes are drawn once by threads, then shown as textures. The studio looks at the files every 1.5 seconds, and saves 1.5 seconds after the last change.
 
 The bright orange belongs to the tubes, the bars and the main button.
 
-Settings are in `config.toml`, in `%APPDATA%\SteinsGatePatcher` on Windows and `$XDG_CONFIG_HOME/SteinsGatePatcher` on Linux.
+## Agents
+
+`SteinsGatePatcher mcp [folder]` opens no window. It is a server of the Model Context Protocol over the standard input and output, one JSON message per line. One thread reads, so that an agent can cancel a request, and the main thread answers one request at a time.
+
+- `mcp.rs`: the protocol, the instructions that an agent reads first (2,048 bytes at most), the open translation
+- `mcp/tools.rs`: the table of the tools. The JSON schema and the checks of the arguments come from it
+- `mcp/texts.rs`, `mcp/pictures.rs`, `mcp/translation.rs`: the tools
+
+Each call reads the files again before its work and saves before its answer. The answers are in English. A mistake of the agent is an answer with `isError` that says what to do.
+
+The tool `guide` answers with `docs/texts.md`, which is part of the program.
+
+## Several programs at once
+
+The window and the agents share the translation folder, the game and the settings. In the folder of the settings:
+
+- `config.toml`: read again before each change, then written whole
+- `lock`: held by the window, so that a second one does not open
+- `game.lock`: held to look at the game, install, restore, open or create a translation
+- `texts.lock`: held to write in a translation. After 3 seconds, the wait is over
+
+This folder is `%APPDATA%\SteinsGatePatcher` on Windows and `$XDG_CONFIG_HOME/SteinsGatePatcher` on Linux.

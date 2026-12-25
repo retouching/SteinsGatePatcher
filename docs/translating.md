@@ -1,112 +1,71 @@
 # Guide for translators
 
-The game has about 317,000 words: the story, Rintaro’s phone, the message boards, the glossary and the menus. You can share your translation before it is finished, because what is not translated stays in English.
+The game has about 317,000 words: the story, Rintaro’s phone, the message boards, the glossary and the menus. You can share your translation before it is finished. What is not translated stays in English.
 
-## Start
+## Create a translation
 
-Copy the [example](example). It is a small French translation with a few texts of each kind. SteinsGatePatcher cannot take all the texts out of the game yet, so for now the example is the only place to start from.
+Click **Add** > **New translation…**, write a name and a language, then choose where to put it. The program copies all the texts of your game into a new folder and opens it in the studio.
 
-Change `patch.toml` first. It is what players see in the list:
+To go on with a translation that exists, add its folder to the list and click **Edit**. If you only have a `.zip`, extract it first.
 
-```toml
-format = 1
-name = "STEINS;GATE em português"
-language = "pt-BR"
-version = "0.3"
-authors = ["Ana", "Bruno"]
-description = "The prologue and the first three chapters."
-website = "https://example.org/steins-gate-pt"
-```
+## Translate
 
-- `format` is always `1`.
-- `name` must stay the same from one version to the next. This is how an update is recognized.
-- `language` is a code like `fr`, `pt-BR` or `zh-Hant`.
-- `authors`, `description` and `website` are optional.
+The list on the left has the texts of one scene. Click the name of the scene to open another one, or to find the characters, the glossary, the mails and the menus. The characters are a good start, because their names are above every dialogue.
 
-## Texts
+The original is at the bottom, and you write next to it. Above them, the studio draws the scene with its background, its characters and your text in the dialogue box. Click this screen to enlarge it. It does not start the game, so some colors and the exact place of the letters can differ a little.
 
-The texts are `.po` files in the `text` folder. [Poedit](https://poedit.net) opens them, and so do Weblate and most translation tools.
+The studio saves as you type. It writes under your text what is wrong with it: too long for the box, a broken tag, a letter that the font lacks.
 
-| File | Content |
+| Key | What it does |
 |---|---|
-| `story/` | The story: one file per scene, one entry per dialogue box |
-| `names.po` | Names of the characters, once each |
-| `phone/mails.po` | Mails, with their contacts and subjects |
-| `phone/boards.po` | Message boards |
-| `tips.po` | Glossary, sorted in the game by your titles |
-| `interface.po` | Menus, messages and chapter titles |
+| Enter | Goes to the next text |
+| Shift + Enter | Breaks the line |
+| Ctrl + ↓ and Ctrl + ↑ | Next text, previous text |
+| Ctrl + F | Searches the whole game |
 
-In a text editor, an entry looks like this:
+The search looks in the original and in your translation. Use it to see how you translated a word three chapters ago.
 
-```po
-#. Rintaro
-msgctxt "18"
-msgid "“What!? {tip}The Organization{/tip} is already on the move!?”"
-msgstr "« Quoi !? {tip}L’Organisation{/tip} est déjà en mouvement !? »"
-```
+If you are not sure about a text, click **To review**. The game keeps the original until you click it again, and the filter **To review** finds the text later.
 
-Rintaro is speaking, `msgid` is the original and `msgstr` is your translation. Only change `msgstr`.
-
-An entry marked **Needs work** in Poedit (`#, fuzzy` in the file) stays in English until you remove the mark.
-
-## Tags
-
-Some texts have tags between braces. Keep them, and translate what is inside.
-
-| Tag | Meaning |
-|---|---|
-| `{tip}…{/tip}` | Color of the words explained in the glossary |
-| `{em}…{/em}` | Color of the stressed words |
-| `{color 14}…{/color}` | Another color |
-| `{link}…{/link}` | Words that the player can pick to answer a mail. Keep the same number, in the same order |
-| `{center}` `{left 120}` `{top 38}` `{size 120}` | Place and size of a text outside of the dialogue box |
-| `{glyph 268}` `{code 15…}` | Symbol or effect of the game. Copy it as it is |
-| `{{` | A real `{` |
-
-## Length
-
-| Where | Limit |
-|---|---|
-| Dialogue box | 4 lines, about 230 characters |
-| Message boards | The number of lines is written above each text. A longer text stays in English |
-| Glossary | 494 characters per page |
-
-SteinsGatePatcher measures your texts with the letters of the game and lists those that are too long.
-
-The game breaks lines at spaces. If your language has a space before `?` or `!`, use a no-break space, or the mark can end up alone on the next line.
-
-## Letters
-
-The game has the letters of English, Greek and Japanese. SteinsGatePatcher draws the accented letters for you, from `é` to `ễ`.
-
-For Cyrillic, Chinese, Korean and other alphabets, put a `.ttf` or `.otf` font in a folder named `font`. Its license must allow you to share it. There is room for about 2,500 new characters.
-
-Arabic, Hebrew, Hindi and Thai do not work: the game writes letters one by one, from left to right.
+Some texts have `{tags}`, and each place on the screen has a limit. [Texts, pictures and files](texts.md) has the list, with what to do for Cyrillic, Chinese and other alphabets.
 
 ## Pictures
 
-The title screen, the buttons and the manual are pictures. To replace one, put a PNG with the same name and the same size in the right folder:
+The words of the title screen, the options and the help are drawn in pictures. Open **Words in pictures** in the list of files and translate them like the rest. The program redraws the pictures with your words.
 
-| Folder | Pictures |
-|---|---|
-| `images/system` | Menus, buttons, title screen |
-| `images/manual` | `PAGE1.png` and `PAGE2.png`, 1920 × 1080 |
-| `images/bg` | Backgrounds |
-| `images/chara` | Characters |
-| `images/mask` | Transitions |
+For anything else, open the **Pictures** tab, choose a picture and click **Save as a PNG**. Draw yours from it at the same size, then click **Replace with a PNG…**.
 
-## Test
+## Work with others
 
-Add your folder in SteinsGatePatcher. It reads your files again each time you come back to its window.
+**Share** > **Notes…** opens a page for what everyone must follow: names, tone, words to keep the same. Players never see it.
 
-If there are mistakes, a button opens the list, with the file and the line of each one. The first group is ignored and stays in English until you fix it. The second group is installed, but you should have a look.
+A translation is a folder of text files, one per scene, so it works well as a Git project. Poedit and Weblate open the files too. The studio shows what the others change in the folder, and only writes the texts that you edit.
 
-Click **Install** and try it in the game.
+## Translate with an agent
 
-## Share
+An agent such as Claude Code can use the studio by itself. It reads the scenes with who speaks, writes the translations, looks at the screen to check the line breaks, searches the game, translates the pictures and makes the `.zip`.
 
-Change `version`, zip the folder and send it. The `.zip` that GitHub makes of a project works too.
+1. In the studio, click **Share** > **Translate with an agent…**.
+2. Copy the command for Claude Code and run it in a terminal. For another agent, copy the settings instead (MCP).
+3. Ask it for something, for example “Translate the prologue, then show me its first scene”.
 
-One `.zip` can contain several translations, each in its own folder.
+Its texts appear in the studio as it writes them, and you can translate others at the same time. If you want to read them before they go in the game, ask the agent to mark them to review.
 
-Do not include files of the game.
+Write your choices in the notes first. The agent reads them before it starts.
+
+## Try it in the game
+
+Close the game and click **Install** at the top of the studio. Then start the game from Steam.
+
+In the list of translations, a button like **3 points to review** shows what is wrong in the whole folder. The first group stays in English until you fix it. The second group is installed, but look at it.
+
+## Share it
+
+1. Raise the version in **Share** > **Details…**. Keep the same name, or players will not see it as an update.
+2. Click **Share** > **Export as a .zip…** and send the file. The `.zip` that GitHub makes of a project works too.
+
+One `.zip` can hold several translations, each in its own folder.
+
+## When the game changes
+
+If an update of the game changes a text, your translation goes to **To review**, with the old original under the new one. If it changes a picture that you replaced, the game keeps its own until you replace it again. The rest still works.
