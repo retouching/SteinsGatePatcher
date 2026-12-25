@@ -445,6 +445,16 @@ mod tests {
         assert!(bench.is_clean());
     }
 
+    /// The game keeps its texts until someone accepts their translation. It does not have the last one.
+    #[test]
+    fn counts_what_is_to_review() {
+        let bench = Bench::new();
+        let scene = format!("#, fuzzy\n{SCENE}\n#, fuzzy\nmsgctxt \"7\"\nmsgid \"Who?\"\nmsgstr \"Qui ?\"\n");
+        let translation = testing::translation(&bench.folder, "drafts", &scene);
+        let report = check(&bench.game, &translation, &Progress::default()).unwrap();
+        assert_eq!((report.coverage().translated, report.to_review), (0, 1));
+    }
+
     #[test]
     fn another_translation_leaves_nothing_of_the_first() {
         let bench = Bench::new();

@@ -83,6 +83,8 @@ texts! {
     restoring: "Restoring", "Remise en place";
     checking: "Checking…", "Vérification…";
     nothing_translated: "Nothing is translated yet.", "Rien n’est encore traduit.";
+    all_to_review: "All that is translated is still to review. The game only gets accepted texts.",
+        "Tout ce qui est traduit est encore à revoir. Seuls les textes acceptés vont dans le jeu.";
     is_installed: "Translation installed", "Traduction installée";
     is_installed_help: "Start the game from Steam. El Psy Kongroo.", "Lancez le jeu depuis Steam. El Psy Kongroo.";
     crashed: "SteinsGatePatcher ran into a bug", "SteinsGatePatcher a rencontré un bug";
@@ -567,6 +569,11 @@ impl Language {
             left += &format!(", {}", self.problems(wrong));
         }
         left
+    }
+
+    /// Why a translation has nothing for the game.
+    pub fn nothing_to_install(self, to_review: usize) -> &'static str {
+        if to_review > 0 { self.all_to_review() } else { self.nothing_translated() }
     }
 
     /// What is lost if the window closes now: some texts, and maybe the last changes of the details and of the notes.

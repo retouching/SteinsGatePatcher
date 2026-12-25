@@ -387,7 +387,7 @@ impl View<'_> {
         };
         page(ui, area, t.where_is_the_game(), &help, |ui| {
             widgets::line_of_buttons(ui, "game", |ui| {
-                self.button(ui, Button::main(t.choose_game()), Action::Choose(Choice::Game));
+                self.button(ui, Button::main(t.choose_game()).unless(self.why_wait()), Action::Choose(Choice::Game));
             });
         });
     }
@@ -395,16 +395,16 @@ impl View<'_> {
     fn no_translation(&mut self, ui: &mut Ui, area: Rect) {
         let t = self.t;
         let help = if system::can_drop_files() { t.add_help_drop() } else { t.add_help() };
-        ui.add_enabled_ui(self.app.work().is_none(), |ui| {
-            page(ui, area, t.add_first(), help, |ui| {
-                widgets::line_of_buttons(ui, "add", |ui| {
-                    self.button(ui, Button::main(t.choose_translation()), Action::Choose(Choice::Translation));
-                });
-                // For those who write one.
-                widgets::line_of_buttons(ui, "start", |ui| {
-                    self.button(ui, Button::new(t.new_translation()), Action::New);
-                    self.button(ui, Button::new(t.choose_folder()), Action::Choose(Choice::Folder));
-                });
+        let reason = self.why_wait();
+        page(ui, area, t.add_first(), help, |ui| {
+            widgets::line_of_buttons(ui, "add", |ui| {
+                let add = Button::main(t.choose_translation()).unless(reason);
+                self.button(ui, add, Action::Choose(Choice::Translation));
+            });
+            // For those who write one.
+            widgets::line_of_buttons(ui, "start", |ui| {
+                self.button(ui, Button::new(t.new_translation()).unless(reason), Action::New);
+                self.button(ui, Button::new(t.choose_folder()).unless(reason), Action::Choose(Choice::Folder));
             });
         });
     }
@@ -553,7 +553,7 @@ impl View<'_> {
             }
             Some(Err(error)) => readable(ui, theme::body(self.error_of(location, error)).color(theme::BAD)),
             Some(Ok(report)) if is_empty(report) && report.problems.is_empty() => {
-                ui.add(Label::new(theme::body(t.nothing_translated())).wrap());
+                ui.add(Label::new(theme::body(t.nothing_to_install(report.to_review))).wrap());
             }
             Some(Ok(report)) => {
                 ui.spacing_mut().item_spacing.y = 0.0;
@@ -637,7 +637,7 @@ impl View<'_> {
             _ if app.work().is_some() => Some(t.wait().to_owned()),
             None => Some(t.checking().to_owned()),
             Some(Err(error)) => Some(self.error_of(location, error)),
-            Some(Ok(report)) => is_empty(report).then(|| t.nothing_translated().to_owned()),
+            Some(Ok(report)) => is_empty(report).then(|| t.nothing_to_install(report.to_review).to_owned()),
         };
         (label, is_main, reason)
     }

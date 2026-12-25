@@ -14,8 +14,8 @@ use std::time::Duration;
 
 use eframe::egui::layers::PaintList;
 use eframe::egui::{
-    DroppedFile, Event, Key, LayerId, Modifiers, PointerButton, Pos2, Rect, Role, UiBuilder, Vec2, ViewportCommand,
-    ViewportEvent, ViewportId, vec2,
+    DroppedFile, Event, Key, LayerId, Modifiers, PointerButton, Pos2, Rect, Role, Shape, UiBuilder, Vec2,
+    ViewportCommand, ViewportEvent, ViewportId, vec2,
 };
 use egui_kittest::kittest::{AccessKitNode, NodeT, Queryable};
 use egui_kittest::wgpu::WgpuTestRenderer;
@@ -192,6 +192,20 @@ fn tells(window: &Harness<'_, App>, words: &str) -> bool {
         node.role() == Role::Status && node.label().is_some_and(|label| label.contains(words))
     };
     window.query_all_by(is_told).count() == 1
+}
+
+/// How many times these words are written in the window.
+fn shows(window: &Harness<'_, App>, words: &str) -> usize {
+    places_of(window, words).len()
+}
+
+/// Where they are.
+fn places_of(window: &Harness<'_, App>, words: &str) -> Vec<Rect> {
+    let place = |shape: &Shape| match shape {
+        Shape::Text(text) if text.galley.text() == words => Some(text.visual_bounding_rect()),
+        _ => None,
+    };
+    window.output().shapes.iter().filter_map(|clipped| place(&clipped.shape)).collect()
 }
 
 /// The studio, open on a translation of the small game whose scene is given.
@@ -1239,7 +1253,7 @@ fn open_as_at(bench: &Bench, picture: &Picture, pace: f32) -> Harness<'static, A
         (Section::Boards, share(310)),
     ];
     app.selected = Some(shared(FRENCH));
-    let report = |sections| Ok(Report { sections, pictures: 12, problems: vec![] });
+    let report = |sections| Ok(Report { sections, pictures: 12, ..Report::default() });
     let draft: Vec<_> = sections.iter().map(|&(section, _)| (section, share(1000))).collect();
     app.reports.insert(shared(FRENCH), report(sections));
     app.reports.insert(at_home(DRAFT), report(draft));

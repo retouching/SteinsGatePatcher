@@ -238,6 +238,29 @@ fn an_error_does_not_ask_to_install_again() {
     assert!(!calls(&window));
 }
 
+/// During the work, the buttons of the empty pages are gray and say why.
+#[test]
+fn the_empty_pages_wait_too() {
+    let bench = Bench::new();
+    let without_a_game = vec!["Choose the game folder…"];
+    let without_a_translation = vec!["Choose a .sgpatch file…", "Start a translation…", "Choose a translation folder…"];
+    for (game, labels) in [(None, without_a_game), (Some(bench.game.clone()), without_a_translation)] {
+        let mut app = bench.app(Language::English, vec![]);
+        app.found = Some(Found { game, state: State::Original, translations: vec![], seen: HashMap::new() });
+        app.asked = Some(Job::Restore(bench.game.clone()));
+        let mut window = open(app, USUAL, false);
+        window.run_steps(3);
+        for label in labels {
+            window.get_by_label(label).focus();
+            window.run_steps(2);
+            assert_eq!(focused(&window), label, "the keyboard goes there, to read why");
+            let button = window.get_by_label(label).accesskit_node();
+            assert!(button.is_disabled(), "{label}");
+            assert_eq!(button.description().as_deref(), Some("Wait until the work is done."), "{label}");
+        }
+    }
+}
+
 /// Two people who write the same draft can break its first file, and one of them has to repair it.
 #[test]
 fn a_draft_that_is_broken_is_for_its_author_to_repair() {

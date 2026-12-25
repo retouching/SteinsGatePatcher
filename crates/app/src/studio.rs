@@ -333,6 +333,11 @@ impl Studio {
         self.share() > 0.0 || self.project.has_pictures()
     }
 
+    /// How many texts wait for someone to accept them.
+    pub fn to_review(&self) -> usize {
+        sum(self.files.iter().copied()).to_review
+    }
+
     /// How far a part is. Nothing for the pictures, which nobody has to replace.
     pub fn progress_of_part(&self, part: Part) -> Option<Progress> {
         self.shelves.iter().find(|shelf| part == Part::Texts(shelf.section)).map(|shelf| shelf.progress)

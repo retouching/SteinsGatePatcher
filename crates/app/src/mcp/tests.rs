@@ -262,6 +262,9 @@ fn looks_at_the_menus() {
 fn shares_and_installs_the_translation() {
     let mut agent = Agent::at_work();
     assert_has(&agent.refusal("install", json!({})), &["Nothing is translated yet."]);
+    let texts = json!({ "file": "SG00_01", "texts": { "1": "“Kiu?”" }, "to_review": true });
+    agent.call("write_texts", texts);
+    assert_has(&agent.refusal("install", json!({})), &["All that is translated is still to review."]);
     agent.call("write_texts", json!({ "file": "SG00_01", "texts": { "1": "“Kiu {estas?”", "2": "Mi eniras." } }));
     fs::write(agent.path("eo/text/other.po"), "").unwrap();
     let report = agent.call("check", json!({}));

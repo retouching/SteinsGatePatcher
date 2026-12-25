@@ -249,7 +249,8 @@ pub fn install(server: &mut Server, _: &Arguments) -> Answer {
     let (location, info) = (Location::new(project.folder().to_owned()), project.info().clone());
     let is_empty = (0..project.documents().len()).all(|file| project.coverage(file).translated == 0);
     if is_empty && !project.has_pictures() {
-        return Err(ENGLISH.nothing_translated().into());
+        let count = Count::of(project.documents().iter().flat_map(|document| &document.lines));
+        return Err(ENGLISH.nothing_to_install(count.to_review).into());
     }
     let report = {
         let _turn = server.config.turns().game(&server.progress)?;

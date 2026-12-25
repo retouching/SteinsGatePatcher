@@ -260,6 +260,29 @@ fn a_refusal_leaves_with_its_picture() {
     assert!(!studio(&window).is_telling());
 }
 
+/// An agent can leave all its texts to review.
+#[test]
+fn says_why_nothing_can_be_installed() {
+    const WHY: &str = "All that is translated is still to review. The game only gets accepted texts.";
+    let bench = Bench::new();
+    let mut window = open_the_studio(&bench, &format!("#, fuzzy\n{SCENE}"), USUAL);
+    let reason = |window: &Harness<'_, App>| {
+        let install = window.get_by_label("Install").accesskit_node();
+        install.is_disabled().then(|| install.description().unwrap_or_default())
+    };
+    assert_eq!(reason(&window).as_deref(), Some(WHY));
+    click(&mut window, "Back to the translations");
+    settle(&mut window);
+    assert_eq!((reason(&window).as_deref(), shows(&window, WHY)), (Some(WHY), 1));
+    click(&mut window, "Edit the texts");
+    wait_for_the_studio(&mut window);
+    state(&mut window).select(Place { file: 0, line: 0 });
+    window.run_steps(3);
+    window.get_by_role_and_label(Role::Switch, "To review").click();
+    window.run_steps(3);
+    assert_eq!(reason(&window), None);
+}
+
 /// The words of a picture show on its thumbnail, and an agent that writes elsewhere does not make it blink.
 #[test]
 fn a_thumbnail_follows_its_words() {

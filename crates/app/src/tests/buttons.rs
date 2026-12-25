@@ -1,7 +1,7 @@
 //! One look for all the buttons, wherever they are.
 
 use eframe::egui::epaint::RectShape;
-use eframe::egui::{Color32, CornerRadius, Shape};
+use eframe::egui::{Color32, CornerRadius};
 
 use super::*;
 use crate::button::HEIGHT;

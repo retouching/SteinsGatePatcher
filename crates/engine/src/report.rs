@@ -9,6 +9,8 @@ pub struct Report {
     pub sections: Vec<(Section, Coverage)>,
     /// Pictures replaced.
     pub pictures: usize,
+    /// Texts that are written and still to review: the game keeps the original.
+    pub to_review: usize,
     pub problems: Vec<Problem>,
 }
 

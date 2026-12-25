@@ -172,7 +172,10 @@ impl Texts {
             self.files.push(path.to_owned());
             for entry in &entries {
                 let found = known.find(entry.key());
-                let Some(translation) = entry.done() else { continue };
+                let Some(translation) = entry.done() else {
+                    report.to_review += usize::from(found.is_some() && !entry.translation.is_empty());
+                    continue;
+                };
                 total += 1;
                 let Some(found) = found else {
                     report.add(path, entry.line, ProblemKind::UnknownText);
