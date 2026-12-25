@@ -219,7 +219,7 @@ fn problems<'a>(project: &'a Project, report: &'a Report) -> Vec<(String, &'a Pr
     let documents = project.documents();
     let texts = documents.iter().flat_map(|document| {
         let lines = document.lines.iter().enumerate();
-        lines.filter_map(|(line, text)| Some((format!("{} {}", document.name, line + 1), text.problem.as_ref()?)))
+        lines.filter_map(|(line, text)| Some((format!("{} {}", document.name, line + 1), text.problem.as_deref()?)))
     });
     let is_about_a_file = |problem: &&Problem| {
         matches!(problem.kind, ProblemKind::NotUtf8 | ProblemKind::Syntax(_) | ProblemKind::UnknownText)

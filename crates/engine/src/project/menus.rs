@@ -87,15 +87,13 @@ impl Menus {
         let mut menus = Self { list, strings, words, homes };
         let files = || catalog.files.iter().enumerate().filter(|(_, file)| file.section != Section::Story);
         for (file, texts) in files() {
-            for (line, unit) in texts.units.iter().enumerate() {
+            for (line, unit) in texts.units().enumerate() {
                 let place = Place { file, line };
-                match &unit.target {
-                    Target::Strings(ids) | Target::Title { strings: ids, .. } => {
-                        menus.strings.extend(ids.iter().map(|&id| (id, place)));
-                    }
+                menus.strings.extend(unit.target.strings().map(|id| (id, place)));
+                match unit.target {
                     Target::Lines(lines) => _ = menus.strings.insert(lines.first, place),
                     Target::Words(ids) => menus.words.extend(ids.iter().map(|&id| (id, place))),
-                    Target::Speaker(_) => {}
+                    Target::Strings(..) | Target::Title { .. } | Target::Speaker(_) => {}
                 }
             }
         }
@@ -113,7 +111,7 @@ impl Menus {
 
         let known: HashSet<Place> = menus.list.iter().flat_map(|menu| &menu.texts).copied().collect();
         for (file, texts) in files() {
-            let others = (0..texts.units.len()).map(|line| Place { file, line }).filter(|place| !known.contains(place));
+            let others = (0..texts.len()).map(|line| Place { file, line }).filter(|place| !known.contains(place));
             let others: Vec<_> = others.collect();
             if others.is_empty() {
                 continue;
@@ -152,7 +150,7 @@ impl Menus {
         let Some(script) = catalog.script(MAILS) else { return };
         let mut known = HashSet::new();
         let screens = catalog.mails.iter().enumerate().filter_map(|(number, mail)| {
-            let strings = [mail.contact, mail.subject, mail.text].map(|index| StringId { script, index });
+            let strings = [mail.contact, mail.subject, mail.text].map(|index| StringId::new(script, index));
             let texts: Vec<_> = strings.iter().filter_map(|id| self.strings.get(id)).copied().collect();
             // The game also has each step of a mail that is being written.
             let before = known.len();
@@ -169,7 +167,7 @@ impl Menus {
             let strings = &self.strings;
             word.pages.iter().enumerate().map(move |(page, &text)| {
                 let shown = [Some(word.category), Some(word.title), word.reading, Some(text)];
-                let ids = shown.into_iter().flatten().map(|index| StringId { script, index });
+                let ids = shown.into_iter().flatten().map(|index| StringId::new(script, index));
                 let texts = ids.filter_map(|id| strings.get(&id)).copied().collect();
                 Screen { view: View::Word(number, page), texts }
             })
@@ -182,7 +180,7 @@ impl Menus {
         let Some(script) = catalog.script(BOARDS) else { return };
         for (number, page) in catalog.pages.iter().enumerate() {
             let screens = page.paragraphs.iter().enumerate().map(|(paragraph, text)| {
-                let place = self.strings.get(&StringId { script, index: text.string });
+                let place = self.strings.get(&StringId::new(script, text.string));
                 Screen { view: View::Page(number, paragraph), texts: place.copied().into_iter().collect() }
             });
             let screens = screens.collect();
@@ -200,7 +198,7 @@ impl Menus {
                 }
                 Item::Text { runs, .. } => places.extend(runs.iter().filter_map(|run| {
                     let Run::String { script, index } = run else { return None };
-                    self.strings.get(&StringId { script: catalog.script(script)?, index: *index })
+                    self.strings.get(&StringId::new(catalog.script(script)?, *index))
                 })),
                 Item::Fill(..) => {}
             }
@@ -323,11 +321,9 @@ impl Project {
                     let shown = pictures.entry(of).or_insert_with(|| self.shown(of, is_translated)).clone();
                     let (right, down) = (to.0 - from.0, to.1 - from.1);
                     let mut part = *from;
-                    for (id, words) in words_in(of, *from).filter(|((picture, _), _)| self.catalog.is_known(*picture)) {
-                        // Those of another picture may be anywhere.
-                        if shown.own.is_some() {
-                            break;
-                        }
+                    let is_other = |picture| shown.own.is_some() || self.catalog.pictures.is_other(picture);
+                    // The words of another picture may be anywhere.
+                    for (id, words) in words_in(of, *from).filter(|&((picture, _), _)| !is_other(picture)) {
                         // Translated words can need more room than the official ones.
                         part = part.with(words.room);
                         let text = shown.words.get(&id.1);
@@ -357,7 +353,7 @@ impl Project {
     /// A string of a script, or its translation. Nothing if the script does not have it.
     fn string(&self, script: &str, index: usize, is_translated: bool) -> Option<Written> {
         let script = self.catalog.script(script).filter(|&script| index < self.catalog.scripts[script].len())?;
-        let id = StringId { script, index };
+        let id = StringId::new(script, index);
         let message = self.catalog.message(id).ok()?;
         let place = self.menus.strings.get(&id).copied();
         let pieces =
@@ -368,8 +364,8 @@ impl Project {
     /// The letters of a text, or of its translation. While a tag is being written, it is shown as it is.
     fn pieces(&self, place: Place, style: Style, is_translated: bool) -> Vec<Piece> {
         let (unit, line) = (self.unit(place), self.line(place));
-        let text = if is_translated && !line.translation.is_empty() { &line.translation } else { &unit.source };
-        texts::read(unit, text, style).unwrap_or_else(|_| plain(text))
+        let text = if is_translated && !line.translation.is_empty() { &line.translation } else { unit.source };
+        texts::read(&unit, text, style).unwrap_or_else(|_| plain(text))
     }
 }
 

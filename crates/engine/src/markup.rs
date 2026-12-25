@@ -6,22 +6,23 @@
 use std::fmt::Write;
 
 use crate::charset::{self, Style};
-use crate::sc3::{Token, code};
+use crate::sc3::{Token, Tokens, code};
 
 /// Colours the official texts give a meaning to.
 const NAMED_COLORS: [(&str, u16); 2] = [("tip", 2), ("em", 20)];
 
 /// A string split into the part to translate and the codes around it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Message<'a> {
-    pub speaker: Option<Vec<u16>>,
+    /// The name of who speaks.
+    pub speaker: Option<Tokens<'a>>,
     /// Codes before the text.
-    prefix: Vec<Token<'a>>,
-    body: Vec<Token<'a>>,
+    prefix: Tokens<'a>,
+    body: Tokens<'a>,
     /// Codes after the text.
-    suffix: Vec<Token<'a>>,
+    suffix: Tokens<'a>,
     /// Codes repeated at the start of every line, such as centring.
-    line: Vec<Token<'a>>,
+    line: Tokens<'a>,
     /// Colour the text returns to after a coloured passage.
     base_color: u16,
     pub style: Style,
@@ -54,108 +55,127 @@ pub enum MarkupError {
 
 impl<'a> Message<'a> {
     /// `fallback` is the alphabet of the strings that have no letter.
-    pub fn parse(tokens: &[Token<'a>], fallback: Style) -> Self {
+    pub fn new(tokens: Tokens<'a>, fallback: Style) -> Self {
         let mut rest = tokens;
         let mut speaker = None;
-        if let [Token::Code(code::NAME, _), after @ ..] = rest
-            && let Some(end) = after.iter().position(|token| matches!(token, Token::Code(code::NAME_END, _)))
+        if let Some((Token::Code(code::NAME, _), after)) = rest.first()
+            && let Some((end, _)) = after.places().find(|(_, token)| matches!(token, Token::Code(code::NAME_END, _)))
         {
-            speaker = Some(glyphs(&after[..end]).collect());
-            rest = &after[end + 1..];
+            speaker = Some(after.split_at(end - 1).0);
+            rest = after.split_at(end).1;
         }
 
-        let leading = rest.iter().take_while(|token| is_setting(token)).count();
-        let (mut prefix, mut body) = (rest[..leading].to_vec(), &rest[leading..]);
+        let leading = rest.places().take_while(|(_, token)| is_setting(token)).last().map_or(0, |(end, _)| end);
+        let (mut prefix, mut body) = rest.split_at(leading);
         // A colour that ends before the text does belongs to the text, not to the whole string.
         let mut base_color = 0;
-        if let Some(at) = prefix.iter().rposition(|token| color(token).is_some()) {
-            let value = color(&prefix[at]).unwrap_or_default();
-            let last_glyph = body.iter().rposition(|token| matches!(token, Token::Glyph(_))).unwrap_or(0);
-            let later: Vec<_> = body[..last_glyph].iter().filter_map(color).collect();
-            if value != 0 && later.contains(&0) && !later.contains(&value) && at + 1 == prefix.len() {
-                prefix.pop();
-                body = &rest[leading - 1..];
+        let (mut start, mut last_color) = (0, None);
+        for (end, token) in prefix.places() {
+            last_color = color(&token).map(|value| (value, start..end)).or(last_color);
+            start = end;
+        }
+        if let Some((value, at)) = last_color {
+            let last_glyph = body.places().filter(|(_, token)| matches!(token, Token::Glyph(_))).last();
+            let shown = body.split_at(last_glyph.map_or(0, |(end, _)| end)).0;
+            let has = |wanted| shown.iter().any(|token| color(&token) == Some(wanted));
+            if value != 0 && has(0) && !has(value) && at.end == leading {
+                (prefix, body) = rest.split_at(at.start);
             } else {
                 base_color = value;
             }
         }
 
-        let mut end = body
-            .iter()
-            .rposition(|token| {
-                matches!(token, Token::Glyph(_) | Token::Code(code::NEW_LINE | code::LINK | code::LINK_END, _))
-            })
-            .map_or(0, |last| last + 1);
-        let open =
-            body[..end].iter().filter_map(color).next_back().is_some_and(|value| value != 0 && value != base_color);
-        if open && body.get(end).and_then(color).is_some_and(|value| value == 0 || value == base_color) {
-            end += 1;
+        // The text ends with its last letter, line or link.
+        let (mut end, mut open, mut color_so_far) = (0, 0, 0);
+        for (at, token) in body.places() {
+            match token {
+                Token::Glyph(_) | Token::Code(code::NEW_LINE | code::LINK | code::LINK_END, _) => {
+                    (end, open) = (at, color_so_far);
+                }
+                _ => color_so_far = color(&token).unwrap_or(color_so_far),
+            }
+        }
+        let (mut text, mut suffix) = body.split_at(end);
+        if open != 0
+            && open != base_color
+            && let Some((length, token)) = suffix.places().next()
+            && color(&token).is_some_and(|value| value == 0 || value == base_color)
+        {
+            (text, suffix) = body.split_at(end + length);
         }
 
-        let line_start = prefix.iter().rposition(|token| !is_line_setting(token)).map_or(0, |last| last + 1);
-        let mut line = prefix[line_start..].to_vec();
-        let second_line = body.iter().position(|token| matches!(token, Token::Code(code::NEW_LINE, _)));
-        if second_line.is_some_and(|at| !body[at + 1..].starts_with(&line)) {
-            line.clear();
+        let line_start = prefix.places().filter(|(_, token)| !is_line_setting(token)).last();
+        let mut line = prefix.split_at(line_start.map_or(0, |(end, _)| end)).1;
+        if !line.is_empty()
+            && let Some((at, _)) = body.places().find(|(_, token)| matches!(token, Token::Code(code::NEW_LINE, _)))
+            && !body.split_at(at).1.bytes().starts_with(line.bytes())
+        {
+            line = Tokens::default();
         }
-        let style = charset::style_of(glyphs(&body[..end]))
-            .or_else(|| charset::style_of(speaker.iter().flatten().copied()))
+        let style = charset::style_of(glyphs(text))
+            .or_else(|| charset::style_of(speaker.into_iter().flat_map(glyphs)))
             .unwrap_or(fallback);
-        Self { speaker, line, prefix, body: body[..end].to_vec(), suffix: body[end..].to_vec(), base_color, style }
+        Self { speaker, prefix, body: text, suffix, line, base_color, style }
     }
 
     /// Codes before the text.
-    pub fn start(&self) -> &[Token<'a>] {
-        &self.prefix
+    pub fn start(&self) -> Tokens<'a> {
+        self.prefix
     }
 
     /// Codes at the start of the other lines.
-    pub fn line_start(&self) -> &[Token<'a>] {
-        &self.line
+    pub fn line_start(&self) -> Tokens<'a> {
+        self.line
     }
 
     /// Whether the text has a place of its own on the screen, instead of the dialogue box.
     pub fn is_placed(&self) -> bool {
-        let places = |token: &Token| matches!(token, Token::Code(code::CENTER | code::TOP | code::LEFT, _));
-        [&self.prefix, &self.body, &self.suffix].into_iter().flatten().any(places)
+        let places = |token| matches!(token, Token::Code(code::CENTER | code::TOP | code::LEFT, _));
+        [self.prefix, self.body, self.suffix].into_iter().any(|part| part.iter().any(places))
     }
 
     /// Glyphs of the text, without the speaker.
-    pub fn glyphs(&self) -> impl Iterator<Item = u16> + '_ {
-        glyphs(&self.body)
+    pub fn glyphs(&self) -> impl Iterator<Item = u16> {
+        glyphs(self.body)
     }
 
     /// The text for the translator.
     pub fn text(&self) -> String {
-        let mut out = String::with_capacity(self.body.len());
+        let mut out = String::with_capacity(self.body.bytes().len());
+        self.push_text(&mut out);
+        out
+    }
+
+    /// Adds the text for the translator to another one.
+    pub fn push_text(&self, out: &mut String) {
         let mut open: Option<u16> = None;
-        let mut rest = self.body.as_slice();
-        while let [token, after @ ..] = rest {
+        let mut rest = self.body;
+        while let Some((token, after)) = rest.first() {
             rest = after;
-            match *token {
-                Token::Glyph(glyph) => push_glyph(&mut out, glyph, self.style, after),
+            match token {
+                Token::Glyph(glyph) => push_glyph(out, glyph, self.style, after),
                 Token::Code(code::NEW_LINE, _) => {
                     out.push('\n');
-                    if !self.line.is_empty() && rest.starts_with(&self.line) {
-                        rest = &rest[self.line.len()..];
+                    if after.bytes().starts_with(self.line.bytes()) {
+                        rest = after.split_at(self.line.bytes().len()).1;
                     }
                 }
                 Token::Code(code::COLOR, _) => {
                     if let Some(color) = open.take() {
-                        push_color(&mut out, color, true);
+                        push_color(out, color, true);
                     }
-                    let value = color(token).unwrap_or_default();
+                    let value = color(&token).unwrap_or_default();
                     if value != 0 && value != self.base_color {
-                        push_color(&mut out, value, false);
+                        push_color(out, value, false);
                         open = Some(value);
                     }
                 }
                 Token::Code(code::LINK, _) => out.push_str("{link}"),
                 Token::Code(code::LINK_END, _) => out.push_str("{/link}"),
                 Token::Code(code::CENTER, _) => out.push_str("{center}"),
-                Token::Code(code::TOP, arguments) => push_number(&mut out, "top", arguments),
-                Token::Code(code::LEFT, arguments) => push_number(&mut out, "left", arguments),
-                Token::Code(code::SIZE, arguments) => push_number(&mut out, "size", arguments),
+                Token::Code(code::TOP, arguments) => push_number(out, "top", arguments),
+                Token::Code(code::LEFT, arguments) => push_number(out, "left", arguments),
+                Token::Code(code::SIZE, arguments) => push_number(out, "size", arguments),
                 Token::Code(code, arguments) => {
                     let _ = write!(out, "{{code {code:02x}");
                     arguments.iter().for_each(|byte| _ = write!(out, "{byte:02x}"));
@@ -164,25 +184,27 @@ impl<'a> Message<'a> {
             }
         }
         if let Some(color) = open {
-            push_color(&mut out, color, true);
+            push_color(out, color, true);
         }
-        out
     }
 
     /// The complete string with a new speaker and a new text. `None` keeps the official one.
     pub fn write(&self, speaker: Option<&[u16]>, text: Option<&[Piece]>, glyph_of: impl Fn(char) -> u16) -> Vec<u8> {
         let mut out = Vec::new();
-        if let Some(name) = speaker.or(self.speaker.as_deref()) {
+        if speaker.is_some() || self.speaker.is_some() {
             out.push(code::NAME);
-            name.iter().for_each(|&glyph| push_glyph_bytes(&mut out, glyph));
+            match speaker {
+                Some(name) => name.iter().for_each(|&glyph| push_glyph_bytes(&mut out, glyph)),
+                None => out.extend_from_slice(self.speaker.unwrap_or_default().bytes()),
+            }
             out.push(code::NAME_END);
         }
-        push_tokens(&mut out, &self.prefix);
+        out.extend_from_slice(self.prefix.bytes());
         match text {
-            None => push_tokens(&mut out, &self.body),
+            None => out.extend_from_slice(self.body.bytes()),
             Some(pieces) => self.push_pieces(&mut out, pieces, glyph_of),
         }
-        push_tokens(&mut out, &self.suffix);
+        out.extend_from_slice(self.suffix.bytes());
         out.push(code::END);
         out
     }
@@ -198,7 +220,7 @@ impl<'a> Message<'a> {
                     out.push(code::NEW_LINE);
                     let placed = matches!(pieces.get(index + 1), Some(Piece::Code(next)) if matches!(next[0], code::LEFT | code::CENTER));
                     if !placed {
-                        push_tokens(out, &self.line);
+                        out.extend_from_slice(self.line.bytes());
                     }
                 }
             }
@@ -215,8 +237,8 @@ fn is_line_setting(token: &Token) -> bool {
     matches!(token, Token::Code(code::CENTER | code::LEFT, _))
 }
 
-pub fn glyphs<'t>(tokens: &'t [Token]) -> impl Iterator<Item = u16> + 't {
-    tokens.iter().filter_map(|token| if let Token::Glyph(glyph) = token { Some(*glyph) } else { None })
+pub fn glyphs(tokens: Tokens) -> impl Iterator<Item = u16> {
+    tokens.iter().filter_map(|token| if let Token::Glyph(glyph) = token { Some(glyph) } else { None })
 }
 
 /// Colour number of a colour code, when it is a plain number.
@@ -256,12 +278,12 @@ fn push_number(out: &mut String, tag: &str, arguments: &[u8]) {
 /// Full-width comma: in mails it stands for a comma and the space after it.
 const WIDE_COMMA: u16 = 192;
 
-fn push_glyph(out: &mut String, glyph: u16, style: Style, after: &[Token]) {
+fn push_glyph(out: &mut String, glyph: u16, style: Style, after: Tokens) {
     if style == Style::Fixed && glyph == WIDE_COMMA {
         out.push(',');
         let next =
             after.iter().find(|token| !matches!(token, Token::Code(code::COLOR | code::LINK | code::LINK_END, _)));
-        if matches!(next, Some(Token::Glyph(next)) if charset::character(*next, style) != Some(' ')) {
+        if matches!(next, Some(Token::Glyph(next)) if charset::character(next, style) != Some(' ')) {
             out.push(' ');
         }
         return;
@@ -277,61 +299,87 @@ fn push_glyph_bytes(out: &mut Vec<u8>, glyph: u16) {
     out.extend((glyph | 0x8000).to_be_bytes());
 }
 
-fn push_tokens(out: &mut Vec<u8>, tokens: &[Token]) {
-    for token in tokens {
-        match *token {
-            Token::Glyph(glyph) => push_glyph_bytes(out, glyph),
-            Token::Code(code, arguments) => {
-                out.push(code);
-                out.extend_from_slice(arguments);
-            }
+/// Reads a translated text.
+pub fn parse(text: &str, style: Style) -> Result<Vec<Piece>, MarkupError> {
+    Pieces::of(text, style).collect()
+}
+
+/// The pieces of a translated text, up to its first mistake.
+pub struct Pieces<'t> {
+    rest: &'t str,
+    style: Style,
+    /// The passages that did not end yet. The game has none inside of another one.
+    color: Option<&'t str>,
+    link: Option<&'t str>,
+}
+
+impl Iterator for Pieces<'_> {
+    type Item = Result<Piece, MarkupError>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let piece = self.read().transpose();
+        if matches!(piece, Some(Err(_))) {
+            *self = Self::of("", self.style);
         }
+        piece
     }
 }
 
-/// Reads a translated text.
-pub fn parse(text: &str, style: Style) -> Result<Vec<Piece>, MarkupError> {
-    let mut pieces = Vec::with_capacity(text.len());
-    // The game has no nested colours or links.
-    let (mut color, mut link) = (None, None);
-    let mut rest = text;
-    while let Some(c) = rest.chars().next() {
-        rest = &rest[c.len_utf8()..];
-        match c {
-            '\n' => pieces.push(Piece::NewLine),
-            '\r' => {}
-            '{' if rest.starts_with('{') => {
-                rest = &rest[1..];
-                pieces.push(Piece::Char('{'));
+impl<'t> Pieces<'t> {
+    pub fn of(text: &'t str, style: Style) -> Self {
+        Self { rest: text, style, color: None, link: None }
+    }
+
+    fn read(&mut self) -> Result<Option<Piece>, MarkupError> {
+        let mut c = self.take();
+        while c == Some('\r') {
+            c = self.take();
+        }
+        let Some(c) = c else {
+            let open = self.color.or(self.link);
+            return open.map_or(Ok(None), |tag| Err(MarkupError::Unclosed(tag.to_owned())));
+        };
+        Ok(Some(match c {
+            '\n' => Piece::NewLine,
+            '{' if self.rest.starts_with('{') => {
+                self.take();
+                Piece::Char('{')
             }
             '{' => {
-                let (tag, after) = rest.split_once('}').ok_or(MarkupError::OpenBrace)?;
-                let piece = parse_tag(tag.trim()).ok_or_else(|| MarkupError::UnknownTag(tag.to_owned()))?;
-                let (name, _) = tag.trim().split_once(' ').unwrap_or((tag.trim(), ""));
-                let open = if name.ends_with("link") { &mut link } else { &mut color };
-                if let Some(name) = name.strip_prefix('/') {
-                    if open.take() != Some(name) {
-                        return Err(MarkupError::Unopened(name.to_owned()));
-                    }
-                } else if name != "code"
-                    && matches!(&piece, Piece::Code(bytes) if matches!(bytes[0], code::LINK | code::COLOR))
-                    && let Some(outer) = open.replace(name)
-                {
-                    return Err(MarkupError::Nested(outer.to_owned(), name.to_owned()));
-                }
-                pieces.push(piece);
-                rest = after;
+                let (tag, after) = self.rest.split_once('}').ok_or(MarkupError::OpenBrace)?;
+                self.rest = after;
+                self.tag(tag)?
             }
-            ',' if style == Style::Fixed && !rest.starts_with(|next: char| next.is_ascii_digit()) => {
-                rest = rest.strip_prefix(' ').unwrap_or(rest);
-                pieces.push(Piece::Glyph(WIDE_COMMA));
+            ',' if self.style == Style::Fixed && !self.rest.starts_with(|next: char| next.is_ascii_digit()) => {
+                self.rest = self.rest.strip_prefix(' ').unwrap_or(self.rest);
+                Piece::Glyph(WIDE_COMMA)
             }
-            _ => pieces.push(Piece::Char(c)),
-        }
+            _ => Piece::Char(c),
+        }))
     }
-    match color.or(link) {
-        Some(tag) => Err(MarkupError::Unclosed(tag.to_owned())),
-        None => Ok(pieces),
+
+    fn take(&mut self) -> Option<char> {
+        let mut rest = self.rest.chars();
+        let c = rest.next();
+        self.rest = rest.as_str();
+        c
+    }
+
+    fn tag(&mut self, tag: &'t str) -> Result<Piece, MarkupError> {
+        let piece = parse_tag(tag.trim()).ok_or_else(|| MarkupError::UnknownTag(tag.to_owned()))?;
+        let (name, _) = tag.trim().split_once(' ').unwrap_or((tag.trim(), ""));
+        let open = if name.ends_with("link") { &mut self.link } else { &mut self.color };
+        if let Some(name) = name.strip_prefix('/') {
+            if open.take() != Some(name) {
+                return Err(MarkupError::Unopened(name.to_owned()));
+            }
+        } else if name != "code"
+            && matches!(&piece, Piece::Code(bytes) if matches!(bytes[0], code::LINK | code::COLOR))
+            && let Some(outer) = open.replace(name)
+        {
+            return Err(MarkupError::Nested(outer.to_owned(), name.to_owned()));
+        }
+        Ok(piece)
     }
 }
 
@@ -376,19 +424,23 @@ fn raw_code(hex: &str) -> Option<Vec<u8>> {
         .map(|pair| u8::from_str_radix(str::from_utf8(pair).ok()?, 16).ok())
         .collect::<Option<_>>()?;
     let string = [&bytes[..], &[code::END]].concat();
-    let tokens = crate::sc3::tokens(&string).ok()?;
-    matches!(tokens[..], [Token::Code(_, arguments)] if arguments.len() + 1 == bytes.len()).then_some(bytes)
+    let tokens = Tokens::read(&string).ok()?;
+    let is_code = matches!(tokens.first(), Some((Token::Code(..), rest)) if rest.is_empty());
+    (is_code && tokens.bytes() == bytes).then_some(bytes)
 }
 
-/// Number of links in a text. The game counts them to know which one the player chose.
-pub fn links(pieces: &[Piece]) -> usize {
-    pieces.iter().filter(|piece| matches!(piece, Piece::Code(bytes) if bytes[0] == code::LINK)).count()
+/// Whether a link starts here. The game counts them to know which one the player chose.
+pub fn is_link(piece: &Piece) -> bool {
+    matches!(piece, Piece::Code(bytes) if bytes[0] == code::LINK)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sc3::tokens;
+
+    fn message(data: &[u8]) -> Message<'_> {
+        Message::new(Tokens::read(data).unwrap(), Style::Proportional)
+    }
 
     fn glyph_of(style: Style) -> impl Fn(char) -> u16 {
         move |c| charset::glyph(c, style).unwrap_or_else(|| panic!("no glyph for {c}"))
@@ -404,8 +456,7 @@ mod tests {
     }
 
     fn round_trip(data: &[u8], text: &str) {
-        let tokens = tokens(data).unwrap();
-        let message = Message::parse(&tokens, Style::Proportional);
+        let message = message(data);
         assert_eq!(message.text(), text);
         let pieces = parse(text, message.style).unwrap();
         assert_eq!(message.write(None, Some(&pieces), glyph_of(message.style)), data);
@@ -417,11 +468,9 @@ mod tests {
         let p = Style::Proportional;
         let data = string(&[&[1], &letters("Rintaro", p), &[2], &letters("“Who?”", p), &[3, 0xFF]]);
         round_trip(&data, "“Who?”");
-        let tokens = tokens(&data).unwrap();
-        let message = Message::parse(&tokens, p);
         let name: Vec<u16> = "Okabe".chars().map(glyph_of(p)).collect();
         let expected = string(&[&[1], &letters("Okabe", p), &[2], &letters("“Who?”", p), &[3, 0xFF]]);
-        assert_eq!(message.write(Some(&name), None, |_| 0), expected);
+        assert_eq!(message(&data).write(Some(&name), None, |_| 0), expected);
     }
 
     #[test]

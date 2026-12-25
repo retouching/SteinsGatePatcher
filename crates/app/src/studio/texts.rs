@@ -299,8 +299,8 @@ impl View<'_> {
         let list = list.scroll_bar_rect(area.shrink2(vec2(0.0, 9.0)));
         within_color(ui, area.shrink2(vec2(12.0, 10.0)), theme::WELL, |ui| {
             list.show(ui, |ui| {
-                let room = original.room.map(|(lines, letters)| [self.t.room(lines, letters)]);
-                for note in room.as_ref().map_or(original.notes, |room| room) {
+                let room = original.room.map(|(lines, letters)| self.t.room(lines, letters));
+                for note in room.as_deref().unwrap_or(original.notes).lines() {
                     ui.add(Label::new(theme::small(note)).wrap());
                 }
                 ui.add(Label::new(writing(original.text)).wrap().selectable(true));
@@ -319,7 +319,7 @@ impl View<'_> {
     fn translation(&mut self, ui: &mut Ui, area: Rect) {
         let place = self.studio.current;
         let (line, original) = (self.studio.project.line(place), self.studio.project.original(place));
-        let (mut text, is_draft, is_wrong) = (line.translation.clone(), line.is_draft, line.problem.is_some());
+        let (mut text, is_draft, is_wrong) = (line.translation.to_string(), line.is_draft, line.problem.is_some());
         // Someone who listens to the window hears all that is around the field.
         let problem = line.problem.as_ref().map_or_default(|problem| self.t.problem(problem));
         let about = [&problem, original.speaker.unwrap_or_default(), original.text];

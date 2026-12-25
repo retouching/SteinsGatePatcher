@@ -81,8 +81,7 @@ fn write_text(out: &mut String, project: &Project, place: Place) {
     // The contexts of the scenes are numbers, which say nothing.
     let context = original.context.filter(|context| context.parse::<u32>().is_err());
     let context = context.filter(|&context| menu.as_deref() != Some(context));
-    let notes = original.notes.iter().map(String::as_str);
-    let about: Vec<_> = menu.as_deref().into_iter().chain(context).chain(notes).collect();
+    let about: Vec<_> = menu.as_deref().into_iter().chain(context).chain(original.notes.lines()).collect();
     if !about.is_empty() {
         let _ = write!(out, " [{}]", about.join("; "));
     }

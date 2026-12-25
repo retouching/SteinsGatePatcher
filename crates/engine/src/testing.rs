@@ -87,7 +87,7 @@ pub(crate) fn sign() -> (Vec<u8>, String) {
          [[picture]]\nname = \"system/SIGN\"\nsha256 = \"{}\"\nwhere = \"Door\"\nwords = [\n\
          {{ text = \"OPEN\", look = \"sign\", at = [20, 20, 84, 44], room = [10, 8, 310, 60] }},\n\
          {{ text = \"CLOSED\", look = \"sign\", at = [20, 100, 118, 124], room = [10, 88, 310, 140] }},\n]\n",
-        crate::captions::fingerprint(&picture)
+        crate::captions::fingerprint(picture.as_slice()).unwrap()
     );
     (picture, table)
 }

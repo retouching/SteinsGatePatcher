@@ -5,12 +5,13 @@ use std::io::Cursor;
 use std::path::Path;
 
 use crate::captions::{TABLE, find, fingerprint};
-use crate::error::{Error, Result};
+use crate::error::{At, Error, Result};
 use crate::format::{self, SIDE, encode_with};
+use crate::game::Game;
 use crate::image::Image;
-use crate::install::write_soon;
+use crate::install::{official, write_soon};
 use crate::mpk::Archive;
-use crate::patch::{PICTURES, Source};
+use crate::patch::PICTURES;
 use crate::report::{ProblemKind, Report};
 use crate::translation::Files;
 
@@ -78,7 +79,7 @@ pub fn key(archive: &str, name: &str) -> String {
 }
 
 /// Matches the files `images/<archive>/<name>.png` with the pictures of the game.
-pub fn list(official: Source, files: &Files, report: &mut Report) -> Result<Vec<Picture>> {
+pub fn list(game: &Game, files: &Files, report: &mut Report) -> Result<Vec<Picture>> {
     let fingerprints = Fingerprints::read(files)?;
     let mut pictures = Vec::new();
     let mut opened: Option<(&str, Archive)> = None;
@@ -91,7 +92,7 @@ pub fn list(official: Source, files: &Files, report: &mut Report) -> Result<Vec<
             continue;
         };
         if opened.as_ref().is_none_or(|(known, _)| *known != name) {
-            opened = Some((name, Archive::open(&official(name)?)?));
+            opened = Some((name, Archive::open(&official(game, name)?)?));
         }
         let Some((_, archive)) = &mut opened else { continue };
         let Some(entry) = find(archive, stem) else {
@@ -100,9 +101,9 @@ pub fn list(official: Source, files: &Files, report: &mut Report) -> Result<Vec<
         };
         let picture =
             Picture { archive: name, entry, name: archive.entries()[entry].name.to_uppercase(), path: path.to_owned() };
-        let problem = check_size(size(archive, entry)?, &files.read(path)?).err();
+        let problem = check_size(size(archive, entry)?, &files.read_start(path, format::START)?).err();
         let problem = match (problem, fingerprints.0.get(&picture.key())) {
-            (None, Some(known)) if *known != fingerprint(&archive.read(entry)?) => {
+            (None, Some(known)) if *known != fingerprint_of(archive, entry)? => {
                 Some(ProblemKind::PictureChanged(picture.key()))
             }
             (problem, _) => problem,
@@ -121,7 +122,13 @@ pub fn size(archive: &mut Archive, entry: usize) -> Result<(usize, usize)> {
     format::size(&start).map_err(|reason| Error::game_file(&archive.entries()[entry].name, reason))
 }
 
-/// Checks that a PNG file can take the place of a picture of this size.
+/// What tells a picture of the game from another version of it.
+pub fn fingerprint_of(archive: &mut Archive, entry: usize) -> Result<String> {
+    let found = fingerprint(archive.entry(entry));
+    found.at(archive.path())
+}
+
+/// Checks that a PNG file can take the place of a picture of this size, from its first bytes.
 pub fn check_size(wanted: (usize, usize), png: &[u8]) -> Result<(), ProblemKind> {
     match format::png_size(png) {
         Err(reason) => Err(ProblemKind::BadPicture(reason)),

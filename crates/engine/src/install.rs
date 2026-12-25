@@ -16,9 +16,7 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
-use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
-
+use crate::captions::fingerprint;
 use crate::error::{At, Error, Result, is_held};
 use crate::game::Game;
 use crate::mpk::Archive;
@@ -26,6 +24,7 @@ use crate::patch::Patch;
 use crate::progress::Progress;
 use crate::report::Report;
 use crate::translation::{Info, Location};
+use serde::{Deserialize, Serialize};
 
 const FOLDER: &str = "SteinsGatePatcher";
 const ORIGINAL: &str = "original";
@@ -73,9 +72,8 @@ struct Written {
 
 /// Checks a translation without changing anything.
 pub fn check(game: &Game, translation: &Location, progress: &Progress) -> Result<Report> {
-    let workspace = Workspace::open(game);
     progress.stage(0.0, 1.0, Patch::STEPS);
-    Ok(Patch::prepare(&|name| workspace.official(name), translation, progress)?.report)
+    Ok(Patch::prepare(game, translation, progress)?.report)
 }
 
 /// Path of the official version of an archive.
@@ -111,7 +109,7 @@ pub fn install(game: &Game, translation: &Location, info: &Info, progress: &Prog
     }
     let workspace = Workspace::open(game);
     progress.stage(0.0, PREPARED, Patch::STEPS);
-    let patch = Patch::prepare(&|name| workspace.official(name), translation, progress)?;
+    let patch = Patch::prepare(game, translation, progress)?;
     let written = workspace.write(&patch, progress);
     if written.is_err() {
         // Half-written files are of no use. The error to report is the first one.
@@ -361,16 +359,7 @@ pub(crate) fn modified(metadata: &fs::Metadata) -> u64 {
 }
 
 fn hash(path: &Path) -> Result<String> {
-    let mut file = File::open(path).at(path)?;
-    let mut hasher = Sha256::new();
-    let mut buffer = vec![0; 1 << 20];
-    loop {
-        let length = file.read(&mut buffer).at(path)?;
-        if length == 0 {
-            return Ok(hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect());
-        }
-        hasher.update(&buffer[..length]);
-    }
+    File::open(path).and_then(fingerprint).at(path)
 }
 
 #[cfg(test)]

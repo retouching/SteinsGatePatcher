@@ -15,7 +15,7 @@ use crate::image::{Area, Image};
 use crate::markup::{Message, Piece};
 use crate::menus::Look;
 use crate::retouch::Align;
-use crate::sc3::{Token, code};
+use crate::sc3::{Token, Tokens, code};
 use crate::screen::{HEIGHT, Layer, PIXELS, Shown, WIDTH};
 use crate::texts::{BOX_LINES, BOX_WIDTH, wrap};
 
@@ -211,13 +211,13 @@ impl Letters {
             let moves = |piece: Option<&Piece>| matches!(piece, Some(Piece::Code(bytes)) if matches!(bytes[0], code::LEFT | code::CENTER));
             let hidden = match number {
                 0 => message.start(),
-                _ if moves(line.first()) => &[],
+                _ if moves(line.first()) => Tokens::default(),
                 _ => message.line_start(),
             };
             (pen.left, pen.is_centred) = (0.0, false);
-            for token in hidden {
+            for token in hidden.iter() {
                 if let Token::Code(code, arguments) = token {
-                    pen.apply(*code, arguments);
+                    pen.apply(code, arguments);
                 }
             }
             if number == 0 {
@@ -414,7 +414,6 @@ fn is_dark(color: [u8; 3]) -> bool {
 mod tests {
     use super::*;
     use crate::markup;
-    use crate::sc3::tokens;
     use crate::testing;
 
     fn letters() -> Letters {
@@ -424,8 +423,7 @@ mod tests {
     /// Places a text of the game: its codes, then its letters.
     fn placed(letters: &Letters, codes: &[u8], text: &str) -> Vec<Placed> {
         let string = [codes, &testing::letters("A", Style::Proportional), &[code::END]].concat();
-        let tokens = tokens(&string).unwrap();
-        let message = Message::parse(&tokens, Style::Proportional);
+        let message = Message::new(Tokens::read(&string).unwrap(), Style::Proportional);
         letters.place(&message, &markup::parse(text, Style::Proportional).unwrap(), 100.0)
     }
 

@@ -248,14 +248,34 @@ impl Files {
     }
 
     pub fn read(&self, path: &str) -> Result<Vec<u8>> {
+        self.open_one(path, |input, _, full| read_limited(input, MAX_FILE, full))
+    }
+
+    /// The first bytes of a file, unless the whole file is too large to be read later.
+    pub fn read_start(&self, path: &str, length: u64) -> Result<Vec<u8>> {
+        self.open_one(path, |input, size, full| match size {
+            0..=MAX_FILE => read_limited(&mut input.take(length), length, full),
+            _ => Err(too_large(full)),
+        })
+    }
+
+    /// Gives a file, its size and its whole path.
+    fn open_one<T>(&self, path: &str, read: impl FnOnce(&mut dyn Read, u64, &Path) -> Result<T>) -> Result<T> {
         let full = self.location.path.join(path);
         match &self.zip {
             Some(zip) => {
                 let known = self.list.binary_search_by(|(known, _)| known.as_str().cmp(path));
                 let index = known.map(|at| self.list[at].1).map_err(|_| Error::translation(path, "file not found"))?;
-                read_entry(&mut zip.borrow_mut(), index, MAX_FILE, &full)
+                let mut zip = zip.borrow_mut();
+                let mut entry = zip.by_index(index).map_err(|error| bad_entry(&full, &error))?;
+                let size = entry.size();
+                read(&mut entry, size, &full)
             }
-            None => read_limited(&mut File::open(&full).at(&full)?, MAX_FILE, &full),
+            None => {
+                let mut file = File::open(&full).at(&full)?;
+                let size = file.metadata().at(&full)?.len();
+                read(&mut file, size, &full)
+            }
         }
     }
 }
@@ -346,19 +366,21 @@ fn entry_name(zip: &ZipArchive<BufReader<File>>, index: usize) -> Option<String>
 }
 
 fn read_entry(zip: &mut ZipArchive<BufReader<File>>, index: usize, limit: u64, path: &Path) -> Result<Vec<u8>> {
-    let mut entry = zip
-        .by_index(index)
-        .map_err(|error| Error::BadTranslation { file: path.display().to_string(), reason: error.to_string() })?;
-    read_limited(&mut entry, limit, path)
+    read_limited(&mut zip.by_index(index).map_err(|error| bad_entry(path, &error))?, limit, path)
 }
 
-fn read_limited(input: &mut impl Read, limit: u64, path: &Path) -> Result<Vec<u8>> {
+fn bad_entry(path: &Path, error: &zip::result::ZipError) -> Error {
+    Error::BadTranslation { file: path.display().to_string(), reason: error.to_string() }
+}
+
+fn read_limited(input: &mut (impl Read + ?Sized), limit: u64, path: &Path) -> Result<Vec<u8>> {
     let mut data = Vec::new();
     input.take(limit + 1).read_to_end(&mut data).at(path)?;
-    if data.len() as u64 > limit {
-        return Err(Error::BadTranslation { file: path.display().to_string(), reason: "file too large".into() });
-    }
-    Ok(data)
+    if data.len() as u64 > limit { Err(too_large(path)) } else { Ok(data) }
+}
+
+fn too_large(path: &Path) -> Error {
+    Error::BadTranslation { file: path.display().to_string(), reason: "file too large".into() }
 }
 
 #[cfg(test)]

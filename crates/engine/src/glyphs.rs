@@ -3,12 +3,12 @@
 //! The width of each glyph is set in the program of the game, so a new character goes to the
 //! unused glyph whose width suits it best.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::ops::RangeInclusive;
 
 use unicode_normalization::UnicodeNormalization;
 
-use crate::charset::{self, Style};
+use crate::charset::{self, Style, Table};
 use crate::drawing::{self, Cell, Composer, Drawn, FontFile, Sheet};
 
 /// Glyphs that the English version does not use: blanks, Japanese punctuation and small syllables.
@@ -19,13 +19,38 @@ const SPARE_WIDE: [RangeInclusive<u16>; 3] = [280..=350, 477..=624, 663..=charse
 /// Characters from this width on go straight to the wide glyphs.
 const WIDE: f32 = 29.0;
 
-/// How often the texts use each character that the font lacks.
-pub type Counts = BTreeMap<(Style, char), u32>;
+/// What the texts of the game, once translated, need in the font.
+pub struct Needs {
+    /// How often they have each character that it lacks.
+    lacking: BTreeMap<(Style, char), u32>,
+    /// Whether they show each glyph.
+    shown: Vec<bool>,
+}
+
+impl Needs {
+    pub fn new() -> Self {
+        // The number of a glyph has 15 bits.
+        Self { lacking: BTreeMap::new(), shown: vec![false; 1 << 15] }
+    }
+
+    pub fn add(&mut self, c: char, style: Style) {
+        match charset::glyph(c, style) {
+            Some(glyph) => self.show(glyph),
+            None => *self.lacking.entry((style, c)).or_default() += 1,
+        }
+    }
+
+    /// Keeps a glyph as it is.
+    pub fn show(&mut self, glyph: u16) {
+        self.shown[usize::from(glyph)] = true;
+    }
+}
 
 /// Where every character of the translation is in the font.
 #[derive(Default)]
 pub struct Glyphs {
-    slots: HashMap<(Style, char), u16>,
+    /// The glyphs of the characters that the font lacks, for each style.
+    slots: [Table; 2],
     /// Glyphs to draw, with their new content.
     drawings: Vec<(u16, char, Drawn)>,
     /// Characters that nothing can draw.
@@ -40,14 +65,13 @@ struct Need {
 }
 
 impl Glyphs {
-    /// `counts` tells how often each character appears, and `used` holds the glyphs that must not
-    /// change because a text still needs them.
-    pub fn plan(counts: &Counts, used: &HashSet<u16>, sheet: &Sheet, font: Option<&FontFile>) -> Self {
+    pub fn plan(needs: &Needs, sheet: &Sheet, font: Option<&FontFile>) -> Self {
         let mut plan = Self::default();
         let mut narrow = Vec::new();
-        let mut wide = SPARE_WIDE.into_iter().flatten().filter(|glyph| !used.contains(glyph));
-        for (&(style, c), &count) in counts {
-            if charset::glyph(c, style).is_some() || plan.slots.contains_key(&(style, c)) {
+        let is_free = |glyph: &u16| !needs.shown[usize::from(*glyph)];
+        let mut wide = SPARE_WIDE.into_iter().flatten().filter(is_free);
+        for (&(style, c), &count) in &needs.lacking {
+            if plan.slots[style as usize].get(c).is_some() {
                 continue;
             }
             let drawn = Composer { sheet, style }.draw(c).or_else(|| font?.draw(c));
@@ -60,10 +84,10 @@ impl Glyphs {
             if drawn.width() < WIDE {
                 narrow.push(Need { style, c, count, drawn });
             } else if let Some(slot) = wide.next() {
-                plan.slots.insert((style, c), slot);
+                plan.slots[style as usize].insert(c, slot);
                 if drawing::is_wide(c) {
                     // Chinese, Japanese and Korean characters look the same in both alphabets.
-                    plan.slots.extend([Style::Proportional, Style::Fixed].map(|style| ((style, c), slot)));
+                    plan.slots.iter_mut().for_each(|slots| slots.insert(c, slot));
                 }
                 plan.drawings.push((slot, c, drawn));
             } else {
@@ -71,7 +95,7 @@ impl Glyphs {
             }
         }
 
-        let mut slots: Vec<_> = SPARE.into_iter().flatten().filter(|glyph| !used.contains(glyph)).collect();
+        let mut slots: Vec<_> = SPARE.into_iter().flatten().filter(is_free).collect();
         slots.extend(wide.take(narrow.len()));
         // Without a slot of its own, a rare character is written with its unaccented letter.
         narrow.sort_by_key(|need| std::cmp::Reverse(need.count));
@@ -81,7 +105,7 @@ impl Glyphs {
         let costs: Vec<Vec<i64>> =
             narrow.iter().map(|need| slots.iter().map(|&slot| cost(need, slot)).collect()).collect();
         for (need, column) in narrow.into_iter().zip(assign(&costs)) {
-            plan.slots.insert((need.style, need.c), slots[column]);
+            plan.slots[need.style as usize].insert(need.c, slots[column]);
             plan.drawings.push((slots[column], need.c, need.drawn));
         }
         plan
@@ -89,7 +113,7 @@ impl Glyphs {
 
     /// The glyph of a character: the official one, the new one, or the closest that exists.
     pub fn of(&self, c: char, style: Style) -> u16 {
-        let known = |c: char| charset::glyph(c, style).or_else(|| self.slots.get(&(style, c)).copied());
+        let known = |c: char| charset::glyph(c, style).or_else(|| self.slots[style as usize].get(c));
         known(c).or_else(|| c.nfkd().next().and_then(known)).or_else(|| known('?')).unwrap_or_default()
     }
 
@@ -113,7 +137,7 @@ impl Glyphs {
 
     /// Whether a character can be shown.
     pub fn has(&self, c: char, style: Style) -> bool {
-        charset::glyph(c, style).is_some() || self.slots.contains_key(&(style, c))
+        charset::glyph(c, style).or_else(|| self.slots[style as usize].get(c)).is_some()
     }
 
     pub fn is_empty(&self) -> bool {

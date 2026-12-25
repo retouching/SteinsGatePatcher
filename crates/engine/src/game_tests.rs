@@ -6,7 +6,7 @@ use std::io::Cursor;
 use std::path::PathBuf;
 
 use crate::captions;
-use crate::catalog::{Catalog, StringId, Target};
+use crate::catalog::{Catalog, StringId, Target, TextFile};
 use crate::charset::{self, Style};
 use crate::drawing::{CELL, Cell, Composer, Drawn, Sheet};
 use crate::format;
@@ -16,6 +16,7 @@ use crate::letters::{BOX_PICTURE, Letters};
 use crate::markup::{self, Piece};
 use crate::mpk::Archive;
 use crate::project::Project;
+use crate::sc3::Tokens;
 use crate::scene::{self, Layer};
 use crate::screen::{Preview, Screen, Shown};
 use crate::testing::{Folder, strings};
@@ -36,7 +37,7 @@ fn sheet(system: &mut Archive) -> Sheet {
 }
 
 fn catalog_of_the_game() -> crate::Result<Catalog> {
-    Catalog::read(&|name| Ok(game_folder().join(format!("USRDIR/{name}.mpk"))))
+    Catalog::read(&Game::open(&game_folder())?)
 }
 
 #[test]
@@ -57,7 +58,7 @@ fn texts_survive_a_round_trip() {
     let (mut total, mut different) = (0, Vec::new());
     for (number, script) in catalog.scripts.iter().enumerate() {
         for index in 0..script.len() {
-            let message = catalog.message(StringId { script: number, index }).unwrap();
+            let message = catalog.message(StringId::new(number, index)).unwrap();
             assert!(message.write(None, None, |_| 0) == script.string(index), "{} {index}", script.name);
             if message.glyphs().any(charset::is_japanese) {
                 continue;
@@ -81,25 +82,21 @@ fn texts_survive_a_round_trip() {
 #[ignore = "needs the game"]
 fn catalog_covers_the_game() {
     let catalog = catalog_of_the_game().unwrap();
-    let units = |stem: &str| catalog.files.iter().find(|file| file.stem() == stem).unwrap().units.as_slice();
+    let file = |stem: &str| catalog.files.iter().find(|file| file.stem() == stem).unwrap();
     for file in &catalog.files {
-        if file.units.len() > 250 || !file.path.starts_with("story") {
-            println!("{}: {} units", file.path, file.units.len());
+        if file.len() > 250 || !file.path.starts_with("story") {
+            println!("{}: {} units", file.path, file.len());
         }
     }
-    println!(
-        "{} files, {} units",
-        catalog.files.len(),
-        catalog.files.iter().map(|file| file.units.len()).sum::<usize>()
-    );
+    println!("{} files, {} units", catalog.files.len(), catalog.files.iter().map(TextFile::len).sum::<usize>());
     for stem in ["names", "tips", "mails", "boards", "interface", "SG00_01"] {
         println!("== {stem}");
-        for unit in units(stem).iter().take(12) {
+        for unit in file(stem).units().take(12) {
             println!("{:?} {:?} {:?}", unit.context, unit.notes, unit.source);
         }
     }
-    assert_eq!(units("names").len(), 68);
-    assert_eq!(units("tips").iter().filter(|unit| matches!(unit.target, Target::Title { .. })).count(), 189);
+    assert_eq!(file("names").len(), 68);
+    assert_eq!(file("tips").units().filter(|unit| matches!(unit.target, Target::Title { .. })).count(), 189);
 }
 
 #[test]
@@ -146,9 +143,8 @@ fn pictures_of_the_scenes() {
         let script = catalog.scripts.iter().position(|script| script.name.starts_with(name)).unwrap();
         let index = text.parse().unwrap();
         let shot = &scene::read(&catalog.scripts[script])[&index];
-        let message = catalog.message(StringId { script, index }).unwrap();
-        let speaker =
-            message.speaker.as_ref().map(|name| name.iter().map(|&glyph| Piece::Glyph(glyph)).collect::<Vec<_>>());
+        let message = catalog.message(StringId::new(script, index)).unwrap();
+        let speaker = message.speaker.map(|name| markup::glyphs(name).map(Piece::Glyph).collect::<Vec<_>>());
         let pieces = markup::parse(&message.text(), message.style).unwrap();
         let overlay = letters.scene(&message, speaker.as_deref(), &pieces, &dialogue_box);
         let start = std::time::Instant::now();
@@ -289,9 +285,10 @@ fn a_full_translation_installs_and_restores() {
             files.extend(std::fs::read_dir(&path).unwrap().map(|entry| entry.unwrap().path()));
             continue;
         }
-        let mut entries = crate::po::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        entries.iter_mut().for_each(|entry| entry.translation = accented(&entry.source));
-        std::fs::write(&path, crate::po::write("fr", &entries)).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let mut entries = crate::po::parse(&text).unwrap();
+        entries.iter_mut().for_each(|entry| entry.translation = accented(&entry.source).into());
+        std::fs::write(&path, crate::po::write("fr", entries)).unwrap();
     }
     let picture = "system/TITLE_CHIP.png";
     let mut title = format::decode(&archive("system.mpk").read_named("TITLE_CHIP.DDS").unwrap()).unwrap();
@@ -417,7 +414,7 @@ fn compare_strings(official: &mut Archive, translated: &mut Archive) {
         largest = largest.max((translated.entries()[index].size, name.clone()));
         if name.starts_with("SG") {
             for (number, (before, after)) in before.iter().zip(&after).enumerate() {
-                let count = |string| markup::glyphs(&crate::sc3::tokens(string).unwrap()).count();
+                let count = |string| markup::glyphs(Tokens::read(string).unwrap()).count();
                 assert_eq!(count(before), count(after), "{name} {number}");
             }
         }
@@ -439,7 +436,7 @@ fn draw_dialogues(archives: &std::path::Path) {
     for string in shown {
         let mut line = vec![0; width * height * 4];
         let mut x = 8.0;
-        for glyph in markup::glyphs(&crate::sc3::tokens(string).unwrap()) {
+        for glyph in markup::glyphs(Tokens::read(string).unwrap()) {
             paste(&mut line, width, (x as usize, 6), &sheet.cell(glyph));
             x += charset::width(glyph) as f32 * 1.5;
         }
@@ -495,7 +492,7 @@ fn pictures_with_words() {
         let mut archive = archive(&format!("{}.mpk", picture.archive()));
         let Some(entry) = picture.find_in(&archive) else { continue };
         let data = archive.read(entry).unwrap();
-        assert!(picture.is(&data), "{} is not the picture of the table", picture.name);
+        assert!(picture.is(data.as_slice()).unwrap(), "{} is not the picture of the table", picture.name);
         let mut source = format::Source::new(Cursor::new(&data)).unwrap();
         let name = picture.name.replace('/', "-");
         let same = picture.words.iter().map(|words| words.text.clone());

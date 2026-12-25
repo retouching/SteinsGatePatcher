@@ -127,7 +127,7 @@ fn undoes_what_a_button_wrote() {
     let mut places = (0..project.documents().len()).flat_map(texts);
     let place = places.find(|&place| project.original(place).text.contains("{tip}")).unwrap();
     let original = project.original(place).text.to_owned();
-    let written = |window: &Harness<'_, App>| studio(window).project.line(place).translation.clone();
+    let written = |window: &Harness<'_, App>| studio(window).project.line(place).translation.to_string();
     for (button, expected) in [("Start from the original", original.as_str()), ("{tip}…{/tip}", "{tip}")] {
         let studio = window.state_mut().studio.as_mut().unwrap();
         studio.write(place, "J’ouvre la porte.", false);
@@ -153,5 +153,5 @@ fn escape_gives_the_keyboard_back_to_the_text() {
     press_with(&mut window, Modifiers::COMMAND, Key::F);
     press(&mut window, &[Key::Escape]);
     write(&mut window, "J’ouvre.");
-    assert_eq!(studio(&window).project.line(studio(&window).current).translation, "J’ouvre.");
+    assert_eq!(&*studio(&window).project.line(studio(&window).current).translation, "J’ouvre.");
 }

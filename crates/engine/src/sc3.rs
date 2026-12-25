@@ -30,13 +30,17 @@ pub enum Token<'a> {
     Code(u8, &'a [u8]),
 }
 
+/// A part of a string, made of whole tokens.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Tokens<'a>(&'a [u8]);
+
 #[derive(Debug)]
 pub struct Script {
     pub name: String,
     data: Vec<u8>,
     /// Position of the string offset table.
     table: usize,
-    offsets: Vec<usize>,
+    offsets: Vec<u32>,
 }
 
 impl Script {
@@ -50,10 +54,14 @@ impl Script {
         if table < 0x0C || returns < table || returns > data.len() || (returns - table) % 4 != 0 {
             return Err(bad("string table outside of the script"));
         }
-        let offsets: Vec<_> =
-            data[table..returns].as_chunks().0.iter().map(|raw| u32::from_le_bytes(*raw) as usize).collect();
+        let offsets: Vec<_> = data[table..returns].as_chunks().0.iter().map(|raw| u32::from_le_bytes(*raw)).collect();
+        // The scripts give their strings by numbers of 16 bits.
+        if offsets.len() > usize::from(u16::MAX) {
+            return Err(bad("too many strings"));
+        }
         let ordered = offsets.windows(2).all(|pair| pair[0] < pair[1]);
-        let inside = offsets.first().is_none_or(|&o| o >= returns) && offsets.last().is_none_or(|&o| o < data.len());
+        let inside = offsets.first().is_none_or(|&first| first as usize >= returns)
+            && offsets.last().is_none_or(|&last| (last as usize) < data.len());
         if !ordered || !inside {
             return Err(bad("strings are not in order"));
         }
@@ -66,8 +74,8 @@ impl Script {
 
     /// A string, with its end code.
     pub fn string(&self, index: usize) -> &[u8] {
-        let end = self.offsets.get(index + 1).copied().unwrap_or(self.data.len());
-        &self.data[self.offsets[index]..end]
+        let end = self.offsets.get(index + 1).map_or(self.data.len(), |&next| next as usize);
+        &self.data[self.offsets[index] as usize..end]
     }
 
     /// The instructions, from the first label to the strings.
@@ -103,7 +111,8 @@ impl Script {
         if changes.is_empty() {
             return self.data.clone();
         }
-        let mut data = self.data[..self.offsets[0]].to_vec();
+        let mut data = Vec::with_capacity(self.data.len() * 5 / 4);
+        data.extend_from_slice(&self.data[..self.offsets[0] as usize]);
         let mut written: HashMap<&[u8], u32> = HashMap::new();
         for index in 0..self.len() {
             let string = changes.get(&index).map_or_else(|| self.string(index), Vec::as_slice);
@@ -118,30 +127,65 @@ impl Script {
     }
 }
 
-/// Splits a string into tokens, without its end code.
-pub fn tokens(string: &[u8]) -> Result<Vec<Token<'_>>, &'static str> {
-    let mut out = Vec::with_capacity(string.len() / 2);
-    let mut rest = string;
-    loop {
-        let (&first, after) = rest.split_first().ok_or("string without an end")?;
-        if first == code::END {
-            return Ok(out);
+impl<'a> Tokens<'a> {
+    /// The tokens of a string, without its end code, or why it cannot be read.
+    pub fn read(string: &'a [u8]) -> Result<Self, &'static str> {
+        let mut at = 0;
+        while *string.get(at).ok_or("string without an end")? != code::END {
+            at += token(&string[at..])?.1;
         }
-        let (token, length) = if first & 0x80 != 0 {
-            let low = *after.first().ok_or("glyph cut short")?;
-            (Token::Glyph(u16::from_be_bytes([first & 0x7F, low])), 2)
-        } else {
-            let arguments = match first {
-                0x00..=0x03 | 0x08 | 0x09 | 0x0B | 0x0F => 0,
-                code::SIZE | code::TOP | code::LEFT | 0x13 => 2,
-                code::COLOR | code::EVAL => expression_length(after)?,
-                _ => return Err("unknown control code"),
-            };
-            (Token::Code(first, after.get(..arguments).ok_or("control code cut short")?), 1 + arguments)
-        };
-        out.push(token);
-        rest = &rest[length..];
+        Ok(Self(&string[..at]))
     }
+
+    pub fn bytes(self) -> &'a [u8] {
+        self.0
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The first token, and the ones after it.
+    pub fn first(self) -> Option<(Token<'a>, Self)> {
+        let (token, length) = token(self.0).ok()?;
+        Some((token, Self(&self.0[length..])))
+    }
+
+    pub fn iter(self) -> impl Iterator<Item = Token<'a>> {
+        self.places().map(|(_, token)| token)
+    }
+
+    /// The tokens, and where each one ends.
+    pub fn places(self) -> impl Iterator<Item = (usize, Token<'a>)> {
+        let mut rest = self;
+        std::iter::from_fn(move || {
+            let (token, after) = rest.first()?;
+            rest = after;
+            Some((self.0.len() - after.0.len(), token))
+        })
+    }
+
+    /// `at` is where a token ends.
+    pub fn split_at(self, at: usize) -> (Self, Self) {
+        let (before, after) = self.0.split_at(at);
+        (Self(before), Self(after))
+    }
+}
+
+/// The token that some bytes start with, and its length.
+fn token(data: &[u8]) -> Result<(Token<'_>, usize), &'static str> {
+    let (&first, after) = data.split_first().ok_or("string without an end")?;
+    if first & 0x80 != 0 {
+        let low = *after.first().ok_or("glyph cut short")?;
+        return Ok((Token::Glyph(u16::from_be_bytes([first & 0x7F, low])), 2));
+    }
+    let arguments = match first {
+        0x00..=0x03 | 0x08 | 0x09 | 0x0B | 0x0F => 0,
+        code::SIZE | code::TOP | code::LEFT | 0x13 => 2,
+        code::COLOR | code::EVAL => expression_length(after)?,
+        _ => return Err("unknown control code"),
+    };
+    Ok((Token::Code(first, after.get(..arguments).ok_or("control code cut short")?), 1 + arguments))
 }
 
 /// An expression is a list of operands and operators, each followed by a priority, ended by zero.

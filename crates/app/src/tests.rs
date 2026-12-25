@@ -218,7 +218,7 @@ fn translates_in_the_studio() {
     window.get_by_label_contains("Saving…");
     press_with(&mut window, Modifiers::SHIFT, Key::Enter);
     assert_eq!(current(&window), Place { file: 0, line: 1 }, "a new line of the same text");
-    assert_eq!(studio(&window).project.line(current(&window)).translation, "J’ouvre la porte.\n");
+    assert_eq!(&*studio(&window).project.line(current(&window)).translation, "J’ouvre la porte.\n");
     press(&mut window, &[Key::Backspace, Key::Enter]);
     assert_eq!(current(&window), Place { file: 0, line: 2 });
     write(&mut window, "« Moi. »");
@@ -353,7 +353,7 @@ fn changes_a_shared_translation_in_a_draft() {
     click(&mut window, "Edit the texts");
     wait_for_the_studio(&mut window);
     assert_eq!(studio(&window).folder(), draft);
-    assert_eq!(studio(&window).project.line(Place { file: 0, line: 1 }).translation, "J’ouvre.");
+    assert_eq!(&*studio(&window).project.line(Place { file: 0, line: 1 }).translation, "J’ouvre.");
     click(&mut window, "Back to the translations");
     settle(&mut window);
 

@@ -141,20 +141,29 @@ impl Preview {
 /// A picture, with the translated words or with the one that takes its place.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Shown {
+    /// The pictures whose words are known.
+    pub table: Arc<captions::Pictures>,
     /// Its archive and its name: `system/CONFIG`.
     pub name: String,
     /// The picture of the translation.
     pub own: Option<PathBuf>,
     pub words: Arc<BTreeMap<usize, String>>,
     pub font: Option<FontFile>,
-    /// The words to look at. Without them, the whole picture is shown.
+    /// The words to look at. Without them, or if this version of the game has another picture, it is shown whole.
     pub focus: Option<Area>,
 }
 
 impl Shown {
-    /// Its words, and the parts of it that change with their translations. The picture of a translation has its own.
-    fn table(&self) -> Option<&'static captions::Picture> {
-        TABLE.pictures.iter().find(|picture| self.own.is_none() && picture.name == self.name)
+    /// Its words. The picture of a translation has its own, and so does that of another version of the game.
+    fn known(&self) -> Result<Option<&'static captions::Picture>> {
+        let number = TABLE.pictures.iter().position(|picture| self.own.is_none() && picture.name == self.name);
+        let is_known = number.map_or(Ok(false), |number| self.table.is_known(number))?;
+        Ok(number.filter(|_| is_known).map(|number| &TABLE.pictures[number]))
+    }
+
+    /// The same, if some of them are translated.
+    fn translated(&self) -> Result<Option<&'static captions::Picture>> {
+        if self.words.is_empty() { Ok(None) } else { self.known() }
     }
 
     fn missing(&self) -> Error {
@@ -228,8 +237,9 @@ impl Screen {
 
     /// The picture as it goes in the game, in a PNG file.
     pub(crate) fn export(&mut self, shown: &Shown) -> Result<Vec<u8>> {
+        let table = shown.translated()?;
         let png = self.read(shown, |source| {
-            let edits = shown.table().map(|table| (table, table.edits(source.area(), &shown.words)));
+            let edits = table.map(|table| (table, table.edits(source.area(), &shown.words)));
             let parts = edits.map(|(table, edits)| table.make(source, &edits, shown.font.as_ref())).transpose()?;
             encode_with(source, &parts.unwrap_or_default())
         });
@@ -257,8 +267,9 @@ impl Screen {
     /// A picture alone.
     fn picture(&mut self, shown: &Shown, room: (usize, usize)) -> Result<Image> {
         let whole = self.read(shown, |source| Ok(source.area()))?.ok_or_else(|| shown.missing())?;
+        let focus = if shown.focus.is_some() && shown.known()?.is_some() { shown.focus } else { None };
         // Only what is around the words is needed.
-        let part = shown.focus.map_or(whole, |focus| {
+        let part = focus.map_or(whole, |focus| {
             let (width, height) = (CLOSE.0.min(whole.2), CLOSE.1.min(whole.3));
             let left = ((focus.0 + focus.2 - width) / 2).clamp(0, whole.2 - width);
             let top = ((focus.1 + focus.3 - height) / 2).clamp(0, whole.3 - height);
@@ -267,7 +278,7 @@ impl Screen {
         let mut canvas = Canvas::new((part.width(), part.height()), room);
         canvas.checker(GROUND, (part.width().max(part.height()) / SQUARES).max(4));
         self.piece(&mut canvas, shown, part, (0, 0))?;
-        if let Some(focus) = shown.focus {
+        if let Some(focus) = focus {
             frame(&mut canvas, focus.moved(-part.0, -part.1));
         }
         Ok(canvas.finish())
@@ -296,7 +307,7 @@ impl Screen {
 
     /// The translated words of a part of a picture.
     fn words(&mut self, shown: &Shown, part: Area, fit: Fit) -> Result<Vec<Arc<Stamp>>> {
-        let Some(table) = shown.table() else { return Ok(Vec::new()) };
+        let Some(table) = shown.translated()? else { return Ok(Vec::new()) };
         let (mut stamps, mut keys, mut new) = (Vec::new(), Vec::new(), Vec::new());
         for edit in table.edits(part, &shown.words) {
             let words = edit.words.iter().map(|&(number, text)| (number, text.to_owned())).collect();
@@ -674,10 +685,11 @@ mod tests {
     #[test]
     fn keeps_what_the_next_drawing_needs() {
         let folder = Folder::temporary();
-        let mut screen = Screen::new(&testing::game(&folder));
+        let game = testing::game(&folder);
+        let (mut screen, table) = (Screen::new(&game), Arc::new(captions::Pictures::of(&game)));
         let sign = |words: &str| {
-            let words = Arc::new([(0, words.to_owned())].into());
-            Preview::of_picture(Shown { name: "system/SIGN".into(), words, ..Shown::default() })
+            let (table, words) = (table.clone(), Arc::new([(0, words.to_owned())].into()));
+            Preview::of_picture(Shown { table, name: "system/SIGN".into(), words, ..Shown::default() })
         };
         let mut names = |preview: &Preview, room| {
             let drawing = screen.draw(preview, room).unwrap();

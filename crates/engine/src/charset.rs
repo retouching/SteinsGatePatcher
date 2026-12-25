@@ -1,7 +1,8 @@
 //! Characters of the game font. A string is a list of glyph numbers, and each font sheet holds
 //! 64 glyphs per row in that order.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
+use std::num::NonZeroU16;
 use std::sync::LazyLock;
 
 /// Glyphs of a font sheet.
@@ -112,17 +113,56 @@ pub fn is_japanese(glyph: u16) -> bool {
     matches!(glyph, 477..=624 | 663..)
 }
 
-static CHARACTERS: LazyLock<HashMap<u16, char>> = LazyLock::new(|| {
-    let letters = (0..ALPHANUMERICS).map(|n| (PROPORTIONAL + n, alphanumeric(n as u8)));
-    runs().chain(letters).collect()
+/// The glyphs of some characters. The characters are in pages of 256: a text only uses a few of them.
+#[derive(Debug, Clone, Default)]
+pub struct Table(BTreeMap<u32, [Option<NonZeroU16>; 256]>);
+
+impl Table {
+    pub fn get(&self, c: char) -> Option<u16> {
+        // One more than the glyph, since zero is one of them.
+        self.0.get(&(c as u32 >> 8))?[c as usize & 0xFF].map(|number| number.get() - 1)
+    }
+
+    pub fn insert(&mut self, c: char, glyph: u16) {
+        self.0.entry(c as u32 >> 8).or_insert([None; 256])[c as usize & 0xFF] = NonZeroU16::new(glyph + 1);
+    }
+}
+
+/// The characters of the glyphs, for each style.
+static CHARACTERS: LazyLock<[Vec<Option<char>>; 2]> = LazyLock::new(|| {
+    let mut fixed = Vec::new();
+    let mut put = |glyph: u16, c| {
+        fixed.resize(fixed.len().max(usize::from(glyph) + 1), None);
+        fixed[usize::from(glyph)] = Some(c);
+    };
+    runs().for_each(|(glyph, c)| put(glyph, c));
+    (0..ALPHANUMERICS).for_each(|n| put(PROPORTIONAL + n, alphanumeric(n as u8)));
+    let mut proportional = fixed.clone();
+    PROPORTIONAL_PUNCTUATION.iter().for_each(|&(c, glyph)| proportional[usize::from(glyph)] = Some(c));
+    [proportional, fixed]
 });
 
-static GLYPH_NUMBERS: LazyLock<HashMap<char, u16>> = LazyLock::new(|| {
-    let mut numbers = HashMap::new();
+/// The glyphs of the characters, for each style.
+static GLYPH_NUMBERS: LazyLock<[Table; 2]> = LazyLock::new(|| {
+    /// Characters that the font does not have, and those that it has for them.
+    const SAME: [(char, char); 7] =
+        [('—', '―'), ('•', '・'), ('−', '－'), ('¥', '￥'), ('£', '￡'), ('¢', '￠'), ('¬', '￢')];
+    let mut fixed = Table::default();
     for (glyph, c) in runs() {
-        numbers.entry(c).or_insert(glyph);
+        if fixed.get(c).is_none() {
+            fixed.insert(c, glyph);
+        }
     }
-    numbers
+    let put_same = |table: &mut Table, c, known| {
+        let glyph = table.get(known).expect("the font has it");
+        table.insert(c, glyph);
+    };
+    SAME.into_iter().for_each(|(c, known)| put_same(&mut fixed, c, known));
+    let mut proportional = fixed.clone();
+    put_same(&mut proportional, '\'', '’');
+    (0..ALPHANUMERICS).for_each(|n| proportional.insert(alphanumeric(n as u8), PROPORTIONAL + n));
+    PROPORTIONAL_PUNCTUATION.iter().for_each(|&(c, glyph)| proportional.insert(c, glyph));
+    [proportional, fixed]
 });
 
 fn runs() -> impl Iterator<Item = (u16, char)> {
@@ -139,37 +179,12 @@ fn alphanumeric(n: u8) -> char {
 
 /// The character a translator sees for a glyph.
 pub fn character(glyph: u16, style: Style) -> Option<char> {
-    let punctuation = || PROPORTIONAL_PUNCTUATION.iter().find(|&&(_, g)| g == glyph).map(|&(c, _)| c);
-    match style {
-        Style::Proportional => punctuation().or_else(|| CHARACTERS.get(&glyph).copied()),
-        Style::Fixed => CHARACTERS.get(&glyph).copied(),
-    }
+    *CHARACTERS[style as usize].get(usize::from(glyph))?
 }
 
 /// The glyph of the official font for a character.
 pub fn glyph(c: char, style: Style) -> Option<u16> {
-    if style == Style::Proportional {
-        if c.is_ascii_alphanumeric() {
-            return GLYPH_NUMBERS.get(&c).map(|n| n - 1 + PROPORTIONAL);
-        }
-        if let Some(&(_, glyph)) = PROPORTIONAL_PUNCTUATION.iter().find(|&&(p, _)| p == c) {
-            return Some(glyph);
-        }
-        if c == '\'' {
-            return GLYPH_NUMBERS.get(&'’').copied();
-        }
-    }
-    let c = match c {
-        '—' => '―',
-        '•' => '・',
-        '−' => '－',
-        '¥' => '￥',
-        '£' => '￡',
-        '¢' => '￠',
-        '¬' => '￢',
-        _ => c,
-    };
-    GLYPH_NUMBERS.get(&c).copied()
+    GLYPH_NUMBERS[style as usize].get(c)
 }
 
 #[cfg(test)]

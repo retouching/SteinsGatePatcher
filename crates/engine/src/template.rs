@@ -3,10 +3,9 @@
 use std::fs;
 use std::path::Path;
 
-use crate::catalog::{Catalog, TextFile};
+use crate::catalog::{Catalog, TextFile, Unit};
 use crate::error::{At, Error, Result};
 use crate::game::Game;
-use crate::install::official;
 use crate::po;
 use crate::translation::{Files, Info, Location, MANIFEST};
 
@@ -18,7 +17,7 @@ const MOST: u64 = 4 << 30;
 /// Writes the texts of the game as files to translate. The folder must be empty, or not exist.
 pub fn create(game: &Game, folder: &Path, info: &Info) -> Result<()> {
     check_empty(folder)?;
-    let catalog = Catalog::read(&|name| official(game, name))?;
+    let catalog = Catalog::read(game)?;
     fill(folder, || {
         write(folder, MANIFEST, info.to_toml())?;
         let mut files = catalog.files.iter();
@@ -57,13 +56,13 @@ fn fill(folder: &Path, write_all: impl FnOnce() -> Result<()>) -> Result<()> {
 
 /// A text file without any translation.
 pub fn text_file(file: &TextFile, language: &str) -> String {
-    let entry = |unit: &crate::catalog::Unit| po::Entry {
-        notes: unit.notes.clone(),
-        context: unit.context.clone(),
-        source: unit.source.clone(),
-        ..po::Entry::default()
-    };
-    po::write(language, &file.units.iter().map(entry).collect::<Vec<_>>())
+    po::write(language, file.units().map(entry))
+}
+
+/// A text without its translation.
+pub fn entry(unit: Unit<'_>) -> po::Entry<'_> {
+    let context = unit.context.map(Into::into);
+    po::Entry { notes: unit.notes, context, source: unit.source.into(), ..po::Entry::default() }
 }
 
 fn write(folder: &Path, path: &str, content: impl AsRef<[u8]>) -> Result<()> {
@@ -114,7 +113,7 @@ mod tests {
         let project = crate::Project::open(&game, &copy, &crate::Progress::default()).unwrap();
         assert_eq!((project.info().name.as_str(), project.notes().unwrap().as_str()), ("fr", ""));
         let scene = project.file("SG00_01").unwrap();
-        assert_eq!(project.documents()[scene].lines[2].translation, "« Moi. »");
+        assert_eq!(&*project.documents()[scene].lines[2].translation, "« Moi. »");
         assert_eq!(folder.read("some/copy/font/LICENSE"), b"free");
         assert!(copy.join(".gitignore").is_file());
         assert!(matches!(unpack(&shared, &copy), Err(Error::FolderNotEmpty(_))));

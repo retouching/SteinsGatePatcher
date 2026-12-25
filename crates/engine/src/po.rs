@@ -1,5 +1,6 @@
 //! Gettext PO files: the text format of the translations.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write;
 use std::ops::Range;
@@ -8,25 +9,25 @@ use std::ops::Range;
 const FUZZY: &str = "fuzzy";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Entry {
-    /// Notes shown to the translator (`#.`).
-    pub notes: Vec<String>,
+pub struct Entry<'a> {
+    /// What helps the translator (`#.`), on a line each. It goes in the new entries, and nobody reads it back.
+    pub notes: &'a str,
     /// Tells apart the entries of a file that have the same text.
-    pub context: Option<String>,
-    pub source: String,
-    pub translation: String,
+    pub context: Option<Cow<'a, str>>,
+    pub source: Cow<'a, str>,
+    pub translation: Cow<'a, str>,
     /// Marked `fuzzy`: a draft, not used yet.
     pub draft: bool,
     /// The text that was translated, when `source` is newer (`#| msgid`).
-    pub former: Option<String>,
+    pub former: Option<Cow<'a, str>>,
     /// Line of the entry in the file, from 1.
     pub line: usize,
 }
 
-impl Entry {
+impl Entry<'_> {
     /// The translation, unless it is missing or still a draft.
     pub fn done(&self) -> Option<&str> {
-        (!self.draft && !self.translation.is_empty()).then_some(self.translation.as_str())
+        (!self.draft && !self.translation.is_empty()).then_some(&*self.translation)
     }
 
     /// What tells an entry from the others of its file.
@@ -56,14 +57,14 @@ pub enum Mistake {
 }
 
 /// Reads the entries of a PO file. The header and the obsolete entries are left out.
-pub fn parse(text: &str) -> Result<Vec<Entry>, SyntaxError> {
+pub fn parse(text: &str) -> Result<Vec<Entry<'_>>, SyntaxError> {
     Ok(blocks(text)?.into_iter().map(|block| block.entry).filter(|entry| !entry.is_header()).collect())
 }
 
 /// An entry, and the lines of the file it is made of, from 0.
 #[derive(Default)]
-struct Block {
-    entry: Entry,
+struct Block<'a> {
+    entry: Entry<'a>,
     /// Flags (`#,`).
     flags: Option<usize>,
     /// Everything about the former text (`#|`).
@@ -74,7 +75,7 @@ struct Block {
     translation: Range<usize>,
 }
 
-fn blocks(text: &str) -> Result<Vec<Block>, SyntaxError> {
+fn blocks(text: &str) -> Result<Vec<Block<'_>>, SyntaxError> {
     #[derive(Clone, Copy, PartialEq)]
     enum Field {
         None,
@@ -101,9 +102,7 @@ fn blocks(text: &str) -> Result<Vec<Block>, SyntaxError> {
         }
         let entry = &mut block.entry;
         if let Some(comment) = line.strip_prefix('#') {
-            if let Some(note) = comment.strip_prefix('.') {
-                entry.notes.push(note.trim().to_owned());
-            } else if let Some(flags) = comment.strip_prefix(',') {
+            if let Some(flags) = comment.strip_prefix(',') {
                 entry.draft |= flags.split(',').any(|flag| flag.trim() == FUZZY);
                 block.flags = Some(number);
             } else if let Some(former) = comment.strip_prefix('|') {
@@ -112,7 +111,7 @@ fn blocks(text: &str) -> Result<Vec<Block>, SyntaxError> {
                 if let Some(text) = former.strip_prefix("msgid ").and_then(|text| unquote(text.trim())) {
                     entry.former = Some(text);
                 } else if let (Some(before), Some(text)) = (&mut entry.former, unquote(former)) {
-                    before.push_str(&text);
+                    *before += text;
                 }
             }
             continue;
@@ -127,7 +126,7 @@ fn blocks(text: &str) -> Result<Vec<Block>, SyntaxError> {
             "" => {}
             "msgctxt" => {
                 field = Field::Context;
-                entry.context = Some(String::new());
+                entry.context = Some(Cow::default());
             }
             "msgid" => {
                 field = Field::Source;
@@ -143,13 +142,13 @@ fn blocks(text: &str) -> Result<Vec<Block>, SyntaxError> {
         }
         let text = unquote(quoted).ok_or_else(|| error(Mistake::Quotes))?;
         match field {
-            Field::Context => entry.context.get_or_insert_default().push_str(&text),
+            Field::Context => *entry.context.get_or_insert_default() += text,
             Field::Source => {
-                entry.source.push_str(&text);
+                entry.source += text;
                 block.source.end = number + 1;
             }
             Field::Translation => {
-                entry.translation.push_str(&text);
+                entry.translation += text;
                 block.translation.end = number + 1;
             }
             Field::None | Field::Ignored => {}
@@ -232,8 +231,11 @@ pub fn update(text: &str, entries: &[Entry], is_changed: impl Fn(usize) -> bool)
 }
 
 /// The text between the quotes, with its escapes replaced.
-fn unquote(quoted: &str) -> Option<String> {
+fn unquote(quoted: &str) -> Option<Cow<'_, str>> {
     let inner = quoted.strip_prefix('"')?.strip_suffix('"')?;
+    if !inner.contains(['"', '\\']) {
+        return Some(inner.into());
+    }
     let mut out = String::with_capacity(inner.len());
     let mut chars = inner.chars();
     while let Some(c) = chars.next() {
@@ -249,11 +251,11 @@ fn unquote(quoted: &str) -> Option<String> {
             _ => out.push(c),
         }
     }
-    Some(out)
+    Some(out.into())
 }
 
 /// Writes a PO file.
-pub fn write(language: &str, entries: &[Entry]) -> String {
+pub fn write<'a>(language: &str, entries: impl IntoIterator<Item = Entry<'a>>) -> String {
     let mut out = format!(
         "msgid \"\"\nmsgstr \"\"\n\"Project-Id-Version: STEINS;GATE\\n\"\n\"Language: {language}\\n\"\n\
          \"MIME-Version: 1.0\\n\"\n\"Content-Type: text/plain; charset=UTF-8\\n\"\n\
@@ -261,13 +263,13 @@ pub fn write(language: &str, entries: &[Entry]) -> String {
     );
     for entry in entries {
         out.push('\n');
-        push_entry(&mut out, entry);
+        push_entry(&mut out, &entry);
     }
     out
 }
 
 fn push_entry(out: &mut String, entry: &Entry) {
-    for note in &entry.notes {
+    for note in entry.notes.lines() {
         let _ = writeln!(out, "#. {note}");
     }
     if entry.draft {
@@ -318,9 +320,9 @@ fn push_field(out: &mut String, keyword: &str, text: &str) {
 mod tests {
     use super::*;
 
-    fn entry(context: Option<&str>, source: &str, translation: &str) -> Entry {
+    fn entry<'a>(context: Option<&'a str>, source: &'a str, translation: &'a str) -> Entry<'a> {
         Entry {
-            context: context.map(str::to_owned),
+            context: context.map(Into::into),
             source: source.into(),
             translation: translation.into(),
             ..Entry::default()
@@ -334,12 +336,15 @@ mod tests {
             entry(None, "a\nb\n\nc", ""),
             entry(Some("13"), "ends\n", "finit\n"),
         ];
-        entries[0].notes = vec!["Rintaro".into()];
         entries[1].draft = true;
         entries[1].former = Some("a\nc".into());
-        let mut read = parse(&write("fr", &entries)).unwrap();
+        let text = write("fr", entries.clone());
+        let mut read = parse(&text).unwrap();
         read.iter_mut().for_each(|entry| entry.line = 0);
         assert_eq!(read, entries);
+
+        entries[0].notes = "Rintaro\nSoftly";
+        assert_eq!(write("fr", entries), text.replace("msgctxt \"12\"", "#. Rintaro\n#. Softly\nmsgctxt \"12\""));
     }
 
     #[test]
@@ -349,10 +354,10 @@ mod tests {
                     msgid \"next\"\r\nmsgstr \"suite\"\r\n\r\n#~ msgid \"gone\"\r\n#~ msgstr \"parti\"\r\n";
         let entries = parse(text).unwrap();
         assert_eq!(entries.len(), 2);
-        assert_eq!((entries[0].source.as_str(), entries[0].translation.as_str()), ("one two", "un deux"));
+        assert_eq!((&*entries[0].source, &*entries[0].translation), ("one two", "un deux"));
         assert_eq!((entries[0].line, entries[0].done()), (9, None));
         assert_eq!(entries[0].former.as_deref(), Some("old"));
-        assert_eq!((entries[1].source.as_str(), entries[1].done()), ("next", Some("suite")));
+        assert_eq!((&*entries[1].source, entries[1].done()), ("next", Some("suite")));
     }
 
     /// A file made with another editor, with everything a PO file can hold.

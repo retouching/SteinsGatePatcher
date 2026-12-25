@@ -76,6 +76,10 @@ impl Archive {
         Ok(Self { path: path.to_owned(), file, head, entries })
     }
 
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
     pub fn entries(&self) -> &[Entry] {
         &self.entries
     }

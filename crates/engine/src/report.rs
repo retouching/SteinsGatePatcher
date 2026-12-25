@@ -20,6 +20,11 @@ pub struct Coverage {
 }
 
 impl Coverage {
+    pub(crate) fn add(&mut self, letters: u32, is_translated: bool) {
+        self.translated += if is_translated { letters.into() } else { 0 };
+        self.total += u64::from(letters);
+    }
+
     /// From 0 to 1.
     pub fn share(self) -> f64 {
         if self.total == 0 { 0.0 } else { self.translated as f64 / self.total as f64 }

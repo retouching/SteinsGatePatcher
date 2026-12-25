@@ -1,8 +1,8 @@
 //! The words drawn in the pictures of the game, listed in `captions.toml`, and their translations.
 
 use std::collections::BTreeMap;
-use std::io::{Read, Seek};
-use std::sync::LazyLock;
+use std::io::{self, Read, Seek};
+use std::sync::{LazyLock, OnceLock};
 
 use ab_glyph::{Font, FontArc};
 use serde::Deserialize;
@@ -10,8 +10,11 @@ use sha2::{Digest, Sha256};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::drawing::FontFile;
+use crate::error::{At, Result as Tried};
 use crate::format::{SIDE, Source};
+use crate::game::Game;
 use crate::image::{Area, Image};
+use crate::install::official;
 use crate::mpk::Archive;
 use crate::patch::PICTURES;
 use crate::report::ProblemKind;
@@ -63,6 +66,54 @@ pub struct Edit<'a> {
 /// Some words of the table: the number of the picture, then their own.
 pub type Id = (usize, usize);
 
+/// The pictures of the table that a game has.
+#[derive(Debug, Default)]
+pub struct Pictures {
+    game: Option<Game>,
+    /// Whether each one is the picture that its words were measured on. It takes a while to tell, so nobody looks
+    /// before it matters.
+    known: BTreeMap<usize, OnceLock<bool>>,
+}
+
+impl Pictures {
+    /// Without its archives, the game has other problems than the words of its pictures.
+    pub fn of(game: &Game) -> Self {
+        let (mut archives, mut known) = (BTreeMap::new(), BTreeMap::new());
+        for (number, picture) in TABLE.pictures.iter().enumerate() {
+            let open = |name: &&str| official(game, name).and_then(|path| Archive::open(&path));
+            let archive = archives.entry(picture.archive()).or_insert_with_key(open);
+            if archive.as_ref().is_ok_and(|archive| picture.find_in(archive).is_some()) {
+                known.insert(number, OnceLock::new());
+            }
+        }
+        Self { game: Some(game.clone()), known }
+    }
+
+    pub fn numbers(&self) -> impl Iterator<Item = usize> {
+        self.known.keys().copied()
+    }
+
+    /// Whether the game has the picture that the words of the table were measured on.
+    pub fn is_known(&self, picture: usize) -> Tried<bool> {
+        let (Some(game), Some(known)) = (&self.game, self.known.get(&picture)) else { return Ok(false) };
+        if let Some(&is_known) = known.get() {
+            return Ok(is_known);
+        }
+        let picture = &TABLE.pictures[picture];
+        let mut archive = Archive::open(&official(game, picture.archive())?)?;
+        let is_known = match picture.find_in(&archive) {
+            Some(entry) => picture.is(archive.entry(entry)).at(archive.path())?,
+            None => false,
+        };
+        Ok(*known.get_or_init(|| is_known))
+    }
+
+    /// Whether someone already looked and found another picture.
+    pub fn is_other(&self, picture: usize) -> bool {
+        self.known.get(&picture).is_none_or(|known| known.get() == Some(&false))
+    }
+}
+
 pub static TABLE: LazyLock<Table> = LazyLock::new(|| {
     let read = |text: &str| toml::from_str::<Table>(text).expect("the table of the captions is valid");
     let table = read(include_str!("captions.toml"));
@@ -88,8 +139,8 @@ impl Picture {
     }
 
     /// Whether the picture of the game is the one that the words were measured on.
-    pub fn is(&self, official: &[u8]) -> bool {
-        self.sha256 == fingerprint(official)
+    pub fn is(&self, official: impl Read) -> io::Result<bool> {
+        Ok(self.sha256 == fingerprint(official)?)
     }
 
     /// What to change in a part of the picture. The words that are only partly there keep their official text.
@@ -157,9 +208,15 @@ pub fn find(archive: &Archive, stem: &str) -> Option<usize> {
     ["DDS", "PNG"].iter().find_map(|extension| archive.find(&format!("{stem}.{extension}")))
 }
 
-/// What tells a picture of the game from another version of it.
-pub fn fingerprint(official: &[u8]) -> String {
-    Sha256::digest(official).iter().map(|byte| format!("{byte:02x}")).collect()
+/// What tells a picture or an archive from another version of it.
+pub fn fingerprint(mut content: impl Read) -> io::Result<String> {
+    let (mut hasher, mut buffer) = (Sha256::new(), vec![0; 1 << 16]);
+    loop {
+        match content.read(&mut buffer)? {
+            0 => return Ok(hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect()),
+            length => hasher.update(&buffer[..length]),
+        }
+    }
 }
 
 /// Translated words as they are written: on one line, with accented letters in one piece.

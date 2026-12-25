@@ -3,13 +3,14 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
-use std::path::PathBuf;
 
 use crate::captions::{self, TABLE};
 use crate::catalog::Catalog;
 use crate::drawing::{FontFile, Sheet};
 use crate::error::{Error, Result};
 use crate::format::{self, encode_with};
+use crate::game::Game;
+use crate::install::official;
 use crate::mpk::{Archive, Changes};
 use crate::pictures::{self, Picture};
 use crate::progress::Progress;
@@ -24,9 +25,6 @@ pub const PICTURES: [&str; 5] = [SYSTEM, "manual", "bg", "chara", "mask"];
 /// The font, left-aligned then centred.
 pub const FONTS: [&str; 2] = ["FONT.PNG", "FONT2.PNG"];
 
-/// Finds the official version of an archive.
-pub type Source<'a> = &'a dyn Fn(&str) -> Result<PathBuf>;
-
 pub struct Patch {
     pub report: Report,
     files: Files,
@@ -38,18 +36,18 @@ pub struct Patch {
 
 impl Patch {
     /// Reads a translation and checks it against the official files. Nothing is written.
-    pub fn prepare(official: Source, translation: &Location, progress: &Progress) -> Result<Self> {
+    pub fn prepare(game: &Game, translation: &Location, progress: &Progress) -> Result<Self> {
         let files = Files::open(translation)?;
         let mut report = Report::default();
         progress.advance(1)?;
-        let catalog = Catalog::read(official)?;
+        let catalog = Catalog::read(game)?;
         progress.advance(1)?;
-        let pictures = pictures::list(official, &files, &mut report)?;
+        let pictures = pictures::list(game, &files, &mut report)?;
         report.pictures = pictures.len();
         let replaced = pictures.iter().filter_map(Picture::captions).collect();
 
         let own = pictures.iter().find(|picture| picture.archive == SYSTEM && picture.name == FONTS[0]);
-        let sheet = letters_of_the_game(official, own.map(|own| files.read(&own.path)).transpose()?)?;
+        let sheet = letters_of_the_game(game, own.map(|own| files.read(&own.path)).transpose()?)?;
         progress.advance(1)?;
         let mut font = None::<FontFile>;
         for path in files.list("font", &["ttf", "otf"]) {
@@ -71,7 +69,7 @@ impl Patch {
     /// Names of the archives to write.
     pub fn archives(&self) -> BTreeSet<&'static str> {
         let mut names: BTreeSet<_> = self.pictures.iter().map(|picture| picture.archive).collect();
-        if !self.texts.strings.is_empty() {
+        if self.texts.has_strings() {
             names.insert(SCRIPTS);
         }
         if !self.texts.glyphs.is_empty() {
@@ -85,8 +83,9 @@ impl Patch {
     pub fn changes<'a>(&'a self, archive: &Archive, name: &str, problems: &'a RefCell<Vec<Problem>>) -> Changes<'a> {
         let mut changes = Changes::new();
         if name == SCRIPTS {
-            for (&script, strings) in &self.texts.strings {
-                changes.insert(script, Box::new(move |_| Ok(self.catalog.scripts[script].with_strings(strings))));
+            for (number, script) in self.catalog.scripts.iter().enumerate() {
+                let strings = move || self.texts.strings_of(&self.catalog, number);
+                changes.insert(number, Box::new(move |_| Ok(script.with_strings(&strings()?))));
             }
         }
         for picture in self.pictures.iter().filter(|picture| picture.archive == name) {
@@ -128,11 +127,11 @@ impl Patch {
 
 /// The usual letters of the font, from the sheet that the translation puts in the place of the one of the game or
 /// from this one.
-pub fn letters_of_the_game(official: Source, own: Option<Vec<u8>>) -> Result<Sheet> {
+pub fn letters_of_the_game(game: &Game, own: Option<Vec<u8>>) -> Result<Sheet> {
     if let Some(own) = own {
         return Sheet::common(FONTS[0], Cursor::new(own));
     }
-    let mut archive = Archive::open(&official(SYSTEM)?)?;
+    let mut archive = Archive::open(&official(game, SYSTEM)?)?;
     let entry = archive.find_named(FONTS[0])?;
     Sheet::common(FONTS[0], archive.entry(entry))
 }

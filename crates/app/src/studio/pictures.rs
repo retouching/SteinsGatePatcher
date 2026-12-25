@@ -262,7 +262,7 @@ impl View<'_> {
         const HEIGHT: f32 = 32.0;
         let t = self.t;
         let line = self.studio.project.line(place);
-        let mut text = line.translation.clone();
+        let mut text = line.translation.to_string();
         let is_draft = line.is_draft;
         let problem = line.problem.as_ref().map(|problem| t.problem(problem));
         let original = self.studio.project.original(place).text.to_owned();
