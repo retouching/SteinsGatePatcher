@@ -316,7 +316,7 @@ impl Entry {
         }
         theme::focus_ring_inside(ui, &response, theme::INSIDE);
         // The marks are signs: their words tell what they count.
-        if is_cut || has_marks { widgets::show_name(response, &words) } else { response }
+        if is_cut || has_marks { widgets::show_name_of_a_line(response, &words) } else { response }
     }
 }
 

@@ -60,6 +60,14 @@ pub fn show_name(response: Response, name: &str) -> Response {
     response.on_hover_ui(|ui| _ = ui.label(name))
 }
 
+/// The same for a line of a list: the keyboard has its words beside the list, whose other lines stay in view.
+pub fn show_name_of_a_line(response: Response, name: &str) -> Response {
+    if theme::has_keyboard(&response) {
+        show_next_to(&response, name, RectAlign::RIGHT);
+    }
+    response.on_hover_ui(|ui| _ = ui.label(name))
+}
+
 /// Both of them: the name of a control that has no room for it, and what there is to say about it.
 pub fn say_more(response: Response, name: Option<&str>, words: Option<&str>) -> Response {
     match (name, words) {
@@ -76,18 +84,19 @@ pub fn say_more(response: Response, name: Option<&str>, words: Option<&str>) -> 
 /// egui only shows these words to the mouse.
 fn show_to_the_keyboard(response: &Response, words: &str) {
     if theme::has_keyboard(response) {
-        show_next_to(response, words);
+        // Above it: below is where the keyboard goes next.
+        show_next_to(response, words, RectAlign::TOP_START);
     }
 }
 
-fn show_next_to(response: &Response, words: &str) {
+fn show_next_to(response: &Response, words: &str, align: RectAlign) {
     let is_free = !response.hovered() && !response.clicked() && !Popup::is_any_open(&response.ctx);
     if is_free && theme::are_words_wanted(&response.ctx) {
         // Not the id that egui gives to it: the menu of the same button would have it too.
         let id = response.id.with("words for the keyboard");
-        // Above it: below is where the keyboard goes next. A click goes to what the words cover.
+        // A click goes to what the words cover.
         let popup = Popup::from_response(response).id(id).kind(PopupKind::Tooltip).interactable(false);
-        popup.align(RectAlign::TOP_START).gap(6.0).show(|ui| {
+        popup.align(align).gap(6.0).show(|ui| {
             ui.set_max_width(ui.spacing().tooltip_width);
             ui.label(words);
         });
@@ -268,7 +277,7 @@ impl Choices {
     /// Shows more about the current one to the keyboard, which is on all of them together and not on it.
     pub fn explain(&self, current: &Response, words: &str) {
         if theme::has_keyboard(&self.group) {
-            show_next_to(current, words);
+            show_next_to(current, words, RectAlign::TOP_START);
         }
     }
 
