@@ -69,6 +69,8 @@ texts! {
     a_draft: "draft", "brouillon";
     unreadable: "Unreadable", "Illisible";
     not_found: "Not found", "Introuvable";
+    no_window: "The window cannot open. Install the latest driver of your graphics card, then try again.",
+        "La fenêtre ne peut pas s’ouvrir. Installez le dernier pilote de votre carte graphique, puis réessayez.";
     too_recent: "Update the program", "Mettez le programme à jour";
     update_the_program: "Update SteinsGatePatcher…", "Mettre SteinsGatePatcher à jour…";
     installed: "Installed", "Installée";

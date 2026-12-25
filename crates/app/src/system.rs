@@ -9,6 +9,7 @@ use eframe::egui::{Context, Id, Vec2, ViewportCommand};
 use sgp_engine::EXTENSION;
 
 use crate::theme;
+use crate::update;
 
 /// What the player is choosing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,6 +118,12 @@ pub fn open_folder(path: &Path) {
         // Wait for it, or it would stay as a zombie process.
         std::thread::spawn(move || child.wait());
     }
+}
+
+/// Says something without the window of the program. A Linux desktop without zenity does not show it.
+pub fn tell(words: &str, is_error: bool) {
+    let level = if is_error { rfd::MessageLevel::Error } else { rfd::MessageLevel::Info };
+    rfd::MessageDialog::new().set_level(level).set_title(update::NAME).set_description(words).show();
 }
 
 fn room() -> Id {

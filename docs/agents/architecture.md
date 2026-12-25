@@ -190,7 +190,7 @@ Windows gives the TLS, the certificates and the proxy. On Linux they are in the 
 
 ## Command line
 
-`SteinsGatePatcher [translation]…` opens the window and adds the translations to the list: this is how a file manager opens a `.sgpatch`. `--help` and `--version` only answer. Any other option is an error, and no window opens.
+`SteinsGatePatcher [translation]…` opens the window and adds the translations to the list: this is how a file manager opens a `.sgpatch`. `--help` and `--version` only answer. Any other option is an error, and no window opens. The program for Windows has no terminal: unless its output is read, the answer to `--help` and the errors show in a small window. So does the reason why the window of the program cannot open.
 
 ## Agents
 

@@ -25,6 +25,21 @@ fn explains_how_it_is_started() {
     assert!(String::from_utf8(unknown.stderr).unwrap().starts_with("SteinsGatePatcher does not know --halp."));
 }
 
+/// A computer without a driver for its graphics card, or without a screen as here.
+#[cfg(target_os = "linux")]
+#[test]
+fn says_why_no_window_opens() {
+    let folder = Folder::temporary();
+    folder.write("SteinsGatePatcher/config.toml", "language = \"french\"\n");
+    // Nothing of the desktop is left: no message can show there either.
+    let folders = ["HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR"].map(|name| (name, &folder.path));
+    let mut program = Command::new(env!("CARGO_BIN_EXE_SteinsGatePatcher"));
+    let end = program.env_clear().envs(folders).output().unwrap();
+    assert_eq!(end.status.code(), Some(1));
+    let words = String::from_utf8(end.stderr).unwrap();
+    assert!(words.starts_with("La fenêtre ne peut pas s’ouvrir. "), "{words}");
+}
+
 /// An agent writes requests on its input, and reads the answers on its output.
 #[test]
 fn answers_an_agent() {

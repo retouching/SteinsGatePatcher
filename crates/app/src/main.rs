@@ -21,6 +21,7 @@ mod view;
 mod widgets;
 
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
 use eframe::egui::{Context, Event, Ui, ViewportBuilder};
 
@@ -39,31 +40,32 @@ SteinsGatePatcher mcp [draft]       lets an agent translate, over the Model Cont
 SteinsGatePatcher --version         says its version
 SteinsGatePatcher --help            says this";
 
-fn main() -> eframe::Result {
+fn main() -> ExitCode {
     let mut arguments = std::env::args_os().skip(1).peekable();
     match arguments.peek().and_then(|first| first.to_str()) {
         // A version that takes the place of another one is asked this first.
         Some("--version" | "-V") => {
             println!("{NAME} {VERSION}");
-            return Ok(());
+            return ExitCode::SUCCESS;
         }
         Some("--help" | "-h") => {
-            println!("{USAGE}");
-            return Ok(());
+            answer(USAGE, false);
+            return ExitCode::SUCCESS;
         }
         Some("mcp") => {
             mcp::serve(arguments.nth(1).map(PathBuf::from));
-            return Ok(());
+            return ExitCode::SUCCESS;
         }
         Some(first) if first.starts_with('-') && !Path::new(first).exists() => {
-            eprintln!("{NAME} does not know {first}.\n\n{USAGE}");
-            std::process::exit(2);
+            answer(&format!("{NAME} does not know {first}.\n\n{USAGE}"), true);
+            return ExitCode::from(2);
         }
         _ => {}
     }
     // What the file manager opens with the program.
     let given: Vec<_> = arguments.filter_map(|path| std::path::absolute(path).ok()).collect();
     let config = Config::load();
+    let language = config.language.unwrap_or_else(Language::of_the_system);
     let (zoom, window, room) = (config.zoom() as f32 / 100.0, config.window(), config.room());
     let viewport = ViewportBuilder::default()
         .with_title(NAME)
@@ -73,7 +75,7 @@ fn main() -> eframe::Result {
         .with_maximized(window.is_maximized)
         .with_min_inner_size(view::SMALLEST);
     let options = eframe::NativeOptions { viewport, system_font_fallback: false, ..Default::default() };
-    eframe::run_native(
+    let end = eframe::run_native(
         NAME,
         options,
         Box::new(move |creation| {
@@ -88,7 +90,30 @@ fn main() -> eframe::Result {
             }
             Ok(Box::new(Window::open(&creation.egui_ctx, config, given)))
         }),
-    )
+    );
+    match end {
+        Ok(()) => ExitCode::SUCCESS,
+        // Without it, nothing at all happens after the double-click.
+        Err(error) => {
+            let words = format!("{}\n\n{error}", language.no_window());
+            eprintln!("{words}");
+            system::tell(&words, true);
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Answers in the terminal. On Windows, a program that has a window writes nowhere, unless another one reads it.
+fn answer(words: &str, is_error: bool) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        let place = if is_error { std::io::stderr().as_raw_handle() } else { std::io::stdout().as_raw_handle() };
+        if place.is_null() {
+            return system::tell(words, is_error);
+        }
+    }
+    if is_error { eprintln!("{words}") } else { println!("{words}") }
 }
 
 enum Window {
