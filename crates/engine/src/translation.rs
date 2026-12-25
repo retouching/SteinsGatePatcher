@@ -1,4 +1,5 @@
-//! A translation on disk: a folder with a `patch.toml`, or the `.zip` of one.
+//! A translation on disk: the folder where it is written, with a `patch.toml`, or the `.sgpatch` file that the players
+//! get. This file is a zip with the same files. Any zip of such a folder reads the same way, whatever its name is.
 
 use std::cell::RefCell;
 use std::fs::{self, File};
@@ -11,11 +12,13 @@ use zip::ZipArchive;
 use crate::error::{At, Error, Result};
 use crate::install::write_whole;
 
+/// Extension of the files for the players.
+pub const EXTENSION: &str = "sgpatch";
 pub const MANIFEST: &str = "patch.toml";
 /// Version of the file structure, raised when an older patcher can no longer read it.
 const FORMAT: i64 = 1;
 
-/// A repository can hold several translations, and its archive adds a folder of its own.
+/// A repository can hold several translations, and a zip of it adds a folder of its own.
 const DEPTH: usize = 2;
 /// Limits that no translation reaches, to stay responsive when given the wrong folder or file.
 const MAX_FOLDERS: usize = 500;
@@ -94,9 +97,9 @@ impl Info {
 /// Where a translation is.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Location {
-    /// Its folder, or the zip file.
+    /// Its folder, or its file.
     pub path: PathBuf,
-    /// Its folder inside the zip file, with a `/` at the end.
+    /// The folder inside of its file, with a `/` at the end if it has a name.
     inside: Option<String>,
 }
 
@@ -104,6 +107,11 @@ impl Location {
     /// A folder or a file taken as a whole, whatever it holds.
     pub fn new(path: PathBuf) -> Self {
         Self { path, inside: None }
+    }
+
+    /// A folder inside of a file, with a `/` at the end if it has a name.
+    pub(crate) fn in_a_file(path: PathBuf, folder: String) -> Self {
+        Self { path, inside: Some(folder) }
     }
 
     /// Whether it is a folder, whose files can be changed.
@@ -117,7 +125,7 @@ impl Location {
     }
 }
 
-/// Looks for translations in a folder or a zip file.
+/// Looks for translations in a folder or a file.
 pub fn find(path: &Path) -> Result<Vec<(Location, Result<Info>)>> {
     let found = if fs::metadata(path).at(path)?.is_dir() { find_in_folder(path)? } else { find_in_zip(path)? };
     if found.is_empty() { Err(Error::NotATranslation(path.to_owned())) } else { Ok(found) }
@@ -160,7 +168,7 @@ fn find_in_zip(path: &Path) -> Result<Vec<(Location, Result<Info>)>> {
     let read = |(folder, index): (String, usize)| {
         let info = read_entry(&mut zip, index, MAX_MANIFEST, path)
             .and_then(|data| Info::parse(&path.join(&folder).join(MANIFEST), &String::from_utf8_lossy(&data)));
-        (Location { path: path.to_owned(), inside: Some(folder) }, info)
+        (Location::in_a_file(path.to_owned(), folder), info)
     };
     Ok(manifests.into_iter().map(read).collect())
 }
@@ -220,19 +228,39 @@ impl Files {
 /// Files that stay with the translators: their notes, and what the studio saved from the game.
 pub const NOTES: &str = "notes.md";
 const ORIGINALS: &str = "originals/";
+/// What a translation is made of: the files that the patcher reads, and what goes with them, such as the license of a
+/// font.
+const KINDS: [&str; 7] = ["toml", "po", "png", "ttf", "otf", "md", "txt"];
 
-/// Puts a translation in a `.zip` file for the players.
+impl Files {
+    /// The files that go from the translators to the players, and back.
+    pub fn shared(&self) -> impl Iterator<Item = &str> {
+        self.list.iter().map(|(path, _)| path.as_str()).filter(|path| {
+            let name = path.rsplit('/').next().unwrap_or(path);
+            let is_known = |extension: &str| KINDS.iter().any(|kind| kind.eq_ignore_ascii_case(extension));
+            let is_ours = name.rsplit_once('.').is_none_or(|(_, extension)| is_known(extension));
+            is_ours && *path != NOTES && !path.starts_with(ORIGINALS) && is_plain(path)
+        })
+    }
+}
+
+/// Whether a path stays in its folder, with names that every system accepts.
+fn is_plain(path: &str) -> bool {
+    path.split('/').all(|name| {
+        let is_refused = |c: char| c.is_control() || r#"<>:"|?*\"#.contains(c);
+        !name.is_empty() && !name.ends_with(['.', ' ']) && !name.contains(is_refused)
+    })
+}
+
+/// Puts a translation in one file for the players.
 pub fn pack(folder: &Path, file: &Path) -> Result<()> {
     let files = Files::open(&Location::new(folder.to_owned()))?;
-    let name = folder.file_name().map_or_else(|| "translation".into(), |name| name.to_string_lossy());
     let failed = |error: zip::result::ZipError| Error::Io { path: file.to_owned(), source: error.into() };
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
-    let is_left_out = |path: &str| {
-        let extension = path.rsplit_once('.').map_or("", |(_, extension)| extension);
-        path == NOTES || path.starts_with(ORIGINALS) || ["zip", "tmp"].contains(&extension)
-    };
-    for (path, _) in files.list.iter().filter(|(path, _)| !is_left_out(path)) {
-        zip.start_file(format!("{name}/{path}"), zip::write::SimpleFileOptions::default()).map_err(failed)?;
+    // What the translation is comes first.
+    let others = files.shared().filter(|&path| path != MANIFEST);
+    for path in std::iter::once(MANIFEST).chain(others) {
+        zip.start_file(path, zip::write::SimpleFileOptions::default()).map_err(failed)?;
         zip.write_all(&files.read(path)?).at(file)?;
     }
     write_whole(zip.finish().map_err(failed)?.into_inner().as_slice(), file)
@@ -348,9 +376,9 @@ mod tests {
     }
 
     #[test]
-    fn finds_translations_in_zip_files() {
+    fn finds_translations_in_files() {
         let folder = Folder::temporary();
-        let path = folder.path.join("fr.zip");
+        let path = folder.path.join("fr.sgpatch");
         zip(
             &path,
             &[
@@ -367,8 +395,8 @@ mod tests {
         assert_eq!(files.read("text/story/SG01_01.po").unwrap(), b"scene");
         assert!(files.read("README.md").is_err());
 
-        folder.write("not.zip", "hello");
-        assert!(matches!(find(&folder.path.join("not.zip")), Err(Error::NotATranslation(_))));
+        folder.write("not.sgpatch", "hello");
+        assert!(matches!(find(&folder.path.join("not.sgpatch")), Err(Error::NotATranslation(_))));
     }
 
     #[test]
@@ -382,20 +410,42 @@ mod tests {
             ("fr/notes.md", "for us"),
             ("fr/originals/system/A.png", "from the game"),
             ("fr/text/names.po.tmp", "half"),
-            ("fr/old.zip", ""),
+            ("fr/fr-0.9.sgpatch", ""),
             ("fr/.git/config", ""),
+            ("fr/font/LICENSE", "free"),
         ] {
             folder.write(path, text);
         }
-        let zip = folder.path.join("fr-1.0.zip");
-        pack(&folder.path.join("fr"), &zip).unwrap();
+        let file = folder.path.join("fr-1.0.sgpatch");
+        pack(&folder.path.join("fr"), &file).unwrap();
         let files: Vec<_> = {
-            let zip = open_zip(&zip).unwrap();
+            let zip = open_zip(&file).unwrap();
             (0..zip.len()).map(|index| entry_name(&zip, index).unwrap()).collect()
         };
-        assert_eq!(files, ["fr/README.md", "fr/images/system/A.png", "fr/patch.toml", "fr/text/names.po"]);
-        let found = find(&zip).unwrap();
+        assert_eq!(files, ["patch.toml", "README.md", "font/LICENSE", "images/system/A.png", "text/names.po"]);
+        let found = find(&file).unwrap();
         assert_eq!(names(&found), ["Test"]);
         assert_eq!(Files::open(&found[0].0).unwrap().read("text/names.po").unwrap(), b"names");
+    }
+
+    #[test]
+    fn only_shares_what_stays_in_its_folder() {
+        let folder = Folder::temporary();
+        let path = folder.path.join("bad.sgpatch");
+        let files = [
+            ("patch.toml", INFO),
+            ("text/names.po", "names"),
+            ("../out.po", ""),
+            ("text/../../out.po", ""),
+            ("/out.po", ""),
+            ("..\\out.po", ""),
+            ("C:/out.po", ""),
+            ("text/a:b.po", ""),
+            ("text/run.exe", ""),
+            ("desktop.ini", ""),
+        ];
+        zip(&path, &files);
+        let files = Files::open(&find(&path).unwrap()[0].0).unwrap();
+        assert_eq!(files.shared().collect::<Vec<_>>(), ["patch.toml", "text/names.po"]);
     }
 }

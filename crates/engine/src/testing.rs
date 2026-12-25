@@ -249,6 +249,19 @@ pub fn game_at(root: impl Into<PathBuf>) -> crate::Game {
     crate::Game { root: root.into() }
 }
 
+/// The translation of a file that does not exist, to show it.
+pub fn file_at(path: impl Into<PathBuf>) -> crate::Location {
+    crate::Location::in_a_file(path.into(), String::new())
+}
+
+/// The file for the players of a translation of the small game.
+pub fn share(game: &crate::Game, translation: &crate::Location) -> PathBuf {
+    let project = crate::Project::open(game, &translation.path, &crate::Progress::default()).unwrap();
+    let file = translation.path.with_file_name(project.file_name());
+    project.pack(&file).unwrap();
+    file
+}
+
 /// A translation of a part of the small game.
 pub fn translation(folder: &Folder, name: &str, scene: &str) -> crate::Location {
     let info = crate::Info { name: name.into(), language: "fr".into(), version: "1".into(), ..Default::default() };

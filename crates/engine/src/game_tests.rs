@@ -383,7 +383,7 @@ fn a_full_translation_opens_in_the_studio() {
         timer(name, start);
     }
     let start = std::time::Instant::now();
-    project.pack(&folder.path.join("fr.zip")).unwrap();
+    project.pack(&folder.path.join("fr.sgpatch")).unwrap();
     timer("pack", start);
     let problems =
         project.documents().iter().flat_map(|document| &document.lines).filter(|line| line.problem.is_some());

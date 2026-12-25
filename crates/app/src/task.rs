@@ -18,6 +18,8 @@ pub enum Job {
     Restore(Game),
     /// Creates a translation in a new folder, then opens it.
     Create(Game, PathBuf, Info),
+    /// Puts the translation of a file in a new folder, then opens it.
+    Unpack(Game, Location, PathBuf),
     /// Opens the translation of a folder.
     Edit(Game, PathBuf),
 }
@@ -111,6 +113,10 @@ fn run(job: &Job, config: &Config, progress: &Progress) -> Answer {
             let created = engine::create(game, folder, info);
             return opened(created.and_then(|()| Project::open(game, folder, progress)));
         }
+        Job::Unpack(game, translation, folder) => {
+            let unpacked = engine::unpack(translation, folder);
+            return opened(unpacked.and_then(|()| Project::open(game, folder, progress)));
+        }
         Job::Edit(game, folder) => return opened(Project::open(game, folder, progress)),
         Job::Install(game, translation, info) => engine::install(game, translation, info, progress),
         Job::Restore(game) => engine::restore(game).map(|()| Report::default()),
@@ -124,6 +130,11 @@ fn run(job: &Job, config: &Config, progress: &Progress) -> Answer {
     Answer { result, found: Some(Found { game, state, translations: translations(config) }), project: None }
 }
 
+/// Whether the name of a file is that of a translation.
+pub fn is_a_translation(file: &Path) -> bool {
+    file.extension().is_some_and(|extension| extension.eq_ignore_ascii_case(engine::EXTENSION))
+}
+
 /// The translations added by the player, then those delivered next to the program.
 pub fn translations(config: &Config) -> Vec<(Location, Result<Info, Error>)> {
     let program = std::env::current_exe().ok();
@@ -134,7 +145,7 @@ pub fn translations(config: &Config) -> Vec<(Location, Result<Info, Error>)> {
         .flatten()
         .flatten()
         .map(|file| file.path())
-        .filter(|path| path.is_dir() || path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("zip")))
+        .filter(|path| path.is_dir() || is_a_translation(path))
         .collect();
     delivered.sort();
 

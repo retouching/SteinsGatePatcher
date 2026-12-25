@@ -19,11 +19,13 @@ use base64::prelude::BASE64_STANDARD;
 use image::ExtendedColorType;
 use image::codecs::jpeg::JpegEncoder;
 use serde_json::{Value, json};
-use sgp_engine::{Error, Game, Image, Location, Place, Progress, Project, Screen, find_translations};
+use sgp_engine::{Error, Game, Image, Info, Location, Place, Progress, Project, Screen, find_translations};
 
 use self::tools::{Arguments, TOOLS, Tool};
+use crate::app::is_same_version;
 use crate::config::{Config, Turns};
 use crate::language::Language;
+use crate::task;
 
 /// Versions of the protocol, the latest first. A server that only has tools is the same in all of them.
 const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -31,7 +33,8 @@ const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-
 /// What an agent reads before anything else. Some of them cut it after 2,048 bytes.
 const INSTRUCTIONS: &str = "\
 SteinsGatePatcher translates the visual novel STEINS;GATE (the English version on Steam). These tools \
-work on one translation: a folder of .po files that the window of the program shows at the same time.
+work on the draft of one translation, that the window of the program shows at the same time. \
+`export_translation` makes the .sgpatch file that players open.
 
 Start with `status`. It says what is translated, what comes next, and gives the notes of the \
 translators. Read `guide` once before you write: it explains the tags, the room that the texts have on \
@@ -246,20 +249,16 @@ impl Server {
         Ok(open)
     }
 
-    /// Opens the translation of a folder, or the only one below it.
-    fn load(&mut self, folder: &Path) -> Result<(), Refusal> {
-        let mut found = find_translations(folder)?;
-        if found.iter().any(|(location, _)| !location.is_folder()) {
-            return Err(
-                "This is a .zip file, and its texts cannot be changed. Extract it, then open its folder.".into()
-            );
-        }
+    /// Opens the translation of a folder, or the only one below it. That of a file gets a draft.
+    fn load(&mut self, path: &Path) -> Result<(), Refusal> {
+        let mut found = find_translations(path)?;
         if found.len() > 1 {
             let list: String = found.iter().map(|(location, _)| format!("\n- {}", location.path.display())).collect();
-            return Err(format!("There are several translations in this folder. Open one of them:{list}").into());
+            return Err(format!("There are several translations there. Open one of them:{list}").into());
         }
-        let (Location { path, .. }, info) = found.remove(0);
-        info?;
+        let (location, info) = found.remove(0);
+        let info = info?;
+        let path = if location.is_folder() { location.path } else { self.draft_of(&location, &info)? };
         let (game, turns) = (self.game()?, self.config.turns());
         let project = {
             let _turn = turns.game(&self.progress)?;
@@ -270,6 +269,19 @@ impl Server {
         self.config.add(&path);
         self.folder = Some(path);
         Ok(())
+    }
+
+    /// The draft that already has this version of a translation, or a new one.
+    fn draft_of(&self, file: &Location, info: &Info) -> Result<PathBuf, Refusal> {
+        let is_its_draft = |(location, theirs): &(Location, sgp_engine::Result<Info>)| {
+            location.is_folder() && theirs.as_ref().is_ok_and(|theirs| is_same_version(info, theirs))
+        };
+        if let Some((location, _)) = task::translations(&self.config).into_iter().find(is_its_draft) {
+            return Ok(location.path);
+        }
+        let folder = self.config.new_draft(info);
+        sgp_engine::unpack(file, &folder)?;
+        Ok(folder)
     }
 }
 

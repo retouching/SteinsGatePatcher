@@ -6,6 +6,7 @@ use std::process::Command;
 use std::sync::mpsc::{Receiver, channel};
 
 use eframe::egui::{Context, Id, ViewportCommand};
+use sgp_engine::EXTENSION;
 
 use crate::theme;
 
@@ -13,11 +14,11 @@ use crate::theme;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Choice {
     Game,
-    TranslationZip,
-    TranslationFolder,
-    /// The folder where a new translation goes.
-    NewTranslation,
-    /// The `.zip` file to write.
+    /// The file of a translation.
+    Translation,
+    /// The folder where one is written.
+    Folder,
+    /// The file to write for the players.
     Export,
     /// A PNG file for a picture of the game.
     Picture,
@@ -44,10 +45,10 @@ impl Chooser {
             ctx.request_repaint();
         };
         let path: Pin<Box<dyn Future<Output = Option<rfd::FileHandle>> + Send>> = match choice {
-            Choice::TranslationZip => Box::pin(dialog.add_filter("zip", &["zip"]).pick_file()),
+            Choice::Translation => Box::pin(dialog.add_filter(EXTENSION, &[EXTENSION]).pick_file()),
             Choice::Picture => Box::pin(dialog.add_filter("png", &["png"]).pick_file()),
-            Choice::Export => Box::pin(dialog.add_filter("zip", &["zip"]).set_file_name(name).save_file()),
-            Choice::Game | Choice::TranslationFolder | Choice::NewTranslation => Box::pin(dialog.pick_folder()),
+            Choice::Export => Box::pin(dialog.add_filter(EXTENSION, &[EXTENSION]).set_file_name(name).save_file()),
+            Choice::Game | Choice::Folder => Box::pin(dialog.pick_folder()),
         };
         std::thread::spawn(move || answered(pollster::block_on(path)));
         Self { choice, answer }

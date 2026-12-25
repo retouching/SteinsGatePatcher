@@ -12,7 +12,7 @@ use eframe::egui::{
 };
 use sgp_engine::{Error, Info, Location, Report, State};
 
-use crate::app::{self, Action, App, Notice, is_same, is_same_version};
+use crate::app::{self, Action, App, Notice, compare, is_same, is_same_version};
 use crate::dialogs;
 use crate::language::{self, Language};
 use crate::meter::Meter;
@@ -161,11 +161,12 @@ impl App {
     }
 }
 
-/// Shown while another window of the program is open.
-pub fn already_open(ui: &mut Ui, t: Language) {
+/// Shown while another window of the program is open, which may have been given a translation.
+pub fn already_open(ui: &mut Ui, t: Language, has_given: bool) {
     let window = ui.max_rect();
     case_front(ui, window);
-    page(ui, content(window), t.already_open(), t.already_open_help(), |_| {});
+    let help = if has_given { t.given_to_the_other() } else { t.already_open_help() };
+    page(ui, content(window), t.already_open(), help, |_| {});
 }
 
 struct View<'a> {
@@ -297,7 +298,9 @@ impl View<'_> {
         let step = |work: &str, share: f32| format!("{work} {}", t.percent(share.into()));
         match (app.work(), app.state()) {
             (Some((Job::Install(_, _, info), share)), _) => [step(t.installing(), share), info.name.clone()],
-            (Some((Job::Create(..) | Job::Edit(..), share)), _) => [step(t.opening(), share), t.studio().to_owned()],
+            (Some((Job::Create(..) | Job::Unpack(..) | Job::Edit(..), share)), _) => {
+                [step(t.opening(), share), t.studio().to_owned()]
+            }
             (Some(_), _) => [t.restoring(), t.original()].map(str::to_owned),
             (None, State::Original) => [t.original(), t.nothing_installed()].map(str::to_owned),
             (None, State::Incomplete(_)) => [t.incomplete(), t.incomplete_help()].map(str::to_owned),
@@ -315,7 +318,7 @@ impl View<'_> {
     fn announcement(&self, title: &str, detail: &str) -> String {
         match self.app.work() {
             Some((Job::Install(_, _, info), _)) => format!("{}. {}", self.t.installing(), info.name),
-            Some((Job::Create(..) | Job::Edit(..), _)) => self.t.opening().to_owned(),
+            Some((Job::Create(..) | Job::Unpack(..) | Job::Edit(..), _)) => self.t.opening().to_owned(),
             _ => format!("{title}. {detail}"),
         }
     }
@@ -341,11 +344,12 @@ impl View<'_> {
         ui.add_enabled_ui(self.app.work().is_none(), |ui| {
             page(ui, area, t.add_first(), help, |ui| {
                 widgets::line_of_buttons(ui, "add", |ui| {
-                    self.button(ui, Kind::Primary, t.choose_zip(), Action::Choose(Choice::TranslationZip));
-                    self.button(ui, Kind::Secondary, t.choose_folder(), Action::Choose(Choice::TranslationFolder));
+                    self.button(ui, Kind::Primary, t.choose_translation(), Action::Choose(Choice::Translation));
                 });
+                // For those who write one.
                 widgets::line_of_buttons(ui, "start", |ui| {
                     self.button(ui, Kind::Quiet, t.new_translation(), Action::New);
+                    self.button(ui, Kind::Quiet, t.choose_folder(), Action::Choose(Choice::Folder));
                 });
             });
         });
@@ -363,10 +367,10 @@ impl View<'_> {
                     add = widgets::explain(add, t.wait());
                 }
                 widgets::menu(&add, RectAlign::BOTTOM_END, |ui| {
-                    self.menu_item(ui, t.choose_zip(), Action::Choose(Choice::TranslationZip));
-                    self.menu_item(ui, t.choose_folder(), Action::Choose(Choice::TranslationFolder));
+                    self.menu_item(ui, t.choose_translation(), Action::Choose(Choice::Translation));
                     ui.separator();
                     self.menu_item(ui, t.new_translation(), Action::New);
+                    self.menu_item(ui, t.choose_folder(), Action::Choose(Choice::Folder));
                 });
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     let title = ui.add(Label::new(theme::strong(t.translations())).truncate());
@@ -383,7 +387,7 @@ impl View<'_> {
                 ui.spacing_mut().item_spacing.y = ROW_GAP;
                 for (number, (location, info)) in list.iter().enumerate() {
                     let name = info.as_ref().map_or_else(|_| location.name(), |info| info.name.clone());
-                    let row = row(ui, &name, &self.line_about(info), selected == Some(number));
+                    let row = row(ui, &name, &self.line_about(location, info), selected == Some(number));
                     if selected == Some(number) {
                         group.mark(ui, &row, theme::INSIDE);
                     }
@@ -399,8 +403,12 @@ impl View<'_> {
     }
 
     /// What the list says of a translation.
-    fn line_about(&self, info: &Result<Info, Error>) -> Line {
+    fn line_about(&self, location: &Location, info: &Result<Info, Error>) -> Line {
         let (app, t) = (self.app, self.t);
+        let about = |info: &Info| {
+            let facts = format!("{} · {}", language::own_name(&info.language), info.version);
+            if location.is_folder() { format!("{facts} · {}", t.a_draft()) } else { facts }
+        };
         let line = |text: &str, color, lamp| Line { text: text.to_owned(), color, lamp };
         let info = match info {
             Ok(info) => info,
@@ -533,12 +541,9 @@ impl View<'_> {
             let width = edit + if has_room { others } else { 36.0 };
             ui.add_space((ui.available_width() - width + margin).max(0.0));
             if info.is_some() {
-                let is_ready = is_free && location.is_folder();
-                let edit = theme::button_if(ui, is_ready, Kind::Secondary, t.edit(), vec2(0.0, 36.0));
+                let edit = theme::button_if(ui, is_free, Kind::Secondary, t.edit(), vec2(0.0, 36.0));
                 if edit.clicked() {
-                    self.actions.push(Action::Edit(location.path.clone()));
-                } else if !location.is_folder() {
-                    widgets::explain(edit, t.edit_help());
+                    self.actions.push(Action::Edit(location.clone()));
                 } else if !is_free {
                     widgets::explain(edit, t.wait());
                 }
@@ -698,11 +703,6 @@ fn row(ui: &mut Ui, name: &str, line: &Line, is_selected: bool) -> Response {
     if is_cut { response.on_hover_ui(|ui| _ = ui.label(format!("{name}\n{}", line.text))) } else { response }
 }
 
-/// What a translation is, in a few words.
-fn about(info: &Info) -> String {
-    format!("{} · {}", language::own_name(&info.language), info.version)
-}
-
 /// A title as large as its room lets it be.
 fn largest(ui: &Ui, title: &str, (usual, room): (f32, f32), color: Color32, runs: bool) -> LayoutJob {
     let sizes = [usual, 40.0, 32.0, 26.0].into_iter().filter(|&size| size <= usual);
@@ -785,36 +785,13 @@ impl Message {
             Notice::Installed => return None,
             Notice::Failed(error) | Notice::Unread(error) => (t.failure(error), true),
             Notice::Crashed => ([t.crashed(), t.crashed_help()].map(str::to_owned), true),
-            Notice::Forgotten { count, .. } => (t.forgotten(*count), false),
+            Notice::Forgotten { places, count } => (t.forgotten(*count, places), false),
         };
         Some(Self { words, is_bad })
     }
 }
 
-/// Compares two versions number by number: `0.10` comes after `0.9`. Some versions are made of words.
-fn compare(a: &str, b: &str) -> Option<Ordering> {
-    let numbers = |version: &str| {
-        let parts = version.trim_start_matches('v').split('.').map(|part| part.parse::<u32>().ok());
-        let mut numbers = parts.collect::<Option<Vec<_>>>()?;
-        numbers.truncate(numbers.iter().rposition(|&number| number > 0).map_or(0, |last| last + 1));
-        Some(numbers)
-    };
-    Some(numbers(a)?.cmp(&numbers(b)?))
-}
-
 /// Translations come from anyone: only links to the web are opened.
 fn is_web_address(address: &str) -> bool {
     ["https://", "http://"].iter().any(|scheme| address.starts_with(scheme))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn versions_are_compared_by_their_numbers() {
-        assert_eq!(compare("0.10", "0.9"), Some(Ordering::Greater));
-        assert_eq!(compare("v1.0", "1"), Some(Ordering::Equal));
-        assert_eq!(compare("0.7", "1.0-beta"), None);
-    }
 }

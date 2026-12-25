@@ -39,8 +39,8 @@ pub use progress::Progress;
 pub use project::{Document, Kept, Line, Menu, Original, Picture, Place, Project, Spot, find_words};
 pub use report::{Coverage, Problem, ProblemKind, Report};
 pub use screen::{Preview, Screen};
-pub use template::create;
-pub use translation::{Info, Location, find as find_translations};
+pub use template::{create, unpack};
+pub use translation::{EXTENSION, Info, Location, find as find_translations};
 
 #[cfg(test)]
 mod game_tests;

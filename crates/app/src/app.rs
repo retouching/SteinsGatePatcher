@@ -1,5 +1,6 @@
 //! State of the window, and what its buttons do.
 
+use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -32,9 +33,11 @@ pub enum Action {
     Speak(Language),
     /// Closes the message.
     Dismiss,
-    /// Opens a translation in the studio.
-    Edit(PathBuf),
-    /// Asks what a new translation is, then where it goes.
+    /// Opens a translation in the studio. One that is in a file needs a draft.
+    Edit(Location),
+    /// Makes a draft of the translation of a file, and opens it.
+    Unpack(Location, Info),
+    /// Asks what a new translation is.
     New,
     Create(Info),
     /// Goes from the studio back to the translations.
@@ -100,8 +103,6 @@ pub struct App {
     pub asked: Option<Job>,
     chooser: Option<Chooser>,
     choice: Option<Choice>,
-    /// A new translation, until its folder is chosen.
-    draft: Option<Info>,
     /// The player closed the window during the work.
     closing: bool,
     /// The window closes even if something cannot be saved.
@@ -132,7 +133,6 @@ impl App {
             asked: None,
             chooser: None,
             choice: None,
-            draft: None,
             closing: false,
             gives_up: false,
         }
@@ -154,8 +154,8 @@ impl App {
         self.reports.get(translation)
     }
 
-    /// How many translations leave the list if the player removes this one: a folder or a `.zip` file can have
-    /// several. None of them does if the player did not add it.
+    /// How many translations leave the list if the player removes this one: a folder or a file can have several.
+    /// None of them does if the player did not add it.
     pub fn leaving_with(&self, path: &Path) -> usize {
         let places: Vec<_> = self.config.translations.iter().filter(|added| path.starts_with(added)).collect();
         let is_leaving = |location: &Location| places.iter().any(|place| location.path.starts_with(place));
@@ -208,11 +208,8 @@ impl App {
             self.chooser.as_ref().and_then(|chooser| Some((chooser.choice, chooser.answer()?)))
         {
             self.chooser = None;
-            match path {
-                Some(path) => self.chosen(choice, path),
-                // The form comes back as it was.
-                None if choice == Choice::NewTranslation => self.act(ctx, Action::New),
-                None => {}
+            if let Some(path) = path {
+                self.chosen(choice, path);
             }
         }
         let (dropped, is_back, is_renewed, close) = ctx.input(|input| {
@@ -225,9 +222,7 @@ impl App {
         if is_renewed || is_back && matches!(self.notice, Some(Notice::Failed(Error::GameRunning))) && is_closed() {
             self.notice = None;
         }
-        if !dropped.is_empty() {
-            self.receive(dropped);
-        }
+        self.receive(dropped);
         if close && !self.saves_everything(ctx) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
         } else if close && self.work().is_some() {
@@ -266,8 +261,12 @@ impl App {
             job
         } else if self.is_in_studio {
             return;
-        } else if std::mem::take(&mut self.stale) {
+        } else if self.stale {
             self.config.renew();
+            // The file manager may have opened something with the program.
+            let given = self.config.take_given();
+            self.receive(given);
+            self.stale = false;
             Job::Look
         } else if let (Some(game), Some((translation, _))) = (self.game(), self.to_check()) {
             Job::Check(game.clone(), translation.clone())
@@ -293,7 +292,7 @@ impl App {
         if let Some(found) = found {
             self.show_found(found);
         }
-        if let (Some(project), Job::Create(game, ..) | Job::Edit(game, _)) = (project, &job) {
+        if let (Some(project), Job::Create(game, ..) | Job::Unpack(game, ..) | Job::Edit(game, _)) = (project, &job) {
             self.open_project(ctx, game, project);
         }
         if let Job::Check(_, translation) = &job
@@ -317,6 +316,7 @@ impl App {
                 self.form = None;
                 self.add(folder);
             }
+            (Job::Unpack(_, _, folder), Some(Ok(_))) => self.add(folder),
             (Job::Look, Some(Ok(_))) => _ = self.notice.take_if(|notice| matches!(notice, Notice::Unread(_))),
             (Job::Restore(_) | Job::Edit(..), Some(Ok(_))) => {}
         }
@@ -369,12 +369,7 @@ impl App {
                 Ok(game) => self.set_game(&game),
                 Err(error) => self.notice = Some(Notice::Failed(error)),
             },
-            Choice::TranslationZip | Choice::TranslationFolder => self.drop_file(path),
-            Choice::NewTranslation => {
-                if let (Some(game), Some(info)) = (self.game().cloned(), self.draft.take()) {
-                    self.ask(Job::Create(game, new_folder(&path, &info), info));
-                }
-            }
+            Choice::Translation | Choice::Folder => self.drop_file(path),
             Choice::Export | Choice::Picture => {
                 let Some(studio) = &mut self.studio else { return };
                 if choice == Choice::Export { studio.export(&path) } else { studio.replace_picture(&path) }
@@ -382,8 +377,11 @@ impl App {
         }
     }
 
-    /// What was dropped on the window.
-    fn receive(&mut self, dropped: Vec<PathBuf>) {
+    /// What was dropped on the window, or opened with the program.
+    pub fn receive(&mut self, dropped: Vec<PathBuf>) {
+        if dropped.is_empty() {
+            return;
+        }
         let is_behind = self.dialog.is_some();
         match self.open_studio() {
             None => {
@@ -405,7 +403,7 @@ impl App {
         }
     }
 
-    /// A file or a folder dropped on the window: a translation, or the game.
+    /// A file or a folder that someone chose or dropped: a translation, or the game.
     fn drop_file(&mut self, path: PathBuf) {
         match (find_translations(&path), Game::open(&path)) {
             (Ok(_), _) => self.add(path),
@@ -478,10 +476,28 @@ impl App {
                 self.open_dialog(ctx, Dialog::New(form));
             }
             Action::Create(info) => {
-                self.draft = Some(info);
-                self.choice = Some(Choice::NewTranslation);
+                if let Some(game) = self.game().cloned() {
+                    self.ask(Job::Create(game, self.config.new_draft(&info), info));
+                }
             }
-            Action::Edit(folder) => {
+            Action::Unpack(file, info) => {
+                if let Some(game) = self.game().cloned() {
+                    self.ask(Job::Unpack(game, file, self.config.new_draft(&info)));
+                }
+            }
+            Action::Edit(file) if !file.is_folder() => {
+                let known = self.translations().iter().find(|(location, _)| *location == file);
+                let Some(info) = known.and_then(|(_, info)| info.as_ref().ok()).cloned() else { return };
+                match self.draft_of(&info) {
+                    None => self.act(ctx, Action::Unpack(file, info)),
+                    // The draft has what the file has, and maybe more.
+                    Some((draft, theirs)) if compare(&theirs.version, &info.version).is_some_and(Ordering::is_ge) => {
+                        self.act(ctx, Action::Edit(draft));
+                    }
+                    Some(draft) => self.open_dialog(ctx, Dialog::OtherDraft { draft, file: (file, info) }),
+                }
+            }
+            Action::Edit(Location { path: folder, .. }) => {
                 let is_open = self.studio.as_ref().is_some_and(|studio| studio.folder() == folder);
                 if is_open {
                     self.is_in_studio = true;
@@ -506,6 +522,15 @@ impl App {
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             }
         }
+    }
+
+    /// The draft of a translation: the one of the same version if there are several.
+    fn draft_of(&self, info: &Info) -> Option<(Location, Info)> {
+        let drafts = self.translations().iter().filter(|(location, _)| location.is_folder());
+        let drafts = drafts.filter_map(|(location, theirs)| Some((location, theirs.as_ref().ok()?)));
+        let mut drafts: Vec<_> = drafts.filter(|(_, theirs)| is_same(info, theirs)).collect();
+        drafts.sort_by_key(|(_, theirs)| theirs.version != info.version);
+        drafts.first().map(|&(location, info)| (location.clone(), info.clone()))
     }
 
     fn act_in_studio(&mut self, ctx: &Context, action: &Action) {
@@ -580,7 +605,7 @@ impl App {
         if let Some(choice) = self.choice.take()
             && self.chooser.is_none()
         {
-            let file = self.studio.as_ref().map(|studio| studio.project.zip_name()).unwrap_or_default();
+            let file = self.studio.as_ref().map(|studio| studio.project.file_name()).unwrap_or_default();
             self.chooser = Some(Chooser::open(choice, self.language.choice(choice), &file, ctx, window));
         }
     }
@@ -591,13 +616,6 @@ pub fn main_button() -> Id {
     Id::unique("main button")
 }
 
-/// A folder that does not exist yet, for a new translation.
-fn new_folder(parent: &Path, info: &Info) -> PathBuf {
-    let name = format!("steins-gate-{}", info.language.to_lowercase());
-    let names = std::iter::once(name.clone()).chain((2..).map(|number| format!("{name}-{number}")));
-    names.map(|name| parent.join(name)).find(|folder| !folder.exists()).expect("there is always a free name")
-}
-
 /// Whether two translations are two versions of the same one.
 pub fn is_same(a: &Info, b: &Info) -> bool {
     (&a.name, &a.language) == (&b.name, &b.language)
@@ -605,4 +623,27 @@ pub fn is_same(a: &Info, b: &Info) -> bool {
 
 pub fn is_same_version(a: &Info, b: &Info) -> bool {
     is_same(a, b) && a.version == b.version
+}
+
+/// Compares two versions number by number: `0.10` comes after `0.9`. Some versions are made of words.
+pub fn compare(a: &str, b: &str) -> Option<Ordering> {
+    let numbers = |version: &str| {
+        let parts = version.trim_start_matches('v').split('.').map(|part| part.parse::<u32>().ok());
+        let mut numbers = parts.collect::<Option<Vec<_>>>()?;
+        numbers.truncate(numbers.iter().rposition(|&number| number > 0).map_or(0, |last| last + 1));
+        Some(numbers)
+    };
+    Some(numbers(a)?.cmp(&numbers(b)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions_are_compared_by_their_numbers() {
+        assert_eq!(compare("0.10", "0.9"), Some(Ordering::Greater));
+        assert_eq!(compare("v1.0", "1"), Some(Ordering::Equal));
+        assert_eq!(compare("0.7", "1.0-beta"), None);
+    }
 }

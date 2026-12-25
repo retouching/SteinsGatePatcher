@@ -9,7 +9,6 @@ use sgp_engine::{
 use super::texts::Count;
 use super::tools::Arguments;
 use super::{Answer, ENGLISH, Refusal, Server, full_path, said};
-use crate::app::is_same;
 use crate::dialogs::Form;
 use crate::task;
 
@@ -61,8 +60,7 @@ fn write_translations(out: &mut String, server: &Server) {
             Ok(info) => write!(out, "- {} ({}, {})", info.name, info.language, info.version),
             Err(_) => write!(out, "- {}", location.name()),
         };
-        let note = if location.is_folder() { "" } else { ", to extract first" };
-        let _ = writeln!(out, ": {}{note}", location.path.display());
+        let _ = writeln!(out, ": {}", location.path.display());
     }
 }
 
@@ -113,13 +111,14 @@ fn shares(sections: &[(Section, Coverage)]) -> String {
 }
 
 pub fn open_translation(server: &mut Server, arguments: &Arguments) -> Answer {
-    server.load(&full_path(arguments.needed("folder")))?;
+    server.load(&full_path(arguments.needed("path")))?;
     status(server, arguments)
 }
 
 pub fn create_translation(server: &mut Server, arguments: &Arguments) -> Answer {
     let form = Form::blank();
-    let (info, folder) = (edited(form, arguments)?, full_path(arguments.needed("folder")));
+    let info = edited(form, arguments)?;
+    let folder = arguments.text("folder").map_or_else(|| server.config.new_draft(&info), full_path);
     let game = server.game()?;
     {
         let _turn = server.config.turns().game(&server.progress)?;
@@ -219,20 +218,14 @@ fn problems<'a>(project: &'a Project, report: &'a Report) -> Vec<(String, &'a Pr
     texts.chain(files.map(|problem| (crate::language::place(problem), &problem.kind))).collect()
 }
 
-pub fn export_zip(server: &mut Server, arguments: &Arguments) -> Answer {
+pub fn export_translation(server: &mut Server, arguments: &Arguments) -> Answer {
     let project = &server.open()?.project;
-    let name = project.zip_name();
-    let file = match arguments.text("file").map(full_path) {
-        Some(folder) if folder.is_dir() => folder.join(name),
-        Some(file) => file,
-        None => project.folder().with_file_name(name),
-    };
-    if file.extension().is_none_or(|extension| !extension.eq_ignore_ascii_case("zip")) {
-        return Err("The name of the file must end with .zip.".into());
+    let path = full_path(arguments.needed("path"));
+    let file = if path.is_dir() { path.join(project.file_name()) } else { path };
+    if !task::is_a_translation(&file) {
+        return Err("The name of the file must end with .sgpatch.".into());
     }
-    let is_ours = |info: &engine::Result<Info>| info.as_ref().is_ok_and(|info| is_same(info, project.info()));
-    let is_former = || engine::find_translations(&file).is_ok_and(|found| found.iter().any(|(_, info)| is_ours(info)));
-    if file.exists() && !is_former() {
+    if file.exists() && !project.is_in(&file) {
         return Err(format!("{} exists, and is not this translation. Choose another name.", file.display()).into());
     }
     project.pack(&file)?;

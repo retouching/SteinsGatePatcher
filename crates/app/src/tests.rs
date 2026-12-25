@@ -19,6 +19,7 @@ use sgp_engine::{
 
 use crate::app::{App, Notice};
 use crate::config::Config;
+use crate::dialogs::{Dialog, Form};
 use crate::language::Language;
 use crate::studio::{Part, Set, Studio};
 use crate::system::Choice;
@@ -46,6 +47,7 @@ impl Bench {
         config.language = Some(language);
         config.game = Some(self.game.root().to_owned());
         config.translations = translations;
+        config.drafts = self.folder.path.join("drafts");
         App::new(config)
     }
 }
@@ -260,12 +262,9 @@ fn creates_a_translation_and_shares_it() {
     window.key_press(Key::Tab);
     window.run_steps(2);
     write(&mut window, "pt-BR");
-    click(&mut window, "Choose where to put it…");
-    let place = bench.folder.path.join("translations");
-    window.state_mut().chosen(Choice::NewTranslation, place.clone());
-    window.step();
+    click(&mut window, "Start");
     wait_for_the_studio(&mut window);
-    let folder = place.join("steins-gate-pt-br");
+    let folder = bench.folder.path.join("drafts/steins-gate-pt-br");
     assert!(folder.join("text/story/00-prologue/SG00_01.po").is_file());
     assert!(window.get_by_label("Install").accesskit_node().is_disabled(), "there is nothing to install yet");
 
@@ -283,17 +282,23 @@ fn creates_a_translation_and_shares_it() {
     assert!(tells(&window, "missing.png"));
     click(&mut window, "Close");
 
-    window.state_mut().chosen(Choice::Export, bench.folder.path.join("missing/translation.zip"));
+    window.state_mut().chosen(Choice::Export, bench.folder.path.join("missing/translation.sgpatch"));
     window.run_steps(4);
     window.get_by_label("The export failed");
     assert!(tells(&window, "missing does not exist. Choose another one."));
     click(&mut window, "Close");
-    let zip = bench.folder.path.join(window.state().studio.as_ref().unwrap().project.zip_name());
-    assert!(zip.ends_with("steins-gate-pt-br-0.1.zip"));
-    window.state_mut().chosen(Choice::Export, zip.clone());
+    // Someone who writes the name without its extension.
+    let file = bench.folder.path.join(studio(&window).project.file_name());
+    assert!(file.ends_with("steins-gate-pt-br-0.1.sgpatch"));
+    std::fs::write(&file, "something else").unwrap();
+    window.state_mut().chosen(Choice::Export, file.with_extension(""));
     window.run_steps(4);
-    assert!(tells(&window, "steins-gate-pt-br-0.1.zip is in the folder"));
-    let found = sgp_engine::find_translations(&zip).unwrap();
+    assert!(tells(&window, "Another file has this name"));
+    std::fs::remove_file(&file).unwrap();
+    window.state_mut().chosen(Choice::Export, file.with_extension(""));
+    window.run_steps(4);
+    assert!(tells(&window, "steins-gate-pt-br-0.1.sgpatch is in the folder"));
+    let found = sgp_engine::find_translations(&file).unwrap();
     assert_eq!(found[0].1.as_ref().unwrap().name, "STEINS;GATE em português");
 
     // The picture comes back as easily as it left.
@@ -305,7 +310,67 @@ fn creates_a_translation_and_shares_it() {
     click(&mut window, "Back to the original");
     click(&mut window, "Back to the translations");
     settle(&mut window);
-    window.get_by_label("STEINS;GATE em português, Português (Brasil) · 0.1");
+    window.get_by_label("STEINS;GATE em português, Português (Brasil) · 0.1 · draft");
+}
+
+/// The translation of a file is written in a draft. The file never changes by itself.
+#[test]
+fn changes_a_shared_translation_in_a_draft() {
+    let bench = Bench::new();
+    let source = testing::translation(&bench.folder, "Esperanto", SCENE);
+    let file = testing::share(&bench.game, &source);
+    let shared = std::fs::read(&file).unwrap();
+    let mut app = bench.app(Language::English, vec![]);
+    // The file manager opened it with the program.
+    app.receive(vec![file.clone()]);
+    let mut window = open(app, USUAL, true);
+    settle(&mut window);
+    window.get_by_label("Esperanto, Français · 1");
+    click(&mut window, "Edit the texts");
+    wait_for_the_studio(&mut window);
+    let draft = bench.folder.path.join("drafts/steins-gate-fr");
+    assert_eq!(studio(&window).folder(), draft);
+    write(&mut window, "J’ouvre.");
+    click(&mut window, "Back to the translations");
+    settle(&mut window);
+    assert_eq!(std::fs::read(&file).unwrap(), shared);
+    assert_eq!(window.state().selected, Some(Location::new(draft.clone())));
+    window.get_by_label("Esperanto, Français · 1 · draft");
+
+    // The next day, the same draft opens again.
+    window.state_mut().studio = None;
+    click(&mut window, "Esperanto, Français · 1");
+    settle(&mut window);
+    click(&mut window, "Edit the texts");
+    wait_for_the_studio(&mut window);
+    assert_eq!(studio(&window).folder(), draft);
+    assert_eq!(studio(&window).project.line(Place { file: 0, line: 1 }).translation, "J’ouvre.");
+    click(&mut window, "Back to the translations");
+    settle(&mut window);
+
+    // A newer file asks what to go on from.
+    let info = String::from_utf8(bench.folder.read("Esperanto/patch.toml")).unwrap();
+    bench.folder.write("Esperanto/patch.toml", info.replace("version = \"1\"", "version = \"2\""));
+    let newer = testing::share(&bench.game, &source);
+    drop_on(&mut window, &newer);
+    settle(&mut window);
+    let ask = |window: &mut Harness<'_, App>| {
+        click(window, "Esperanto, Français · 2");
+        settle(window);
+        click(window, "Edit the texts");
+        assert!(matches!(window.state().dialog, Some(Dialog::OtherDraft { .. })));
+    };
+    ask(&mut window);
+    click(&mut window, "Open my draft");
+    wait_for_the_studio(&mut window);
+    assert_eq!(studio(&window).folder(), draft);
+    click(&mut window, "Back to the translations");
+    settle(&mut window);
+    ask(&mut window);
+    click(&mut window, "Start from the file");
+    wait_for_the_studio(&mut window);
+    assert_eq!(studio(&window).folder(), bench.folder.path.join("drafts/steins-gate-fr-2"));
+    assert_eq!(studio(&window).project.info().version, "2");
 }
 
 #[test]
@@ -316,7 +381,7 @@ fn the_keyboard_is_enough() {
     settle(&mut window);
     assert_named(&window);
     window.get_by_label("Add").focus();
-    press(&mut window, &[Key::Enter, Key::ArrowDown, Key::ArrowDown, Key::ArrowDown, Key::Enter]);
+    press(&mut window, &[Key::Enter, Key::ArrowDown, Key::ArrowDown, Key::Enter]);
     assert_eq!(focused(&window), "Name", "the first field of a new translation");
     assert!(window.query_by_label("Start a translation…").is_none(), "the menu is closed");
     press(&mut window, &[Key::Escape]);
@@ -325,7 +390,7 @@ fn the_keyboard_is_enough() {
     // Escape closes what is in front, one thing at a time.
     window.state_mut().notice = Some(Notice::Failed(Error::GameRunning));
     press(&mut window, &[Key::Enter, Key::Escape]);
-    assert!(window.query_by_label("Choose a folder…").is_none());
+    assert!(window.query_by_label("Choose a translation folder…").is_none());
     window.get_by_label("The game is open");
     press(&mut window, &[Key::Escape]);
     assert!(window.query_by_label("The game is open").is_none());
@@ -414,7 +479,7 @@ fn takes_a_translation_out_of_the_list_and_back() {
     click(&mut window, "Remove from the list");
     settle(&mut window);
     assert!(window.query_by_label_contains("Esperanto, ").is_none());
-    assert!(tells(&window, "Its files stay on your computer."));
+    assert!(tells(&window, "Nothing was deleted: "));
     click(&mut window, "Put it back");
     settle(&mut window);
     window.get_by_label_contains("Esperanto, ");
@@ -440,8 +505,6 @@ fn a_form_says_what_it_lacks_and_loses_nothing() {
     press(&mut window, &[Key::Tab]);
     write(&mut window, "Português (Brasil)");
     press(&mut window, &[Key::Enter]);
-    window.state_mut().chosen(Choice::NewTranslation, bench.folder.path.join("translations"));
-    window.step();
     wait_for_the_studio(&mut window);
     let info = studio(&window).project.info().clone();
     assert_eq!([info.name, info.language], ["STEINS;GATE in Esperanto", "pt-BR"]);
@@ -783,7 +846,7 @@ fn some_actions_wait_for_the_end_of_the_work() {
     let is_off = |window: &Harness<'_, App>, label: &str| window.get_by_label(label).accesskit_node().is_disabled();
     assert!(["Add", "Edit the texts", "Install"].iter().all(|label| is_off(&window, label)));
     click(&mut window, "Add");
-    assert!(window.query_by_label("Choose a .zip file…").is_none());
+    assert!(window.query_by_label("Choose a .sgpatch file…").is_none());
     click(&mut window, "More actions");
     assert!(is_off(&window, "Remove from the list"));
     assert!(!is_off(&window, "Open the folder"));
@@ -906,7 +969,19 @@ fn pictures_of_the_window() {
         still("large-fr", French, vec2(1920.0, 1080.0), |_| {}),
         still("failed-fr", French, USUAL, |app| app.notice = Some(Notice::Failed(Error::GameRunning))),
         still("success-fr", French, USUAL, |app| app.notice = Some(Notice::Installed)),
-        still("unreadable-fr", French, USUAL, |app| app.selected = Some(place("Téléchargements/brouillon.zip"))),
+        still("unreadable-fr", French, USUAL, |app| {
+            app.selected = Some(shared("Téléchargements/steins-gate-es-2.0.sgpatch"));
+        }),
+        still("drafts-fr", French, USUAL, add_a_draft),
+        still("other-draft-fr", French, USUAL, |app| {
+            add_a_draft(app);
+            let list = &app.found.as_ref().unwrap().translations;
+            let [file, draft] =
+                [0, 3].map(|number: usize| (list[number].0.clone(), list[number].1.as_ref().unwrap().clone()));
+            app.selected = Some(file.0.clone());
+            app.dialog = Some(Dialog::OtherDraft { draft, file });
+        }),
+        still("new-usual-fr", French, USUAL, |app| app.dialog = Some(Dialog::New(Form::blank()))),
         still("no-game-fr", French, USUAL, |app| app.found.as_mut().unwrap().game = None),
         still("no-translation-fr", French, USUAL, |app| {
             let found = app.found.as_mut().unwrap();
@@ -920,11 +995,7 @@ fn pictures_of_the_window() {
         }),
         still("installing-fr", French, USUAL, |app| {
             let game = app.game().unwrap().clone();
-            app.asked = Some(Job::Install(
-                game,
-                place("Traductions/steins-gate-fr"),
-                sample("STEINS;GATE en français", "fr", "0.7"),
-            ));
+            app.asked = Some(Job::Install(game, shared(FRENCH), sample("STEINS;GATE en français", "fr", "0.7")));
         }),
         played(
             "menu-fr",
@@ -973,15 +1044,17 @@ fn pictures_of_the_window() {
 
 fn draw(bench: &Bench, picture: &Picture, folder: &Path) {
     let french = sample("STEINS;GATE en français", "fr", "0.7");
-    let list = ["Traductions", "Téléchargements/brouillon.zip"].map(|path| place(path).path);
+    let brazilian = "Téléchargements/steins-gate-pt-br-1.2.sgpatch";
+    let spanish = "Téléchargements/steins-gate-es-2.0.sgpatch";
+    let list = [FRENCH, brazilian, spanish, DRAFT].map(|path| shared(path).path);
     let mut app = bench.app(picture.language, list.to_vec());
     app.found = Some(Found {
         game: Some(testing::game_at(r"C:\Program Files (x86)\Steam\steamapps\common\STEINS;GATE")),
         state: State::Translated(Installed { translation: french.clone(), share: 0.571_046 }),
         translations: vec![
-            (place("Traductions/steins-gate-fr"), Ok(french)),
-            (place("Traductions/steins-gate-pt-br.zip"), Ok(sample("Tradução brasileira", "pt-BR", "1.2"))),
-            (place("Téléchargements/brouillon.zip"), Err(Error::NewerFormat("patch.toml".into()))),
+            (shared(FRENCH), Ok(french)),
+            (shared(brazilian), Ok(sample("Tradução brasileira", "pt-BR", "1.2"))),
+            (shared(spanish), Err(Error::NewerFormat("patch.toml".into()))),
         ],
     });
     let share = |translated| Coverage { translated, total: 1000 };
@@ -992,8 +1065,11 @@ fn draw(bench: &Bench, picture: &Picture, folder: &Path) {
         (Section::Tips, share(0)),
         (Section::Boards, share(310)),
     ];
-    app.selected = Some(place("Traductions/steins-gate-fr"));
-    app.reports.insert(place("Traductions/steins-gate-fr"), Ok(Report { sections, pictures: 12, problems: vec![] }));
+    app.selected = Some(shared(FRENCH));
+    let report = |sections| Ok(Report { sections, pictures: 12, problems: vec![] });
+    let draft: Vec<_> = sections.iter().map(|&(section, _)| (section, share(1000))).collect();
+    app.reports.insert(shared(FRENCH), report(sections));
+    app.reports.insert(at_home(DRAFT), report(draft));
     (picture.set)(&mut app);
     let mut window = open(app, picture.size, false);
     while !window.state().meter.is_drawn() {
@@ -1097,12 +1173,13 @@ fn pictures_of_the_studio() {
             continue;
         }
         // What a scene writes is not for the next one.
-        let copy = Folder::temporary();
+        let (copy, data) = (Folder::temporary(), Folder::temporary());
         copy_folder(&source, &copy.path);
         let mut config = Config::default();
         config.language = Some(language);
         config.game = Some(game.root().to_owned());
         config.translations = vec![copy.path.clone()];
+        config.drafts = data.path.join("drafts");
         let mut window = open(App::new(config), size, true);
         settle(&mut window);
         window.get_by_label(language.edit()).click();
@@ -1173,8 +1250,23 @@ fn copy_folder(from: &Path, to: &Path) {
     }
 }
 
-fn place(path: &str) -> Location {
+const FRENCH: &str = "Téléchargements/steins-gate-fr-0.7.sgpatch";
+const DRAFT: &str = ".local/share/SteinsGatePatcher/drafts/steins-gate-fr";
+
+fn at_home(path: &str) -> Location {
     Location::new(std::env::home_dir().unwrap().join(path))
+}
+
+/// The translation of a file.
+fn shared(path: &str) -> Location {
+    testing::file_at(at_home(path).path)
+}
+
+/// Someone writes the next version of the translation.
+fn add_a_draft(app: &mut App) {
+    let draft = (at_home(DRAFT), Ok(sample("STEINS;GATE en français", "fr", "0.8")));
+    app.selected = Some(draft.0.clone());
+    app.found.as_mut().unwrap().translations.push(draft);
 }
 
 fn sample(name: &str, language: &str, version: &str) -> Info {
@@ -1190,7 +1282,7 @@ fn sample(name: &str, language: &str, version: &str) -> Info {
 
 fn find_problems(app: &mut App) {
     let problem = |file: &str, line, kind| Problem { file: file.into(), line, kind };
-    let Some(Ok(report)) = app.reports.get_mut(&place("Traductions/steins-gate-fr")) else { unreachable!() };
+    let Some(Ok(report)) = app.reports.get_mut(&shared(FRENCH)) else { unreachable!() };
     report.problems = vec![
         problem("text/story/01-prologue/SG01_02.po", 214, ProblemKind::UnknownTag("tp".into())),
         problem("images/system/TITLE.png", 0, ProblemKind::PictureSize((1920, 1080), (1280, 720))),

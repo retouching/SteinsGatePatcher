@@ -10,17 +10,21 @@ mod view;
 mod viewer;
 
 use std::collections::{HashMap, HashSet};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use eframe::egui::{Color32, Context, Rect, TextureHandle, TextureOptions};
-use sgp_engine::{Coverage, Error, Game, Info, Kept, Line, Place, Preview, ProblemKind, Project, Result, Section};
+use sgp_engine::{
+    Coverage, EXTENSION, Error, Game, Info, Kept, Line, Place, Preview, ProblemKind, Project, Result, Section,
+};
 
 use self::gallery::{Gallery, Wanted as WantedPictures};
 use self::menus::Thumbnails;
 pub use self::view::{BAR, GLASS, View, state};
 use self::viewer::{Drawn, Lit, Subject, Viewer};
 use crate::config::Turns;
+use crate::task::is_a_translation;
 
 /// Time without a change before the texts are saved, in seconds.
 const PAUSE: f64 = 1.5;
@@ -93,7 +97,7 @@ pub enum Message {
     Unread(Error),
     /// Something that was typed is not on the disk. `Studio::unsaved` tells why.
     NotSaved,
-    /// The translation could not go in a `.zip` file.
+    /// The translation could not go in a file for the players.
     NotExported(Error),
     /// A picture cannot take the place of the one of the game.
     Refused(ProblemKind),
@@ -796,12 +800,20 @@ impl Studio {
         });
     }
 
-    /// Puts the translation in a `.zip` file for the players.
-    pub fn export(&mut self, file: &Path) {
+    /// Puts the translation in a file for the players.
+    pub fn export(&mut self, chosen: &Path) {
         self.save();
         if self.is_saved() {
-            self.message = Some(match self.project.pack(file) {
-                Ok(()) => Message::Written(file.to_owned()),
+            let file = with_its_extension(chosen);
+            // The chooser asked before it gave the name of a file that exists, but not for the name with its extension.
+            let is_taken = file != chosen && file.exists() && !self.project.is_in(&file);
+            let result = if is_taken {
+                Err(Error::Io { path: file.clone(), source: ErrorKind::AlreadyExists.into() })
+            } else {
+                self.project.pack(&file)
+            };
+            self.message = Some(match result {
+                Ok(()) => Message::Written(file),
                 Err(error) => Message::NotExported(error),
             });
         }
@@ -1016,6 +1028,17 @@ fn texts_of(project: &Project, set: Set) -> Box<dyn DoubleEndedIterator<Item = P
 fn start_of(project: &Project, set: Set) -> Place {
     let first = texts_of(project, set).find(|&place| is_to_do(project, place));
     first.or_else(|| texts_of(project, set).next()).unwrap_or(Place { file: 0, line: 0 })
+}
+
+/// Some choosers leave the extension out of a name that was typed.
+fn with_its_extension(file: &Path) -> PathBuf {
+    if is_a_translation(file) {
+        return file.to_owned();
+    }
+    let mut path = file.as_os_str().to_owned();
+    path.push(".");
+    path.push(EXTENSION);
+    path.into()
 }
 
 /// The texts of a file.

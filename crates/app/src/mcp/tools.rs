@@ -185,7 +185,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "save_picture",
         title: "Save a picture as a PNG file",
-        description: "Saves a picture of the game in the originals folder of the translation, at its full size, to draw another one from it. This folder stays out of the .zip for the players.",
+        description: "Saves a picture of the game in the originals folder of the translation, at its full size, to draw another one from it. This folder stays out of the file for the players.",
         effect: Effect::Writes,
         fields: &[
             PICTURE,
@@ -248,16 +248,16 @@ pub const TOOLS: &[Tool] = &[
         run: translation::check,
     },
     Tool {
-        name: "export_zip",
-        title: "Make the .zip for the players",
-        description: "Puts the translation in a .zip file that players add to SteinsGatePatcher. The notes and the originals folder stay out of it.",
+        name: "export_translation",
+        title: "Make the file for the players",
+        description: "Puts the translation in a .sgpatch file, that players open with SteinsGatePatcher. The notes and the originals folder stay out of it.",
         effect: Effect::Writes,
-        fields: &[optional(
-            "file",
+        fields: &[needed(
+            "path",
             Kind::Text,
-            "Path of the .zip file. The default is next to the folder of the translation, with its version in the name.",
+            "Where the user wants it: a folder that exists, or the path of the .sgpatch file.",
         )],
-        run: translation::export_zip,
+        run: translation::export_translation,
     },
     Tool {
         name: "install",
@@ -278,18 +278,17 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "open_translation",
         title: "Open a translation",
-        description: "Opens the translation of a folder. All the other tools then work on it.",
-        effect: Effect::None,
-        fields: &[needed("folder", Kind::Text, "The folder that has its patch.toml.")],
+        description: "Opens a translation. All the other tools then work on it. The texts of a .sgpatch file go in a draft of the studio, and the file does not change until export_translation.",
+        effect: Effect::Writes,
+        fields: &[needed("path", Kind::Text, "Its .sgpatch file, or the folder that has its patch.toml.")],
         run: translation::open_translation,
     },
     Tool {
         name: "create_translation",
         title: "Create a translation",
-        description: "Creates a translation in a new folder, with all the texts of the game ready to translate, and opens it.",
+        description: "Creates a translation with all the texts of the game ready to translate, and opens it.",
         effect: Effect::Writes,
         fields: &[
-            needed("folder", Kind::Text, "Path of the folder. It must be empty, or not exist yet."),
             needed(
                 "name",
                 Kind::Text,
@@ -297,6 +296,11 @@ pub const TOOLS: &[Tool] = &[
             ),
             needed("language", Kind::Text, LANGUAGE),
             optional("authors", Kind::Text, AUTHORS),
+            optional(
+                "folder",
+                Kind::Text,
+                "Where to write it, only if the user wants it in a place of their own, such as a Git repository. The folder must be empty, or not exist yet. The default is a draft of the studio.",
+            ),
         ],
         run: translation::create_translation,
     },

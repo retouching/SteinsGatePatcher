@@ -10,14 +10,14 @@ fn answers_on_its_output() {
     let folder = Folder::temporary();
     let game = testing::game(&folder);
     let translation = testing::translation(&folder, "Esperanto", "");
-    // Its own settings, away from those of the user.
+    // Its own settings and drafts, away from those of the user.
     let settings = format!("game = '{}'\n", game.root().display());
     folder.write("settings/SteinsGatePatcher/config.toml", settings);
     let mut program = Command::new(env!("CARGO_BIN_EXE_SteinsGatePatcher"))
         .arg("mcp")
         .arg(&translation.path)
-        .env("XDG_CONFIG_HOME", folder.path.join("settings"))
-        .env("APPDATA", folder.path.join("settings"))
+        .envs(["XDG_CONFIG_HOME", "APPDATA"].map(|name| (name, folder.path.join("settings"))))
+        .envs(["XDG_DATA_HOME", "LOCALAPPDATA"].map(|name| (name, folder.path.join("data"))))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()

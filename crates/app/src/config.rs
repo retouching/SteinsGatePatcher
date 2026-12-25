@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use sgp_engine::{Game, Progress, Result};
+use sgp_engine::{Game, Info, Progress, Result};
 
 use crate::language::Language;
 
@@ -18,32 +18,40 @@ pub struct Config {
     pub language: Option<Language>,
     /// Folder of the game, when the player chose it.
     pub game: Option<PathBuf>,
-    /// Translations added by the player: folders and zip files.
+    /// Translations added by the player: files, and the folders where some are written.
     pub translations: Vec<PathBuf>,
+    /// What the program was asked to open while its window was already there. The window takes it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    given: Vec<PathBuf>,
     /// The last text opened in the studio, for each translation: its file and its number.
     last: BTreeMap<String, (String, usize)>,
     /// Where the settings are saved.
     #[serde(skip)]
     file: Option<PathBuf>,
+    /// Where the studio keeps its drafts. A translation is written there, and only goes in a file to be shared.
+    #[serde(skip)]
+    pub drafts: PathBuf,
 }
 
 impl Config {
     /// A missing or damaged file gives the default settings.
     pub fn load() -> Self {
         let file = folder().map(|folder| folder.join("config.toml"));
-        let text = file.as_ref().and_then(|file| fs::read_to_string(file).ok()).unwrap_or_default();
-        Self { file, ..toml::from_str(&text).unwrap_or_default() }
+        let mut config = Self { file, drafts: drafts(), ..Self::default() };
+        config.renew();
+        config
     }
 
-    /// Reads the settings again: an agent may have changed them.
+    /// Reads the settings again: an agent may have changed them. They stay as they are if the file cannot be read.
     pub fn renew(&mut self) {
-        if self.file.is_some() {
-            *self = Self::load();
-        }
+        let Some(text) = self.file.as_ref().and_then(|file| fs::read_to_string(file).ok()) else { return };
+        let read = toml::from_str(&text).unwrap_or_default();
+        *self = Self { file: self.file.take(), drafts: std::mem::take(&mut self.drafts), ..read };
     }
 
     /// Changes the settings, as they are now on the disk.
     pub fn change(&mut self, change: impl FnOnce(&mut Self)) {
+        let _turn = self.turns().settings();
         self.renew();
         change(self);
         self.save();
@@ -63,11 +71,35 @@ impl Config {
         self.game.as_deref().and_then(|folder| Game::open(folder).ok()).or_else(Game::find)
     }
 
+    /// The folder of a new draft, which does not exist yet.
+    pub fn new_draft(&self, info: &Info) -> PathBuf {
+        let name = format!("steins-gate-{}", info.language.to_lowercase());
+        let names = std::iter::once(name.clone()).chain((2..).map(|number| format!("{name}-{number}")));
+        let mut folders = names.map(|name| self.drafts.join(name));
+        folders.find(|folder| !folder.exists()).expect("there is always a free name")
+    }
+
     /// Adds a translation to the list of the player.
     pub fn add(&mut self, path: &Path) {
         if !self.translations.iter().any(|known| known == path) {
             self.change(|config| config.translations.push(path.to_owned()));
         }
+    }
+
+    /// Leaves something to open to the window that is already there.
+    pub fn give(&mut self, paths: Vec<PathBuf>) {
+        if !paths.is_empty() {
+            self.change(|config| config.given.extend(paths));
+        }
+    }
+
+    /// Takes what another launch of the program left.
+    pub fn take_given(&mut self) -> Vec<PathBuf> {
+        let mut given = Vec::new();
+        if !self.given.is_empty() {
+            self.change(|config| given = std::mem::take(&mut config.given));
+        }
+        given
     }
 
     /// The last text opened in the studio for a translation.
@@ -106,11 +138,21 @@ impl Turns {
         self.wait("game.lock", || progress.check())
     }
 
-    /// To write the texts of a translation. It takes an instant: a program that keeps its turn is stuck.
+    /// To write the texts of a translation.
     pub fn texts(&self) -> Turn {
+        self.brief("texts.lock")
+    }
+
+    /// To change the settings. The file manager can start the program several times at once.
+    fn settings(&self) -> Turn {
+        self.brief("settings.lock")
+    }
+
+    /// For what takes an instant: a program that keeps its turn is stuck.
+    fn brief(&self, name: &str) -> Turn {
         let start = Instant::now();
         let is_patient = || if start.elapsed() < Duration::from_secs(3) { Ok(()) } else { Err(()) };
-        self.wait("texts.lock", is_patient).unwrap_or(Turn { _file: None })
+        self.wait(name, is_patient).unwrap_or(Turn { _file: None })
     }
 
     /// Waits until the other programs are done, or until `check` fails.
@@ -144,21 +186,36 @@ impl Lock {
 
 /// The folder of the settings, created if needed.
 fn folder() -> Option<PathBuf> {
-    let variable = |name: &str| std::env::var_os(name).map(PathBuf::from).filter(|path| path.is_absolute());
-    let parent = if cfg!(windows) {
-        variable("APPDATA")?
-    } else if cfg!(target_os = "macos") {
-        std::env::home_dir()?.join("Library/Application Support")
-    } else {
-        variable("XDG_CONFIG_HOME").or_else(|| Some(std::env::home_dir()?.join(".config")))?
-    };
-    let folder = parent.join(FOLDER);
+    let folder = place("APPDATA", "XDG_CONFIG_HOME", ".config")?.join(FOLDER);
     fs::create_dir_all(&folder).ok()?;
     Some(folder)
 }
 
+/// The folder of the drafts, which is created with the first one.
+fn drafts() -> PathBuf {
+    let place = place("LOCALAPPDATA", "XDG_DATA_HOME", ".local/share").map(|place| place.join(FOLDER));
+    // Next to the program, on a system that says nothing.
+    let program = || std::env::current_exe().ok().and_then(|program| program.parent().map(Path::to_owned));
+    place.or_else(program).unwrap_or_default().join("drafts")
+}
+
+/// Where the system keeps the files of the programs: the names of a variable of Windows and of Linux, and the usual
+/// place on Linux.
+fn place(windows: &str, linux: &str, usual: &str) -> Option<PathBuf> {
+    let variable = |name: &str| std::env::var_os(name).map(PathBuf::from).filter(|path| path.is_absolute());
+    if cfg!(windows) {
+        variable(windows)
+    } else if cfg!(target_os = "macos") {
+        Some(std::env::home_dir()?.join("Library/Application Support"))
+    } else {
+        variable(linux).or_else(|| Some(std::env::home_dir()?.join(usual)))
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use sgp_engine::testing::Folder;
+
     use super::*;
 
     #[test]
@@ -166,7 +223,7 @@ mod tests {
         let mut config = Config {
             language: Some(Language::French),
             game: Some("/games/STEINS;GATE".into()),
-            translations: vec!["/home/me/fr.zip".into()],
+            translations: vec!["/home/me/fr.sgpatch".into()],
             ..Config::default()
         };
         config.set_last(Path::new("/home/me/fr"), "tips", 12);
@@ -177,8 +234,44 @@ mod tests {
     }
 
     #[test]
+    fn the_window_takes_what_the_other_launches_leave() {
+        let folder = Folder::temporary();
+        let new = || Config { file: Some(folder.path.join("config.toml")), ..Config::default() };
+        let mut window = new();
+        window.add(Path::new("/home/me/one.sgpatch"));
+        // Several files opened at once start the program as many times.
+        std::thread::scope(|scope| {
+            for number in 0..8 {
+                scope.spawn(move || new().give(vec![format!("/home/me/{number}.sgpatch").into()]));
+            }
+        });
+        window.renew();
+        let mut given = window.take_given();
+        given.sort();
+        assert_eq!(given.len(), 8);
+        assert_eq!(given[7], Path::new("/home/me/7.sgpatch"));
+        assert_eq!(window.take_given(), Vec::<PathBuf>::new());
+        assert_eq!(window.translations, [Path::new("/home/me/one.sgpatch")]);
+        // Nothing is forgotten when the file cannot be read.
+        fs::remove_file(folder.path.join("config.toml")).unwrap();
+        window.renew();
+        assert_eq!(window.translations.len(), 1);
+    }
+
+    #[test]
+    fn a_draft_never_takes_the_place_of_another() {
+        let folder = Folder::temporary();
+        let config = Config { drafts: folder.path.join("drafts"), ..Config::default() };
+        let info = Info { language: "pt-BR".into(), ..Info::default() };
+        let first = config.new_draft(&info);
+        assert_eq!(first, folder.path.join("drafts/steins-gate-pt-br"));
+        fs::create_dir_all(first).unwrap();
+        assert_eq!(config.new_draft(&info), folder.path.join("drafts/steins-gate-pt-br-2"));
+    }
+
+    #[test]
     fn each_program_waits_for_its_turn() {
-        let folder = sgp_engine::testing::Folder::temporary();
+        let folder = Folder::temporary();
         let turns = Turns { folder: Some(folder.path.clone()) };
         let (progress, turn) = (Progress::default(), turns.game(&Progress::default()).unwrap());
         progress.cancel();

@@ -7,7 +7,7 @@ use eframe::egui::{
     Align, FontId, Frame, Key, Label, Layout, Margin, Response, RichText, ScrollArea, Sense, Shape, TextEdit, Ui, pos2,
     vec2,
 };
-use sgp_engine::{Info, Problem};
+use sgp_engine::{Info, Location, Problem};
 
 use crate::app::Action;
 use crate::language::{self, COMMON, Language};
@@ -24,6 +24,8 @@ pub enum Dialog {
     Problems,
     /// A translation to create.
     New(Form),
+    /// Someone wants to change the texts of a file, and has a draft that comes from another version.
+    OtherDraft { draft: (Location, Info), file: (Location, Info) },
     /// What `patch.toml` says about the translation of the studio.
     Details(Form),
     /// What the translators write for themselves. The studio has it.
@@ -128,6 +130,7 @@ pub fn show(
     match (dialog, studio) {
         (Dialog::Problems, _) => show_problems(ui, t, problems),
         (Dialog::New(form), _) => show_form(ui, t, form, None, actions),
+        (Dialog::OtherDraft { draft, file }, _) => show_other_draft(ui, t, draft, file, actions),
         (Dialog::Details(form), Some(studio)) => show_form(ui, t, form, Some(studio), actions),
         (Dialog::Notes, Some(studio)) => show_notes(ui, t, studio),
         (Dialog::Agent, Some(studio)) => show_agent(ui, t, studio.folder()),
@@ -248,7 +251,7 @@ fn show_form(ui: &Ui, t: Language, form: &mut Form, studio: Option<&mut Studio>,
     let mut answer = None;
     let buttons = |ui: &mut Ui| {
         let labels = match (is_new, is_leaving) {
-            (true, _) => [t.choose_place(), t.cancel()],
+            (true, _) => [t.start(), t.cancel()],
             (false, false) => [t.save(), t.cancel()],
             (false, true) => [t.save(), t.do_not_save()],
         };
@@ -363,6 +366,36 @@ fn show_notes(ui: &Ui, t: Language, studio: &mut Studio) -> bool {
         studio.close_notes();
     }
     !is_closed && !is_left
+}
+
+/// What to go on from: the draft, or a file that has another version.
+fn show_other_draft(
+    ui: &Ui,
+    t: Language,
+    (draft, theirs): &(Location, Info),
+    (file, info): &(Location, Info),
+    actions: &mut Vec<Action>,
+) -> bool {
+    let content = |ui: &mut Ui| {
+        ui.set_width(ui.available_width());
+        ui.add(Label::new(theme::body(t.other_draft_help(&theirs.version, &info.version))).wrap());
+        None
+    };
+    let mut answer = None;
+    let buttons = |ui: &mut Ui| {
+        let start = theme::button(ui, Kind::Primary, t.start_from_file());
+        if start.clicked() {
+            answer = Some(Action::Unpack(file.clone(), info.clone()));
+        }
+        if theme::button(ui, Kind::Secondary, t.open_draft()).clicked() {
+            answer = Some(Action::Edit(draft.clone()));
+        }
+        Some(start)
+    };
+    let is_left = dialog(ui, t.other_draft(), 520.0, content, buttons);
+    let is_answered = answer.is_some();
+    actions.extend(answer);
+    !is_left && !is_answered
 }
 
 /// What to do when the window closes with texts that cannot be saved.

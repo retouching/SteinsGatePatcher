@@ -1,7 +1,7 @@
 //! Every text of the window, in English and in French.
 
 use std::io::{self, ErrorKind};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use sgp_engine::{Error, MenuKind, Mistake, Problem, ProblemKind, Section, is_held};
@@ -57,14 +57,15 @@ texts! {
     translations: "Translations", "Traductions";
     add: "Add", "Ajouter";
     add_first: "Add a translation", "Ajoutez une traduction";
-    add_help: "SteinsGatePatcher comes without any. Download one, then choose its\u{a0}.zip file or its folder.",
-        "SteinsGatePatcher n’en contient aucune. Téléchargez-en\u{a0}une, puis choisissez son\u{a0}.zip ou son dossier.";
-    add_help_drop: "SteinsGatePatcher comes without any. Download one, then drop its\u{a0}.zip file or its folder here.",
-        "SteinsGatePatcher n’en contient aucune. Téléchargez-en\u{a0}une, puis déposez ici son\u{a0}.zip ou son dossier.";
+    add_help: "SteinsGatePatcher comes without any. Download one, then choose its\u{a0}.sgpatch file.",
+        "SteinsGatePatcher n’en contient aucune. Téléchargez-en\u{a0}une, puis choisissez son fichier\u{a0}.sgpatch.";
+    add_help_drop: "SteinsGatePatcher comes without any. Download one, then drop its\u{a0}.sgpatch file here.",
+        "SteinsGatePatcher n’en contient aucune. Téléchargez-en\u{a0}une, puis déposez ici son fichier\u{a0}.sgpatch.";
     drop_here: "Drop the translation here", "Déposez la traduction ici";
-    drop_help: "Its .zip file or its folder.", "Son fichier .zip ou son dossier.";
-    choose_zip: "Choose a .zip file…", "Choisir un fichier .zip…";
-    choose_folder: "Choose a folder…", "Choisir un dossier…";
+    drop_help: "Its .sgpatch file.", "Son fichier .sgpatch.";
+    choose_translation: "Choose a .sgpatch file…", "Choisir un fichier .sgpatch…";
+    choose_folder: "Choose a translation folder…", "Choisir un dossier de traduction…";
+    a_draft: "draft", "brouillon";
     unreadable: "Unreadable", "Illisible";
     too_recent: "Update SteinsGatePatcher", "Mettez SteinsGatePatcher à jour";
     get_the_latest: "Download the latest version of SteinsGatePatcher",
@@ -90,6 +91,8 @@ texts! {
     already_open: "SteinsGatePatcher is already open", "SteinsGatePatcher est déjà ouvert";
     already_open_help: "Use the other window. Once it is closed, this one takes over.",
         "Utilisez l’autre fenêtre. Une fois qu’elle est fermée, celle-ci prend le relais.";
+    given_to_the_other: "The translation is in the list of the other window. Once it is closed, this one takes over.",
+        "La traduction est dans la liste de l’autre fenêtre. Une fois qu’elle est fermée, celle-ci prend le relais.";
     open_folder: "Open the folder", "Ouvrir le dossier";
     forget: "Remove from the list", "Retirer de la liste";
     more: "More actions", "Autres actions";
@@ -100,8 +103,9 @@ texts! {
     copy_list: "Copy the list", "Copier la liste";
     list_copied: "List copied", "Liste copiée";
     edit: "Edit the texts", "Modifier les textes";
-    edit_help: "Extract the .zip file first, then add its folder.",
-        "Décompressez d’abord le fichier .zip, puis ajoutez son dossier.";
+    other_draft: "You already have a draft", "Vous avez déjà un brouillon";
+    open_draft: "Open my draft", "Ouvrir mon brouillon";
+    start_from_file: "Start from the file", "Partir du fichier";
     new_translation: "Start a translation…", "Commencer une traduction…";
     opening: "Opening", "Ouverture";
     studio: "Studio", "Studio";
@@ -191,7 +195,7 @@ texts! {
     nothing_to_drop_help: "Open the Pictures tab to replace one.", "Ouvrez l’onglet Images pour en remplacer une.";
     close_first: "Close this dialog first.", "Fermez d’abord cette boîte de dialogue.";
 
-    export_zip: "Export as a .zip…", "Exporter en .zip…";
+    export_title: "Export for the players", "Exporter pour les joueurs";
     details: "Details…", "Fiche de la traduction…";
     details_title: "Details", "Fiche de la traduction";
     notes: "Notes…", "Notes…";
@@ -210,9 +214,9 @@ texts! {
     save_changes: "Save the changes?", "Enregistrer les changements ?";
     do_not_save: "Don’t save", "Ne pas enregistrer";
     new_title: "Start a translation", "Commencer une traduction";
-    new_help: "All the texts of the game go in a new folder, ready to translate.",
-        "Tous les textes du jeu vont dans un nouveau dossier, prêts à traduire.";
-    choose_place: "Choose where to put it…", "Choisir où la mettre…";
+    new_help: "All the texts of the game go in a draft, and the studio saves it as you write. Export it when you want to share it.",
+        "Tous les textes du jeu vont dans un brouillon, que le studio enregistre au fur et à mesure. Exportez-le quand vous voulez le partager.";
+    start: "Start", "Commencer";
     name_of_it: "Name", "Nom";
     name_hint: "STEINS;GATE in Esperanto", "STEINS;GATE en espéranto";
     write_a_name: "Write a name.", "Écrivez un nom.";
@@ -257,10 +261,9 @@ impl Language {
     pub fn choice(self, choice: Choice) -> &'static str {
         let button = match choice {
             Choice::Game => self.choose_game(),
-            Choice::TranslationZip => self.choose_zip(),
-            Choice::TranslationFolder => self.choose_folder(),
-            Choice::NewTranslation => self.choose_place(),
-            Choice::Export => self.export_zip(),
+            Choice::Translation => self.choose_translation(),
+            Choice::Folder => self.choose_folder(),
+            Choice::Export => self.export_title(),
             Choice::Picture => self.replace_with(),
         };
         button.trim_end_matches('…')
@@ -488,26 +491,43 @@ impl Language {
         }
     }
 
-    /// A folder or a `.zip` file leaves the list with all its translations.
+    /// A folder or a file leaves the list with all its translations.
     pub fn forget_all(self, count: usize, is_folder: bool) -> String {
         match (self, is_folder) {
             _ if count < 2 => self.forget().to_owned(),
             (English, true) => format!("Remove the {count} translations of this folder"),
-            (English, false) => format!("Remove the {count} translations of this .zip"),
+            (English, false) => format!("Remove the {count} translations of this file"),
             (French, true) => format!("Retirer les {count} traductions de ce dossier"),
-            (French, false) => format!("Retirer les {count} traductions de ce .zip"),
+            (French, false) => format!("Retirer les {count} traductions de ce fichier"),
         }
     }
 
-    /// Some translations have left the list.
-    pub fn forgotten(self, count: usize) -> [String; 2] {
-        let texts = match (self, count) {
-            (English, 0 | 1) => ["Removed from the list", "Its files stay on your computer."],
-            (English, _) => ["Removed from the list", "Their files stay on your computer."],
-            (French, 0 | 1) => ["Retirée de la liste", "Ses fichiers restent sur votre ordinateur."],
-            (French, _) => ["Retirées de la liste", "Leurs fichiers restent sur votre ordinateur."],
+    /// The draft of a translation was made from another version than the file that someone wants to change.
+    pub fn other_draft_help(self, draft: &str, file: &str) -> String {
+        match self {
+            English => format!(
+                "Your draft of this translation is version {draft}, and this file is version {file}. If you start from the file, your draft stays in the list."
+            ),
+            French => format!(
+                "Votre brouillon de cette traduction est en version {draft}, et ce fichier en version {file}. Si vous partez du fichier, votre brouillon reste dans la liste."
+            ),
+        }
+    }
+
+    /// Some translations have left the list, and still are in these places.
+    pub fn forgotten(self, count: usize, places: &[PathBuf]) -> [String; 2] {
+        let title = match (self, count) {
+            (English, _) => "Removed from the list",
+            (French, 0 | 1) => "Retirée de la liste",
+            (French, _) => "Retirées de la liste",
         };
-        texts.map(str::to_owned)
+        let help = match (self, places) {
+            (English, [place]) => format!("Nothing was deleted: {}", short(place)),
+            (French, [place]) => format!("Rien n’a été supprimé : {}", short(place)),
+            (English, _) => "Nothing was deleted from your computer.".into(),
+            (French, _) => "Rien n’a été supprimé de votre ordinateur.".into(),
+        };
+        [title.to_owned(), help]
     }
 
     pub fn put_back(self, count: usize) -> &'static str {
@@ -673,19 +693,21 @@ impl Language {
                     self.number(*total)
                 ),
             ),
+            (Error::NotATranslation(path), English) if path.is_dir() => texts(
+                "There is no translation in this folder",
+                &format!("Choose the one that contains patch.toml. It is not in {}.", short(path)),
+            ),
+            (Error::NotATranslation(path), French) if path.is_dir() => texts(
+                "Il n’y a pas de traduction dans ce dossier",
+                &format!("Choisissez celui qui contient patch.toml. Il n’est pas dans {}.", short(path)),
+            ),
             (Error::NotATranslation(path), English) => texts(
                 "This is not a translation",
-                &format!(
-                    "Choose the .zip file or the folder of a translation. There is no patch.toml in {}.",
-                    short(path)
-                ),
+                &format!("Choose a .sgpatch file. There is no translation in {}.", short(path)),
             ),
             (Error::NotATranslation(path), French) => texts(
                 "Ce n’est pas une traduction",
-                &format!(
-                    "Choisissez le .zip ou le dossier d’une traduction. Il n’y a pas de patch.toml dans {}.",
-                    short(path)
-                ),
+                &format!("Choisissez un fichier .sgpatch. Il n’y a pas de traduction dans {}.", short(path)),
             ),
             (Error::NewerFormat(_), English) => {
                 texts("This translation needs a newer version of SteinsGatePatcher", "")
@@ -778,7 +800,7 @@ impl Language {
         }
     }
 
-    /// Why the translation could not go in a `.zip` file.
+    /// Why the translation could not go in a file for the players.
     pub fn export_failure(self, error: &Error) -> [String; 2] {
         let title = match self {
             English => "The export failed",
@@ -793,6 +815,12 @@ impl Language {
                     }
                     (ErrorKind::NotFound, French) => {
                         format!("Le dossier {folder} n’existe pas. Choisissez-en un autre.")
+                    }
+                    (ErrorKind::AlreadyExists, English) => {
+                        format!("Another file has this name: {}. Choose another one.", short(path))
+                    }
+                    (ErrorKind::AlreadyExists, French) => {
+                        format!("Un autre fichier a ce nom : {}. Choisissez-en un autre.", short(path))
                     }
                     (ErrorKind::PermissionDenied, English) => {
                         format!("You do not have the right to write in {folder}. Choose another folder.")

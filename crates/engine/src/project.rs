@@ -32,7 +32,7 @@ use crate::scene::Shot;
 use crate::screen::{Content, Preview, Screen, Shown};
 use crate::template::text_file;
 use crate::texts;
-use crate::translation::{Files, Info, Location, MANIFEST, NOTES, pack};
+use crate::translation::{EXTENSION, Files, Info, Location, MANIFEST, NOTES, find, pack};
 
 /// Width of the texts whose place on the screen is not known, in units of the font.
 const PAGE_WIDTH: u32 = 900;
@@ -353,15 +353,21 @@ impl Project {
         write_whole(notes.as_bytes(), &self.folder.join(NOTES))
     }
 
-    /// Puts the translation, as it was last saved, in a `.zip` file for the players.
+    /// Puts the translation, as it was last saved, in a file for the players.
     pub fn pack(&self, file: &Path) -> Result<()> {
         pack(&self.folder, file)
     }
 
-    /// Usual name of this `.zip` file.
-    pub fn zip_name(&self) -> String {
-        let folder = self.folder.file_name().unwrap_or_default().to_string_lossy();
-        format!("{folder}-{}.zip", self.info.version.replace(['/', '\\', ':'], "-"))
+    /// Whether a file has this translation, in any of its versions.
+    pub fn is_in(&self, file: &Path) -> bool {
+        let is_ours = |info: &Info| (&info.name, &info.language) == (&self.info.name, &self.info.language);
+        find(file).is_ok_and(|found| found.iter().any(|(_, info)| info.as_ref().is_ok_and(is_ours)))
+    }
+
+    /// Usual name of this file.
+    pub fn file_name(&self) -> String {
+        let plain = |text: &str| text.replace(|c: char| c.is_control() || r#"<>:"/\|?*"#.contains(c), "-");
+        format!("steins-gate-{}-{}.{EXTENSION}", plain(&self.info.language.to_lowercase()), plain(&self.info.version))
     }
 
     pub fn is_changed(&self) -> bool {

@@ -29,11 +29,13 @@ use crate::language::Language;
 const ICON: &[u8] = include_bytes!("../assets/icon/icon.png");
 
 fn main() -> eframe::Result {
-    let mut arguments = std::env::args_os().skip(1);
-    if arguments.next().is_some_and(|first| first == "mcp") {
+    let mut arguments = std::env::args_os().skip(1).peekable();
+    if arguments.next_if(|first| first == "mcp").is_some() {
         mcp::serve(arguments.next().map(PathBuf::from));
         return Ok(());
     }
+    // What the file manager opens with the program.
+    let given: Vec<_> = arguments.filter_map(|path| std::path::absolute(path).ok()).collect();
     let viewport = ViewportBuilder::default()
         .with_title("SteinsGatePatcher")
         .with_app_id("steins-gate-patcher")
@@ -51,23 +53,31 @@ fn main() -> eframe::Result {
             if let Some(window) = creation.winit_window() {
                 theme::paint_title_bar(window);
             }
-            Ok(Box::new(Window::open()))
+            Ok(Box::new(Window::open(given)))
         }),
     )
 }
 
 enum Window {
     App(Box<App>, #[expect(dead_code, reason = "held until the end")] Lock),
-    /// Another window of the program is open.
-    Second(Language),
+    /// Another window of the program is open. It may have been given something to open.
+    Second(Language, bool),
 }
 
 impl Window {
-    fn open() -> Self {
-        let config = Config::load();
+    fn open(given: Vec<PathBuf>) -> Self {
+        let mut config = Config::load();
         match Lock::take() {
-            Some(lock) => Self::App(Box::new(App::new(config)), lock),
-            None => Self::Second(config.language.unwrap_or_else(Language::of_the_system)),
+            Some(lock) => {
+                let mut app = App::new(config);
+                app.receive(given);
+                Self::App(Box::new(app), lock)
+            }
+            None => {
+                let has_given = !given.is_empty();
+                config.give(given);
+                Self::Second(config.language.unwrap_or_else(Language::of_the_system), has_given)
+            }
         }
     }
 }
@@ -77,10 +87,14 @@ impl eframe::App for Window {
         system::fit_a_small_screen(ctx);
         match self {
             Self::App(app, _) => app.update(ctx),
-            Self::Second(_) if ctx.input(|input| input.events.contains(&Event::WindowFocused(true))) => {
-                *self = Self::open();
+            Self::Second(_, has_given) if ctx.input(|input| input.events.contains(&Event::WindowFocused(true))) => {
+                let had_given = *has_given;
+                *self = Self::open(Vec::new());
+                if let Self::Second(_, has_given) = self {
+                    *has_given = had_given;
+                }
             }
-            Self::Second(_) => {}
+            Self::Second(..) => {}
         }
     }
 
@@ -91,7 +105,7 @@ impl eframe::App for Window {
                 app.open_chooser(ui.ctx(), Some(frame));
                 app.start_next(ui.ctx());
             }
-            Self::Second(language) => view::already_open(ui, *language),
+            Self::Second(language, has_given) => view::already_open(ui, *language, *has_given),
         }
     }
 }

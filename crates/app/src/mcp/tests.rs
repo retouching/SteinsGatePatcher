@@ -25,6 +25,7 @@ impl Agent {
     fn with(folder: Folder, game: Game) -> Self {
         let mut config = Config::default();
         config.game = Some(game.root().to_owned());
+        config.drafts = folder.path.join("drafts");
         Self { folder, game, server: Server::new(config, None), calls: Calls::default() }
     }
 
@@ -141,8 +142,8 @@ fn says_what_is_wrong_with_a_call() {
     assert_has(&state, &["to_translate, or to_review, or problem"]);
     assert_has(&agent.refusal("read_texts", json!({ "file": "names", "from": 0 })), &["`from` must be a number"]);
     assert_has(&agent.refusal("search", json!({})), &["`words`, `speaker`, or both"]);
-    let folder = agent.path("STEINS;GATE");
-    assert_has(&agent.refusal("open_translation", json!({ "folder": folder })), &["no patch.toml"]);
+    let path = agent.path("STEINS;GATE");
+    assert_has(&agent.refusal("open_translation", json!({ "path": path })), &["no translation in this folder"]);
 }
 
 #[test]
@@ -273,20 +274,41 @@ fn shares_and_installs_the_translation() {
 
     assert_has(&agent.refusal("edit_details", json!({ "language": "espéranto" })), &["language code"]);
     assert_has(&agent.call("edit_details", json!({ "version": 0.2 })), &["name = \"Esperanto\"", "version = \"0.2\""]);
+    let place = agent.path("");
     for _ in 0..2 {
-        assert_has(&agent.call("export_zip", json!({})), &["eo-0.2.zip"]);
+        assert_has(&agent.call("export_translation", json!({ "path": place })), &["steins-gate-eo-0.2.sgpatch"]);
     }
-    fs::write(agent.path("mine.zip"), "not a translation").unwrap();
-    let mine = agent.path("mine.zip");
-    assert_has(&agent.refusal("export_zip", json!({ "file": mine })), &["is not this translation"]);
-    let zip = agent.path("eo-0.2.zip");
-    assert_has(&agent.refusal("open_translation", json!({ "folder": zip })), &["Extract it"]);
+    fs::write(agent.path("mine.sgpatch"), "not a translation").unwrap();
+    let mine = agent.path("mine.sgpatch");
+    assert_has(&agent.refusal("export_translation", json!({ "path": mine })), &["is not this translation"]);
+    let zip = agent.path("eo.zip");
+    assert_has(&agent.refusal("export_translation", json!({ "path": zip })), &["must end with .sgpatch"]);
 
     assert_has(&agent.call("install", json!({})), &["Esperanto is installed", "Nothing is wrong."]);
     assert!(matches!(state(&agent.game).unwrap(), State::Translated(_)));
     assert_has(&agent.call("status", json!({})), &["Installed: Esperanto, version 0.2"]);
     assert_has(&agent.call("restore_game", json!({})), &["original version"]);
     assert_eq!(state(&agent.game).unwrap(), State::Original);
+}
+
+/// The translation of a file is written in a draft. The file only changes when it is exported again.
+#[test]
+fn goes_on_from_a_file() {
+    let mut agent = Agent::new();
+    let created = agent.call("create_translation", json!({ "name": "Esperanto", "language": "eo" }));
+    assert_has(&created, &["Esperanto (eo)", &agent.path("drafts/steins-gate-eo")]);
+    agent.call("write_texts", json!({ "file": "SG00_01", "texts": { "1": "“Kiu estas?”" } }));
+    let file = agent.path("shared.sgpatch");
+    agent.call("export_translation", json!({ "path": file }));
+    let shared = fs::read(&file).unwrap();
+    // The draft has this version already.
+    assert_has(&agent.call("open_translation", json!({ "path": file })), &["Folder: ", "steins-gate-eo\n"]);
+    agent.call("edit_details", json!({ "version": "0.2" }));
+    let opened = agent.call("open_translation", json!({ "path": file }));
+    assert_has(&opened, &["version 0.1", &agent.path("drafts/steins-gate-eo-2")]);
+    agent.call("write_texts", json!({ "file": "SG00_01", "texts": { "2": "Mi eniras." } }));
+    assert_has(&agent.call("read_texts", json!({ "file": "SG00_01" })), &["= “Kiu estas?”", "= Mi eniras."]);
+    assert_eq!(fs::read(&file).unwrap(), shared);
 }
 
 #[test]
