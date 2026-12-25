@@ -1,7 +1,7 @@
 # The words drawn in the pictures of the game: what they say, where they are and how they look.
 #
-# `sha256` is the entry of the archive that the places were measured on. The words of another picture
-# are left alone.
+# `sha256` is the entry of the archive that the places were measured on, and `size` its width and its
+# height. The words of another picture are left alone.
 # `where` is what the translator reads: the same words in the same place are translated once.
 # `at` is the box of the capitals of the official words, from the top of the letters to the line they
 # stand on; `room` is where the translated ones can go. Both are [left, top, right, bottom].
@@ -181,6 +181,7 @@ stretch = 0.85
 [[picture]]
 name = "system/CONFIG"
 sha256 = "aacc131fd3686a97776df65f6d2c3ea526dfaf5391377aa4a9913df30eefbf11"
+size = [3072, 2048]
 where = "Options"
 words = [
   { text = "SKIP RELEASE AT PHONE TRIGGER", look = "paper", at = [93, 1302, 588, 1326], room = [90, 1290, 860, 1336] },
@@ -272,6 +273,7 @@ words = [
 [[picture]]
 name = "system/TITLE_CHIP"
 sha256 = "8b5e1788b3fe199b46b00126aab6bc7f244fd55876973253b4a9b6ce5b8e4369"
+size = [3072, 1536]
 where = "Title screen"
 words = [
   { text = "START", look = "title", at = [1947, 6, 2115, 42], room = [1942, 3, 2116, 45], align = "center" },
@@ -312,6 +314,7 @@ words = [
 [[picture]]
 name = "system/SAVEMENU"
 sha256 = "a73893aa4ad1a5f2bea15cc774b008dc9643b97bd0c4fa89c75e0a1a07a13879"
+size = [3072, 1080]
 where = "Save screen"
 words = [
   { text = "SAVE", look = "rough-dark", at = [228, 52, 333, 82], room = [90, 38, 900, 94] },
@@ -321,6 +324,7 @@ words = [
 [[picture]]
 name = "system/LOADMENU"
 sha256 = "53447ad342780113ad1a5374155e94556b625902f98d1dfbf4a495e3390a7a8d"
+size = [3072, 1080]
 where = "Load screen"
 words = [
   { text = "LOAD", look = "rough", at = [226, 52, 339, 82], room = [90, 38, 900, 94] },
@@ -330,6 +334,7 @@ words = [
 [[picture]]
 name = "system/QLOADMENU"
 sha256 = "c07bd4ef830125acafb901834256bc8e9363cfc11f8fbe05addf4f680a83e623"
+size = [3072, 1080]
 where = "Quick load screen"
 words = [
   { text = "QUICKLOAD", look = "rough", at = [93, 52, 340, 82], room = [90, 38, 900, 94] },
@@ -339,6 +344,7 @@ words = [
 [[picture]]
 name = "system/DATA01"
 sha256 = "468499e138c5ae7369feac0aa858a4d78a23e414b8a00c6e46ab9ee4d3e4da65"
+size = [3072, 1788]
 where = "Menu and key guide"
 words = [
   { text = "BACK LOG", look = "menu", at = [1008, 18, 1161, 47], room = [1004, 6, 1262, 58] },
@@ -407,6 +413,7 @@ words = [
 [[picture]]
 name = "system/CLEARLIST"
 sha256 = "630a465063349fdee72a8a065c722974a888de7d6184ae79c15238204928e11d"
+size = [3072, 1536]
 where = "Chapter list"
 words = [
   { text = "CLEAR LIST", look = "heading", at = [88, 57, 319, 84], room = [86, 40, 900, 96] },
@@ -421,6 +428,7 @@ words = [
 [[picture]]
 name = "system/ALBUM"
 sha256 = "3c9f44c10168f51d3305893c57fa321e26098e8aa6be2d09f6a2c16641b0bec4"
+size = [3072, 1536]
 where = "Picture gallery"
 words = [
   { text = "CG LIBRARY", look = "heading", at = [88, 57, 333, 84], room = [86, 40, 900, 96] },
@@ -430,6 +438,7 @@ words = [
 [[picture]]
 name = "system/MOVMENU"
 sha256 = "2a6120c333d3815f8793bac6d93f06639e1fe02c4f808fce8796de7555c30153"
+size = [3072, 1536]
 where = "Movie gallery"
 words = [
   { text = "MOVIE LIBRARY", look = "heading", at = [90, 63, 411, 90], room = [86, 46, 900, 102] },
@@ -444,6 +453,7 @@ words = [
 [[picture]]
 name = "system/MUSIC"
 sha256 = "149c9f47cc142e6969b6e410b76a91a061a434f665080ca54b452b8ac583f67b"
+size = [3072, 1536]
 where = "Music player"
 words = [
   { text = "SOUND LIBRARY", look = "heading", at = [90, 63, 424, 90], room = [86, 46, 900, 102] },
@@ -460,6 +470,7 @@ words = [
 [[picture]]
 name = "system/TIPSCHIPS"
 sha256 = "7a2762f95f5df192bbb1bf84bb6a0944b19b939f9a273a84c610e4161c1c4369"
+size = [3072, 1080]
 where = "Glossary"
 words = [
   { text = "TIPS LIST", look = "heading", at = [91, 57, 274, 84], room = [86, 40, 900, 96] },
@@ -469,6 +480,7 @@ words = [
 [[picture]]
 name = "system/BACKLOG"
 sha256 = "de54652f872f0189a6b4086ab9da96620b25030504dc8508713a07e3e0331a43"
+size = [2048, 1080]
 where = "Backlog"
 words = [
   { text = "BACKLOG", look = "backlog", at = [1563, 67, 1777, 100], room = [1200, 56, 1786, 108], align = "right" },
@@ -477,6 +489,7 @@ words = [
 [[picture]]
 name = "system/PHONE"
 sha256 = "e6463ec8082ea4184d632fd49efe9616724999108b480c2c075ffd6754df7bf8"
+size = [3072, 1536]
 where = "Phone"
 words = [
   { text = "Voice Only", look = "phone", at = [504, 1295, 776, 1329], room = [498, 1284, 830, 1350] },
@@ -486,6 +499,7 @@ words = [
 [[picture]]
 name = "system/PHONE_B"
 sha256 = "328e932a55790af86927d316901a6623c8c09e531a2b5681d5e08110df057d0d"
+size = [3072, 1536]
 where = "Phone"
 words = [
   { text = "Voice Only", look = "phone", at = [504, 1295, 776, 1329], room = [498, 1284, 830, 1350] },
@@ -495,6 +509,7 @@ words = [
 [[picture]]
 name = "system/PHONE_C"
 sha256 = "eedf51dee8d39684c2adc981979b6202b783a3b7336d14c071908ebddd9419fb"
+size = [3072, 1536]
 where = "Phone"
 words = [
   { text = "Voice Only", look = "phone", at = [504, 1295, 776, 1329], room = [498, 1284, 830, 1350] },
@@ -504,6 +519,7 @@ words = [
 [[picture]]
 name = "system/PHONE_D"
 sha256 = "42c6cc587a08163cc12a0089afbfa2f6d17d30f86ffbc1fcca906964f3c0b47b"
+size = [3072, 1536]
 where = "Phone"
 words = [
   { text = "Voice Only", look = "phone", at = [504, 1295, 776, 1329], room = [498, 1284, 830, 1350] },
@@ -513,6 +529,7 @@ words = [
 [[picture]]
 name = "system/PHONE_E"
 sha256 = "fa1c9a1a02dc882b24acc2956755e3994d28357bc87183284dc56d72d1aa65a9"
+size = [3072, 1536]
 where = "Phone"
 words = [
   { text = "Voice Only", look = "phone", at = [504, 1295, 776, 1329], room = [498, 1284, 830, 1350] },
@@ -522,6 +539,7 @@ words = [
 [[picture]]
 name = "manual/PAGE1"
 sha256 = "cfabdfda4bc1a6cae5e5f5e40aaf6e3a59418f2c0a9fc179289fd0be4aa5a9af"
+size = [1920, 1080]
 where = "Help, keyboard and mouse"
 words = [
   { text = "HELP", look = "rough", at = [222, 53, 341, 82], room = [120, 38, 900, 94] },
@@ -560,6 +578,7 @@ words = [
 [[picture]]
 name = "manual/PAGE2"
 sha256 = "cf864b6794d43944679c9d8949de75e76f97b202ec4ccbf6d95346bbf797ec0a"
+size = [1920, 1080]
 where = "Help, controller"
 words = [
   { text = "HELP", look = "rough", at = [222, 53, 341, 82], room = [120, 38, 900, 94] },

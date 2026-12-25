@@ -91,8 +91,9 @@ pub(crate) enum Layer {
 }
 
 impl Preview {
-    pub(crate) fn of_picture(shown: Shown) -> Self {
-        Self { content: Content::Picture(shown), spots: Vec::new() }
+    /// A picture, and where its words are for those who can point at them.
+    pub(crate) fn of_picture(shown: Shown, spots: Vec<Spot>) -> Self {
+        Self { content: Content::Picture(shown), spots }
     }
 
     /// A text over what its scene shows.
@@ -114,7 +115,7 @@ impl Preview {
         Self { content: Content::Sheet(Sheet { size, corner: (0, 0), layers, is_page: false }), spots }
     }
 
-    /// Where the texts of a menu are.
+    /// Where the texts of a menu are, or the words of a picture.
     pub fn spots(&self) -> &[Spot] {
         &self.spots
     }
@@ -128,9 +129,13 @@ impl Preview {
         self
     }
 
-    /// Real size of what the game shows, in pixels. That of a picture is only known once it is read.
+    /// Real size of what the game shows, in pixels. That of a picture without words is only known once it is read.
     pub fn size(&self) -> Option<(usize, usize)> {
-        if let Content::Sheet(sheet) = &self.content { Some(sheet.size) } else { None }
+        match &self.content {
+            Content::Sheet(sheet) => Some(sheet.size),
+            Content::Picture(Shown { focus: Some(_), .. }) => None,
+            Content::Picture(Shown { name, .. }) => captions::numbered(name).map(|(_, table)| table.size),
+        }
     }
 
     /// Whether it is a text alone, whose place on the screen is not known.
@@ -689,7 +694,7 @@ mod tests {
         let (mut screen, table) = (Screen::new(&game), Arc::new(captions::Pictures::of(&game)));
         let sign = |words: &str| {
             let (table, words) = (table.clone(), Arc::new([(0, words.to_owned())].into()));
-            Preview::of_picture(Shown { table, name: "system/SIGN".into(), words, ..Shown::default() })
+            Preview::of_picture(Shown { table, name: "system/SIGN".into(), words, ..Shown::default() }, Vec::new())
         };
         let mut names = |preview: &Preview, room| {
             let drawing = screen.draw(preview, room).unwrap();

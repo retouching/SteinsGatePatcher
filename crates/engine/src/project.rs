@@ -512,7 +512,7 @@ impl Project {
             let shown = self.shown(&table.name, is_translated);
             // The words of another picture may be anywhere.
             let focus = shown.own.is_none().then(|| table.words[words].at);
-            return Ok(Preview::of_picture(Shown { focus, ..shown }));
+            return Ok(Preview::of_picture(Shown { focus, ..shown }, Vec::new()));
         }
         let text = self.draw(place, is_translated)?;
         Ok(match self.shot(place) {
@@ -617,7 +617,7 @@ impl Project {
 
     /// A picture of the game, or what the translation makes of it.
     pub fn preview_of(&self, picture: &str, is_translated: bool) -> Preview {
-        Preview::of_picture(self.shown(picture, is_translated))
+        Preview::of_picture(self.shown(picture, is_translated), Vec::new())
     }
 
     fn shown(&self, picture: &str, is_translated: bool) -> Shown {

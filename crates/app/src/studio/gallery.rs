@@ -43,6 +43,9 @@ pub struct Gallery {
     pub rows: Vec<usize>,
     pub shown: Range<usize>,
     selected: usize,
+    /// The words of the selected picture that someone translates, and whether the keyboard has to go there.
+    pub word: Option<Place>,
+    pub is_word_waiting: bool,
     thumbnails: HashMap<String, Thumbnail>,
     /// Those to draw again, and whether they were asked for since they changed. The old ones stay until then.
     stale: HashMap<String, bool>,
@@ -61,6 +64,8 @@ impl Default for Gallery {
             rows: Vec::new(),
             shown: 0..0,
             selected: 0,
+            word: None,
+            is_word_waiting: false,
             thumbnails: HashMap::new(),
             stale: HashMap::new(),
             words: HashMap::new(),
@@ -146,12 +151,14 @@ impl Gallery {
     }
 
     pub fn select(&mut self, number: usize) {
-        self.selected = number;
+        if number != self.selected {
+            (self.selected, self.word) = (number, None);
+        }
     }
 
     pub fn select_named(&mut self, name: &str) {
         let number = self.pictures.iter().position(|picture| picture.name == name);
-        self.selected = number.unwrap_or(self.selected);
+        self.select(number.unwrap_or(self.selected));
     }
 
     /// Goes to the next picture of the list, or to the previous one.
@@ -162,7 +169,7 @@ impl Gallery {
             Some(at) => at.wrapping_sub(1),
             None => 0,
         };
-        self.selected = self.rows.get(next).copied().unwrap_or(self.selected);
+        self.select(self.rows.get(next).copied().unwrap_or(self.selected));
     }
 
     /// The texts of a picture.
@@ -172,6 +179,12 @@ impl Gallery {
             self.words.insert(name.clone(), project.words_in(name));
         }
         &self.words[name]
+    }
+
+    /// Those that someone can write under the selected picture. The picture of a translation has its own.
+    pub fn words_to_write(&mut self, project: &Project) -> &[Place] {
+        let is_there = self.current().is_some_and(|picture| !picture.is_replaced());
+        if is_there { self.words(project, self.selected) } else { &[] }
     }
 
     /// How many texts a picture has. If their file can be read, how many of them the game takes, and what is left to

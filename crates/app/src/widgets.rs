@@ -538,7 +538,8 @@ pub fn switch(ui: &mut Ui, is_ready: bool, label: &str, is_on: bool) -> Response
     let room = ui.available_width() - TROUGH.x - TO_ITS_WORDS + 1.0;
     let text = text.into_galley(ui, Some(TextWrapMode::Wrap), room, TextStyle::Button);
     let sense = if is_ready { Sense::click() } else { Sense::focusable_noninteractive() };
-    let size = vec2(TROUGH.x + TO_ITS_WORDS + text.size().x, HEIGHT.max(text.size().y));
+    let height = ui.spacing().interact_size.y.max(text.size().y);
+    let size = vec2(TROUGH.x + TO_ITS_WORDS + text.size().x, height);
     let (rect, response) = ui.allocate_exact_size(size, sense);
     response.widget_info(|| WidgetInfo::selected(Role::Switch, is_ready, is_on, label));
     let mut painter = ui.painter().clone();

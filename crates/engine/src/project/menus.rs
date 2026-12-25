@@ -309,6 +309,26 @@ impl Project {
         menus::mail(mail, lines[0].max(lines[1]))
     }
 
+    /// A picture as `preview_of` shows it, with the place of its words for those who point at them.
+    pub fn preview_to_point_at(&self, picture: &str, is_translated: bool) -> Preview {
+        let shown = self.shown(picture, is_translated);
+        let (width, height) = captions::numbered(picture).map_or((0, 0), |(_, table)| table.size);
+        let words = self.words_shown(&shown, Area::sized(0, 0, width as i32, height as i32));
+        let spots = words.filter_map(|(_, place, area)| Some(Spot { place: place?, area: area.into() })).collect();
+        Preview::of_picture(shown, spots)
+    }
+
+    /// The words of a part of a picture, the text that each one is, and where it shows: a translation is not as wide
+    /// as the original. Those of a picture that the table does not have may be anywhere.
+    fn words_shown(&self, shown: &Shown, part: Area) -> impl Iterator<Item = (&'static Words, Option<Place>, Area)> {
+        let is_known = |picture| shown.own.is_none() && !self.catalog.pictures.is_other(picture);
+        words_in(&shown.name, part).filter(move |&((picture, _), _)| is_known(picture)).map(|(id, words)| {
+            let text = shown.words.get(&id.1);
+            let area = text.map_or(words.at, |text| captions::area(id, text, &shown.fonts));
+            (words, self.menus.words.get(&id).copied(), area)
+        })
+    }
+
     fn compose(&self, layout: &Layout, shot: Option<Shot>, is_translated: bool) -> Preview {
         let layers = Vec::from_iter(shot.map(Layer::Scene));
         let mut assembly = Assembly { letters: &self.letters, layers, spots: Vec::new() };
@@ -320,15 +340,10 @@ impl Project {
                     let shown = pictures.entry(of).or_insert_with(|| self.shown(of, is_translated)).clone();
                     let (right, down) = (to.0 - from.0, to.1 - from.1);
                     let mut part = *from;
-                    let is_other = |picture| shown.own.is_some() || self.catalog.pictures.is_other(picture);
-                    // The words of another picture may be anywhere.
-                    for (id, words) in words_in(of, *from).filter(|&((picture, _), _)| !is_other(picture)) {
+                    for (words, place, area) in self.words_shown(&shown, *from) {
                         // Translated words can need more room than the official ones.
                         part = part.with(words.room);
-                        let text = shown.words.get(&id.1);
-                        let area = text.map_or(words.at, |text| captions::area(id, text, &shown.fonts));
-                        let place = self.menus.words.get(&id);
-                        assembly.spots.extend(place.map(|&place| (place, area.moved(right, down))));
+                        assembly.spots.extend(place.map(|place| (place, area.moved(right, down))));
                     }
                     assembly.layers.push(Layer::Piece { shown, from: part, to: (part.0 + right, part.1 + down) });
                 }

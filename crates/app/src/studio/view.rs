@@ -34,6 +34,8 @@ const NARROW: f32 = 420.0;
 /// Room for the texts under the screen, and the least they can do with.
 const EDITOR: f32 = 212.0;
 const SMALLEST_EDITOR: f32 = 186.0;
+/// The most room that the words of a picture take from it, when it has a lot of them.
+const MOST_WORDS: f32 = 0.45;
 /// Edge of the simulated screen, and the most light that it gives to the case.
 const BEZEL: f32 = 7.0;
 const BRIGHTEST: f32 = 90.0;
@@ -392,15 +394,17 @@ impl View<'_> {
 
     /// The screen, and what goes under it. Returns where the screen is.
     fn workspace(&mut self, ui: &mut Ui, area: Rect) -> Rect {
-        let widest = (area.width() - 2.0 * BEZEL) * 9.0 / 16.0 + 2.0 * BEZEL;
-        let room = area.height() - GAP - EDITOR;
+        let widest = (area.width() - 2.0 * BEZEL) / self.shape_of_the_screen() + 2.0 * BEZEL;
         let height = if !self.studio.has_screen() {
             BAND
-        } else if widest <= room + EDITOR - SMALLEST_EDITOR {
+        } else if self.is_on_texts() {
+            let room = area.height() - GAP - EDITOR;
             // Better a little less room for the texts than a screen a little narrower than them.
-            widest
+            if widest <= room + EDITOR - SMALLEST_EDITOR { widest } else { room.max(80.0) }
         } else {
-            room.max(80.0)
+            let most = (area.height() * MOST_WORDS).max(SMALLEST_EDITOR);
+            let words = self.height_of_the_words().clamp(SMALLEST_EDITOR, most);
+            widest.min(area.height() - GAP - words).max(80.0)
         };
         let (screen, rest) = area.split_top_bottom_at_y((area.top() + height).round());
         let screen = self.screen(ui, screen);
@@ -410,6 +414,13 @@ impl View<'_> {
             Part::Pictures => self.picture_panel(ui, rest),
         }
         screen
+    }
+
+    /// Width of the screen compared with its height: that of the game, or that of a picture.
+    fn shape_of_the_screen(&mut self) -> f32 {
+        let size = if self.is_on_texts() { None } else { self.studio.gallery.size(&self.studio.project) };
+        // Around a picture as thin as a line, the screen is still a screen.
+        size.map_or(16.0 / 9.0, |(width, height)| (width as f32 / height.max(1) as f32).clamp(0.5, 4.0))
     }
 
     /// What the game shows. Returns where it is.
@@ -463,9 +474,9 @@ impl View<'_> {
     /// The simulated screen, as large as it can be. A click on a text of a menu goes to it, and a click elsewhere
     /// enlarges the screen.
     fn simulation(&mut self, ui: &mut Ui, area: Rect) -> Rect {
-        let room = area.shrink(BEZEL).size();
-        let width = room.x.min(room.y * 16.0 / 9.0).max(16.0);
-        let inner = Rect::from_center_size(area.center(), vec2(width, width * 9.0 / 16.0));
+        let (room, shape) = (area.shrink(BEZEL).size(), self.shape_of_the_screen());
+        let width = room.x.min(room.y * shape).max(16.0);
+        let inner = Rect::from_center_size(area.center(), vec2(width, width / shape));
         let rect = inner.expand(BEZEL);
         let pixels = ui.pixels_per_point();
         if self.is_settled() {
@@ -497,7 +508,8 @@ impl View<'_> {
             // A picture of another shape keeps its corners.
             let radius = if place.contains_rect(inner.shrink(1.0)) { 7 } else { 0 };
             ui.painter().add(RectShape::filled(place, radius, Color32::WHITE).with_texture(texture.id(), uv));
-            pointed = outline_the_texts(ui, &response, place, &picture.spots, self.studio.current);
+            let current = if self.is_on_texts() { Some(self.studio.current) } else { self.studio.gallery.word };
+            pointed = outline_the_texts(ui, &response, place, &picture.spots, current);
         }
         theme::focus_ring(ui, &response, 13);
         let cursor = match (pointed, self.studio.is_large) {
@@ -506,12 +518,12 @@ impl View<'_> {
             (None, false) => CursorIcon::ZoomIn,
         };
         if is_one_click(&response.on_hover_cursor(cursor)) {
-            if let Some(text) = pointed {
-                self.studio.select(text);
-            }
             match self.studio.is_large {
                 true => self.reduce(),
                 false => self.studio.is_large = pointed.is_none(),
+            }
+            if let Some(text) = pointed {
+                self.studio.go_to(text);
             }
         }
         rect
@@ -584,7 +596,7 @@ fn outline_the_texts(
     screen: &Response,
     picture: Rect,
     spots: &[(Place, Rect)],
-    current: Place,
+    current: Option<Place>,
 ) -> Option<Place> {
     let at = |spot: &Rect| {
         let [min, max] = [spot.min, spot.max].map(|corner| picture.lerp_inside(corner.to_vec2()));
@@ -595,7 +607,7 @@ fn outline_the_texts(
     // The smallest one, if some are over others.
     let pointed = under.min_by(|(_, a), (_, b)| a.area().total_cmp(&b.area())).map(|&(text, _)| text);
     for (text, spot) in spots {
-        let (is_current, is_pointed) = (*text == current, Some(*text) == pointed);
+        let (is_current, is_pointed) = (Some(*text) == current, Some(*text) == pointed);
         let (width, strength) = match (is_current, is_pointed) {
             (true, _) => (2.0, 1.0),
             (false, true) => (1.5, 0.9),
@@ -603,6 +615,9 @@ fn outline_the_texts(
             (false, false) => continue,
         };
         let fill = if is_pointed { theme::HOT.gamma_multiply(0.18) } else { Color32::TRANSPARENT };
+        // Orange alone is lost on the white screens of the phone.
+        let around = Stroke::new(width + 1.5, theme::WELL.gamma_multiply(strength));
+        ui.painter().rect_stroke(at(spot), 4, around, StrokeKind::Outside);
         let edge = Stroke::new(width, theme::HOT.gamma_multiply(strength));
         ui.painter().rect(at(spot), 4, fill, edge, StrokeKind::Outside);
     }

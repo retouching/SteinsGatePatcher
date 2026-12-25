@@ -135,6 +135,18 @@ fn every_text_of_a_scene_has_its_picture() {
     assert!(empty * 20 < total);
 }
 
+#[test]
+#[ignore = "needs the game"]
+fn the_table_is_about_the_pictures_of_the_game() {
+    for picture in &captions::TABLE.pictures {
+        let mut archive = archive(picture.archive());
+        // The picture of the other tests is there too.
+        let Some(entry) = picture.find_in(&archive) else { continue };
+        assert!(picture.is(&mut archive, entry).unwrap(), "{} is another picture", picture.name);
+        assert_eq!(crate::pictures::size(&mut archive, entry).unwrap(), picture.size, "{}", picture.name);
+    }
+}
+
 /// Writes the pictures of some scenes in `$SGP_PICTURES`. `$SGP_ONLY` names them: `SG01_13:10,SG05_03:120`.
 #[test]
 #[ignore = "pictures to look at"]

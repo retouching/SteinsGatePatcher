@@ -9,9 +9,19 @@ use super::texts::column;
 use super::view::{View, search_id};
 use crate::app::Action;
 use crate::button::{self, Button};
+use crate::language;
 use crate::system::Choice;
 use crate::theme;
 use crate::widgets::{self, Search, caption, within, within_color};
+
+/// Height of a field for the words of a picture, and of the switch that goes under it.
+const WORD: f32 = button::HEIGHT;
+const REVIEW: f32 = 24.0;
+/// Between two of them, and between what is about the same words.
+const WORD_GAP: f32 = 4.0;
+const CLOSE: f32 = 2.0;
+/// Around the words: the title, the buttons under them, and the margins.
+const AROUND: f32 = 2.0 * button::HEIGHT + 62.0;
 
 impl View<'_> {
     pub(super) fn picture_browser(&mut self, ui: &mut Ui, area: Rect) {
@@ -80,7 +90,14 @@ impl View<'_> {
             self.studio.gallery.select(number);
             // A card on the edge comes whole into view.
             self.studio.is_away = true;
-            self.studio.takes_focus = done.opened.is_some();
+            // Enter, or a click on the one that is already there, goes on to its words.
+            let is_open = done.opened.is_some() && current == Some(at);
+            let first = self.studio.gallery.words_to_write(&self.studio.project).first().copied();
+            let word = self.studio.gallery.word.or(first).filter(|_| is_open);
+            if word.is_some() {
+                (self.studio.gallery.word, self.studio.gallery.is_word_waiting) = (word, true);
+            }
+            self.studio.takes_focus = done.opened.is_some() && word.is_none();
         }
     }
 
@@ -143,6 +160,13 @@ impl View<'_> {
         shown
     }
 
+    /// Height that would show all the words of the picture. What is written in them does not change it: the screen
+    /// keeps its size.
+    pub(super) fn height_of_the_words(&mut self) -> f32 {
+        let words = self.studio.gallery.words_to_write(&self.studio.project).len();
+        AROUND + words as f32 * (WORD + WORD_GAP)
+    }
+
     /// The words of the picture, and how to put another one in its place.
     pub(super) fn picture_panel(&mut self, ui: &mut Ui, area: Rect) {
         let t = self.t;
@@ -169,6 +193,8 @@ impl View<'_> {
         // Away from the round corners.
         let list = list.scroll_bar_rect(panel.shrink2(vec2(0.0, 9.0)));
         within_color(ui, panel.shrink2(vec2(12.0, 8.0)), theme::WELL, |ui| {
+            // In the margin, away from the fields.
+            ui.spacing_mut().scroll.bar_outer_margin = -8.0;
             list.show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 4.0;
                 if picture.own.is_some() {
@@ -190,13 +216,15 @@ impl View<'_> {
                     ui.add(Label::new(theme::body(t.problem(&problem)).color(theme::TEXT)).wrap());
                     ui.add(Label::new(theme::body(t.unreadable_file_help())).wrap());
                 } else {
+                    ui.spacing_mut().item_spacing.y = CLOSE;
                     for (number, &place) in words.iter().enumerate() {
                         let next = words.get(number + 1).copied().unwrap_or(place);
                         self.word(ui, [place, next], column(panel));
                     }
-                    ui.add_space(2.0);
+                    ui.add_space(4.0);
                     ui.add(Label::new(theme::small(t.same_words())).wrap());
                 }
+                self.studio.gallery.is_word_waiting = false;
                 if !self.is_behind {
                     widgets::scroll_by_page(ui);
                 }
@@ -246,22 +274,29 @@ impl View<'_> {
 
     /// One of the words of a picture, and its translation that starts at `middle`. The keyboard goes on to the next.
     fn word(&mut self, ui: &mut Ui, [place, next]: [Place; 2], middle: f32) {
-        const HEIGHT: f32 = 32.0;
         let t = self.t;
         let line = self.studio.project.line(place);
         let mut text = line.translation.to_string();
         let is_draft = line.is_draft;
         let problem = line.problem.as_ref().map(|problem| t.problem(problem));
         let original = self.studio.project.original(place).text.to_owned();
+        let language = language::own_name(&self.studio.project.info().language).to_owned();
         // Whole, on as many lines as it takes: two words of a picture can start the same way.
         let words = widgets::lines_of(ui, theme::body(&original), middle - ui.cursor().left() - 12.0, usize::MAX);
-        let height = HEIGHT.max(words.size().y + 6.0);
+        let height = WORD.max(words.size().y + 6.0);
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
         let shown = Rect::from_min_size(rect.left_center() - vec2(0.0, words.size().y / 2.0), words.size());
         within(ui, shown, |ui| ui.add(Label::new(words)));
-        let edit = widgets::line_edit(&mut text, &original).id(word_id(place));
-        let field = Rect::from_center_size(rect.center(), vec2(rect.width(), HEIGHT)).with_min_x(middle);
+        let edit = widgets::line_edit(&mut text, &language).id(word_id(place));
+        let field = Rect::from_center_size(rect.center(), vec2(rect.width(), WORD)).with_min_x(middle);
         let response = widgets::write_line(ui, field, (10, 10), problem.is_some(), edit).accessible_name(&original);
+        let gallery = &mut self.studio.gallery;
+        if gallery.is_word_waiting && gallery.word == Some(place) {
+            response.request_focus();
+            response.scroll_to_me(None);
+        } else if response.has_focus() {
+            gallery.word = Some(place);
+        }
         if response.changed() {
             self.studio.write(place, &text, is_draft);
         }
@@ -270,19 +305,29 @@ impl View<'_> {
         if response.lost_focus() && ui.input_mut(is_entered) {
             ui.memory_mut(|memory| memory.request_focus(word_id(next)));
         }
+        // What is about these words stays under their field, and away from the next one.
+        let is_to_review = is_draft && !text.is_empty();
+        let has_more = is_to_review || problem.is_some();
         if let Some(problem) = problem {
             ui.ctx().accesskit_node_builder(response.id, |node| node.set_description(problem.clone()));
-            ui.add(Label::new(theme::small(problem).color(theme::BAD)).wrap());
+            let problem = theme::small(problem).color(theme::BAD);
+            let problem = widgets::lines_of(ui, problem, rect.right() - middle, usize::MAX);
+            let (line, _) = ui.allocate_exact_size(vec2(rect.width(), problem.size().y), Sense::hover());
+            within(ui, line.with_min_x(middle), |ui| ui.add(Label::new(problem)));
         }
-        if is_draft && !text.is_empty() {
-            let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), button::HEIGHT), Sense::hover());
-            let review = within(ui, line.with_min_x(middle), |ui| widgets::switch(ui, true, t.to_review(), true));
+        if is_to_review {
+            let (line, _) = ui.allocate_exact_size(vec2(rect.width(), REVIEW), Sense::hover());
+            let review = within(ui, line.with_min_x(middle), |ui| {
+                ui.spacing_mut().interact_size.y = REVIEW;
+                widgets::switch(ui, true, t.to_review(), true)
+            });
             let review = review.accessible_name(format!("{}, {original}", t.to_review()));
             if widgets::explain(review, t.accept_help()).clicked() {
                 self.studio.write(place, &text, false);
                 ui.memory_mut(|memory| memory.request_focus(word_id(next)));
             }
         }
+        ui.add_space(if has_more { 3.0 * WORD_GAP } else { WORD_GAP } - CLOSE);
     }
 }
 

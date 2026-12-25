@@ -843,8 +843,16 @@ impl Studio {
         self.stage.show(&Wanted { subject, is_translated, revision, room }, |subject| match subject {
             Shown::Text(place) => project.preview(*place, is_translated),
             Shown::Menu(menu, screen) => project.preview_of_menu(*menu, *screen, is_translated),
-            Shown::Picture(name) => Ok(project.preview_of(name, is_translated)),
+            Shown::Picture(name) => Ok(project.preview_to_point_at(name, is_translated)),
         });
+    }
+
+    /// Goes to a text that someone clicked on the screen.
+    fn go_to(&mut self, text: Place) {
+        match self.part {
+            Part::Texts(_) => self.select(text),
+            Part::Pictures => (self.gallery.word, self.gallery.is_word_waiting) = (Some(text), true),
+        }
     }
 
     /// Whether what the game shows is known. Otherwise, there is only a text.

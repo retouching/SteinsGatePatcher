@@ -834,6 +834,28 @@ fn the_words_of_a_picture_are_accepted_next_to_it() {
     window.get_by_label("Door, 1 of 2 translated");
 }
 
+/// The screen shows where the words of a picture are. A click on them goes to their field.
+#[test]
+fn the_words_of_a_picture_are_found_on_the_screen() {
+    let bench = Bench::new();
+    let mut window = open_the_studio(&bench, SCENE, USUAL);
+    click(&mut window, "Pictures");
+    wait_for_the_studio(&mut window);
+    click(&mut window, "Door, 0 of 2 translated");
+    wait_for_the_studio(&mut window);
+    let screen = window.get_by_label("Enlarge the screen").rect().shrink(7.0);
+    let words = studio(&window).project.words_in("system/SIGN").to_vec();
+    assert_eq!(words.len(), 2);
+    for word in words.into_iter().rev() {
+        let spots = studio(&window).spots();
+        let (_, spot) = spots.iter().find(|(place, _)| *place == word).unwrap();
+        let place = screen.lerp_inside(spot.center().to_vec2());
+        click_at(&mut window, place);
+        assert_eq!(focused(&window), studio(&window).project.original(word).text);
+    }
+    assert!(!studio(&window).is_large);
+}
+
 /// The game cannot be read for a while: another program works on it, or its disk is away.
 #[test]
 fn a_look_that_fails_is_forgotten_after_a_good_one() {

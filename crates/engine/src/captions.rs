@@ -36,8 +36,9 @@ pub struct Table {
 pub struct Picture {
     /// Its archive and its name: `system/CONFIG`.
     pub name: String,
-    /// Fingerprint of the picture that the words were measured on.
+    /// Fingerprint of the picture that the words were measured on, and its width and height.
     sha256: String,
+    pub size: (usize, usize),
     /// Where the player sees it.
     #[serde(rename = "where")]
     pub screen: String,
