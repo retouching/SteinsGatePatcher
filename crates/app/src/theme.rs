@@ -302,44 +302,57 @@ pub fn title(text: impl Into<String>, size: f32) -> RichText {
     RichText::new(text).font(FontId::new(size, display())).color(TEXT)
 }
 
-/// The title of the window. Large letters look too far apart, but the words must not touch each other. A number
-/// that `runs` keeps its digits in their places.
+/// The title of the window. Large letters look too far apart, but the words must not touch each other. What comes
+/// after a number that `runs` stays in its place.
 pub fn headline(ui: &Ui, text: &str, size: f32, color: Color32, runs: bool) -> LayoutJob {
     let spacing = if size < 30.0 { [0.0, 0.0] } else { [(-0.03 * size).round(), (-0.03 * size).round() + 2.0] };
-    figures(ui, text, &FontId::new(size, display()), color, spacing, runs)
+    let numbers = if runs { Numbers::EndInPlace } else { Numbers::AsLetters };
+    figures(ui, text, &FontId::new(size, display()), color, spacing, numbers)
 }
 
-/// A text whose letters and words can be closer than usual. Its digits can all have the width of a zero: the
-/// numbers stay in line, and nothing moves while they change.
+/// Most digits are narrower than a zero. What becomes of the room that they leave.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Numbers {
+    /// Nothing is left.
+    AsLetters,
+    /// It goes before the number: its digits stay together, and what follows does not move when it changes.
+    EndInPlace,
+    /// It goes around each digit: the numbers of a list are in line.
+    InColumns,
+}
+
+/// A text with numbers, whose letters and words can be closer than usual.
 fn figures(
     ui: &Ui,
     text: &str,
     font: &FontId,
     color: Color32,
     [letters, words]: [f32; 2],
-    are_aligned: bool,
+    numbers: Numbers,
 ) -> LayoutJob {
     let width = |c: char| ui.ctx().fonts_mut(|fonts| fonts.glyph_width(font, c));
     let (zero, mut before) = (width('0'), 0.0);
     let mut job = LayoutJob::default();
-    let is_figure = |c: char| are_aligned && c.is_ascii_digit();
-    let letters_of: Vec<_> = text.char_indices().map(|(at, c)| (at, c, c.is_whitespace())).collect();
-    for part in letters_of.chunk_by(|a, b| !is_figure(a.1) && !is_figure(b.1) && a.2 == b.2) {
-        let (start, first, is_space) = part[0];
-        let end = part.last().map_or(start, |&(at, c, _)| at + c.len_utf8());
-        // What a digit does not take of its room is shared between its two sides.
-        let side = if is_figure(first) { (zero - width(first)) / 2.0 } else { 0.0 };
-        let extra_letter_spacing = if is_space { words } else { letters };
+    let is_figure = |c: char| numbers != Numbers::AsLetters && c.is_ascii_digit();
+    let kind_of = |c: char| (is_figure(c), c.is_whitespace());
+    let letters_of: Vec<_> = text.char_indices().collect();
+    let is_alone = |c: char| numbers == Numbers::InColumns && is_figure(c);
+    for part in letters_of.chunk_by(|a, b| kind_of(a.1) == kind_of(b.1) && !is_alone(a.1)) {
+        let (start, first) = part[0];
+        let end = part.last().map_or(start, |&(at, c)| at + c.len_utf8());
+        let left = if is_figure(first) { part.iter().map(|&(_, c)| zero - width(c)).sum() } else { 0.0 };
+        let after = if is_alone(first) { left / 2.0 } else { 0.0 };
+        let extra_letter_spacing = if first.is_whitespace() { words } else { letters };
         let format = TextFormat { extra_letter_spacing, ..TextFormat::simple(font.clone(), color) };
-        job.append(&text[start..end], before + side, format);
-        before = side;
+        job.append(&text[start..end], before + left - after, format);
+        before = after;
     }
     job
 }
 
 /// A small number, or a small text with numbers.
 pub fn small_figures(ui: &Ui, text: &str, color: Color32) -> LayoutJob {
-    figures(ui, text, &FontId::proportional(13.0), color, [0.0, 0.0], true)
+    figures(ui, text, &FontId::proportional(13.0), color, [0.0, 0.0], Numbers::InColumns)
 }
 
 pub fn strong(text: impl Into<String>) -> RichText {
