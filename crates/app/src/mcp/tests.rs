@@ -166,7 +166,10 @@ fn translates_the_texts() {
     assert_has(&wrong, &["has no text 9", "from 1 to 3"]);
     let texts = json!({ "1": "“Kiu {tip}estas?”", "2": "Mi malfermas\\nla pordon." });
     let written = agent.call("write_texts", json!({ "file": "SG00_01", "texts": texts }));
-    assert_has(&written, &["2 texts changed", "1 with a problem", "1 Rintaro", "! The tag {tip}", "here is 3."]);
+    assert_has(
+        &written,
+        &["2 texts changed", "1 with a problem", "1 Rintaro", "! {/tip} is missing after {tip}.", "here is 3."],
+    );
     assert_has(&agent.call("read_texts", json!({ "file": "SG00_01", "state": "problem" })), &["1 Rintaro"]);
     assert_has(&agent.call("list_files", json!({ "state": "problem" })), &["SG00_01: 2 of 3 translated, 1 with a"]);
     // Another way to write the same thing.

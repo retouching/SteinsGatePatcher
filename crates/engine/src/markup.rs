@@ -44,8 +44,12 @@ pub enum MarkupError {
     /// `{` without `}`.
     OpenBrace,
     UnknownTag(String),
-    /// A tag that is not closed, or not in the right order.
-    UnpairedTag(String),
+    /// `{tip}` without `{/tip}` after it.
+    Unclosed(String),
+    /// `{/tip}` without `{tip}` before it.
+    Unopened(String),
+    /// A tag, then another one that starts before the first one ends.
+    Nested(String, String),
 }
 
 impl<'a> Message<'a> {
@@ -305,17 +309,15 @@ pub fn parse(text: &str, style: Style) -> Result<Vec<Piece>, MarkupError> {
                 let piece = parse_tag(tag.trim()).ok_or_else(|| MarkupError::UnknownTag(tag.to_owned()))?;
                 let (name, _) = tag.trim().split_once(' ').unwrap_or((tag.trim(), ""));
                 let open = if name.ends_with("link") { &mut link } else { &mut color };
-                let paired = match &piece {
-                    Piece::ColorEnd => open.take() == name.strip_prefix('/'),
-                    Piece::Code(bytes) => match bytes[0] {
-                        code::LINK_END => open.take() == Some("link"),
-                        code::LINK | code::COLOR if name != "code" => open.replace(name).is_none(),
-                        _ => true,
-                    },
-                    _ => true,
-                };
-                if !paired {
-                    return Err(MarkupError::UnpairedTag(tag.to_owned()));
+                if let Some(name) = name.strip_prefix('/') {
+                    if open.take() != Some(name) {
+                        return Err(MarkupError::Unopened(name.to_owned()));
+                    }
+                } else if name != "code"
+                    && matches!(&piece, Piece::Code(bytes) if matches!(bytes[0], code::LINK | code::COLOR))
+                    && let Some(outer) = open.replace(name)
+                {
+                    return Err(MarkupError::Nested(outer.to_owned(), name.to_owned()));
                 }
                 pieces.push(piece);
                 rest = after;
@@ -328,7 +330,7 @@ pub fn parse(text: &str, style: Style) -> Result<Vec<Piece>, MarkupError> {
         }
     }
     match color.or(link) {
-        Some(tag) => Err(MarkupError::UnpairedTag(tag.to_owned())),
+        Some(tag) => Err(MarkupError::Unclosed(tag.to_owned())),
         None => Ok(pieces),
     }
 }
@@ -474,17 +476,13 @@ mod tests {
     fn reports_bad_tags() {
         let parse = |text| parse(text, Style::Proportional);
         assert_eq!(parse("a {tip"), Err(MarkupError::OpenBrace));
-        for (text, tag) in [
-            ("a {tip}b", "tip"),
-            ("a{/tip}", "/tip"),
-            ("{tip}a{/em}", "/em"),
-            ("{tip}a{em}b{/em}", "em"),
-            ("{link}a", "link"),
-            ("{/link}a{link}", "/link"),
-            ("{color 3}a", "color"),
-        ] {
-            assert_eq!(parse(text), Err(MarkupError::UnpairedTag(tag.into())), "{text}");
+        for (text, tag) in [("a {tip}b", "tip"), ("{link}a", "link"), ("{color 3}a", "color")] {
+            assert_eq!(parse(text), Err(MarkupError::Unclosed(tag.into())), "{text}");
         }
+        for (text, tag) in [("a{/tip}", "tip"), ("{tip}a{/em}", "em"), ("{/link}a{link}", "link")] {
+            assert_eq!(parse(text), Err(MarkupError::Unopened(tag.into())), "{text}");
+        }
+        assert_eq!(parse("{tip}a{em}b{/em}{/tip}"), Err(MarkupError::Nested("tip".into(), "em".into())));
         assert!(parse("{color 3}{link}a{/link}{/color}{tip}b{/tip}").is_ok());
         assert_eq!(parse("{bold}a"), Err(MarkupError::UnknownTag("bold".into())));
         assert_eq!(parse("{left x}"), Err(MarkupError::UnknownTag("left x".into())));

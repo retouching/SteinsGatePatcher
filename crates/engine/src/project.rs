@@ -889,7 +889,7 @@ mod tests {
         };
         assert_eq!(problem("J'ouvre"), None);
         assert_eq!(problem("Où ça ?"), None, "the letters it needs join the font");
-        assert_eq!(problem("{tip}Où"), Some(ProblemKind::UnpairedTag("tip".into())));
+        assert_eq!(problem("{tip}Où"), Some(ProblemKind::UnclosedTag("tip".into())));
         assert_eq!(problem("漢"), Some(ProblemKind::MissingCharacter('漢')));
         assert!(matches!(problem(&"mot ".repeat(120)), Some(ProblemKind::DialogueTooLong { room: 4, .. })));
         assert_eq!(problem(""), None);

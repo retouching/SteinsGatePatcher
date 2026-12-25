@@ -405,7 +405,9 @@ impl From<MarkupError> for ProblemKind {
         match error {
             MarkupError::OpenBrace => Self::OpenBrace,
             MarkupError::UnknownTag(tag) => Self::UnknownTag(tag),
-            MarkupError::UnpairedTag(tag) => Self::UnpairedTag(tag),
+            MarkupError::Unclosed(tag) => Self::UnclosedTag(tag),
+            MarkupError::Unopened(tag) => Self::UnopenedTag(tag),
+            MarkupError::Nested(outer, inner) => Self::NestedTag(outer, inner),
         }
     }
 }
@@ -773,7 +775,7 @@ mod tests {
         assert_eq!(
             problems(&outcome),
             [
-                (2, ProblemKind::UnpairedTag("tip".into())),
+                (2, ProblemKind::UnclosedTag("tip".into())),
                 (6, ProblemKind::UnknownText),
                 (10, ProblemKind::DialogueTooLong { lines: 5, room: 4 }),
                 (14, ProblemKind::UnknownTag("bold".into())),

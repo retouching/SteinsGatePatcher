@@ -62,8 +62,12 @@ pub enum ProblemKind {
     /// `{` without `}`.
     OpenBrace,
     UnknownTag(String),
-    /// A tag that is not closed, or not in the right order.
-    UnpairedTag(String),
+    /// `{tip}` without `{/tip}` after it.
+    UnclosedTag(String),
+    /// `{/tip}` without `{tip}` before it.
+    UnopenedTag(String),
+    /// A tag, then another one that starts before the first one ends.
+    NestedTag(String, String),
     /// The links must be as many as in the official text.
     Links(usize),
     /// A message board only has room for a number of lines.

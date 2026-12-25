@@ -389,11 +389,15 @@ impl Language {
             (ProblemKind::OpenBrace, French) => "Un { n’est jamais fermé. Écrivez {{ pour en afficher un.".into(),
             (ProblemKind::UnknownTag(tag), English) => format!("The tag {{{tag}}} does not exist."),
             (ProblemKind::UnknownTag(tag), French) => format!("La balise {{{tag}}} n’existe pas."),
-            (ProblemKind::UnpairedTag(tag), English) => {
-                format!("The tag {{{tag}}} has no counterpart, or is inside another one.")
+            (ProblemKind::UnclosedTag(tag), English) => format!("{{/{tag}}} is missing after {{{tag}}}."),
+            (ProblemKind::UnclosedTag(tag), French) => format!("Il manque {{/{tag}}} après {{{tag}}}."),
+            (ProblemKind::UnopenedTag(tag), English) => format!("{{{tag}}} is missing before {{/{tag}}}."),
+            (ProblemKind::UnopenedTag(tag), French) => format!("Il manque {{{tag}}} avant {{/{tag}}}."),
+            (ProblemKind::NestedTag(outer, inner), English) => {
+                format!("{{{inner}}} is inside {{{outer}}}. Write {{/{outer}}} before it.")
             }
-            (ProblemKind::UnpairedTag(tag), French) => {
-                format!("La balise {{{tag}}} n’a pas sa paire, ou se trouve dans une autre.")
+            (ProblemKind::NestedTag(outer, inner), French) => {
+                format!("{{{inner}}} est dans {{{outer}}}. Écrivez {{/{outer}}} avant.")
             }
             (ProblemKind::Links(count), English) => {
                 format!("The original has {count} {{link}}…{{/link}}: keep them all.")
