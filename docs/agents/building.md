@@ -18,7 +18,7 @@ The program shows the licenses of its libraries, from `crates/app/assets/license
 
 ## Icon
 
-`crates/app/assets/icon/`: `icon-1024.png` is the master, `icon.png` is the icon of the window, `icon.ico` goes in the Windows program. The sizes up to 32 are cropped closer to stay readable.
+`crates/app/assets/icon/`: `icon-1024.png` is the master, `icon.png` is the icon of the window, `icon.ico` goes in the Windows program. The sizes up to 32 of `icon.ico` are cropped closer to stay readable. So is `icon.png`, which the desktops show at these sizes.
 
 ## Release
 
