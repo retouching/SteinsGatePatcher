@@ -52,9 +52,7 @@ fn describe(out: &mut String, open: &Open, picture: &Picture) {
 
 /// The numbers of the texts that are words of a picture: `1-9, 12`.
 fn numbers(open: &Open, picture: &str) -> String {
-    let mut numbers: Vec<_> = open.project.words_in(picture).iter().map(|place| place.line + 1).collect();
-    numbers.sort_unstable();
-    numbers.dedup();
+    let numbers: Vec<_> = open.project.words_in(picture).iter().map(|place| place.line + 1).collect();
     let ranges = numbers.chunk_by(|a, b| a + 1 == *b).map(|range| match range {
         [first, .., last] => format!("{first}-{last}"),
         _ => range[0].to_string(),

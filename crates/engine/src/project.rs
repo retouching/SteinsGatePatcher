@@ -522,10 +522,13 @@ impl Project {
         }
     }
 
-    /// The texts that are words of a picture.
+    /// The texts that are words of a picture. A picture can show the same text twice.
     pub fn words_in(&self, picture: &str) -> Vec<Place> {
         let number = TABLE.pictures.iter().position(|known| known.name == picture);
-        number.map_or_else(Vec::new, |number| self.places_in(number).map(|(place, _)| place).collect())
+        let places = number.into_iter().flat_map(|number| self.places_in(number));
+        let mut places: Vec<_> = places.map(|(place, _)| place).collect();
+        places.dedup();
+        places
     }
 
     /// The texts of a picture of the table, and which of its words they are.
@@ -996,6 +999,8 @@ mod tests {
         let official = screen.draw(&project.preview(words, true).unwrap(), (320, 160)).unwrap();
         assert_eq!(project.words_in("system/SIGN").len(), 2);
         assert!(project.words_in("system/SIGN").contains(&words) && project.words_in("system/TITLE").is_empty());
+        let are_listed_once = |picture: &str| project.words_in(picture).is_sorted_by(|a, b| a < b);
+        assert!(TABLE.pictures.iter().all(|picture| are_listed_once(&picture.name)));
         project.write(words, "OUVERT", false).unwrap();
         assert_ne!(screen.draw(&project.preview(words, true).unwrap(), (320, 160)).unwrap(), official);
         assert_eq!(screen.draw(&project.preview(words, false).unwrap(), (320, 160)).unwrap(), official);

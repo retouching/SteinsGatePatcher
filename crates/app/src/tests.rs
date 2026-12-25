@@ -3,7 +3,8 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use eframe::egui::{Event, Key, Modifiers, Role, UiBuilder, Vec2, ViewportEvent, ViewportId, vec2};
+use eframe::egui::layers::PaintList;
+use eframe::egui::{Event, Key, LayerId, Modifiers, Role, UiBuilder, Vec2, ViewportEvent, ViewportId, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::wgpu::WgpuTestRenderer;
 use egui_kittest::{Harness, LazyRenderer};
@@ -60,6 +61,9 @@ fn open(app: App, size: Vec2, is_live: bool) -> Harness<'static, App> {
             ui.set_clip_rect(window);
             app.show(ui);
         });
+        // This is where egui tells that two fields have the same name, and would both take what is typed.
+        let is_quiet = ui.ctx().graphics(|layers| layers.get(LayerId::debug()).is_none_or(PaintList::is_empty));
+        assert!(is_quiet, "two widgets have the same id");
         if is_live {
             app.start_next(ui.ctx());
         }
