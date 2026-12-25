@@ -13,22 +13,20 @@ use super::sets::{number, ring, warning};
 use super::view::{View, search_id, writing, writing_font, written};
 use super::{Filter, Part};
 use crate::app::Action;
+use crate::button::{self, Button};
 use crate::language;
-use crate::theme::{self, Kind};
+use crate::theme;
 use crate::widgets::{self, Choices, Icon, Search, Way, caption, line_of, within, within_color};
 
 /// Height of a line of the list.
 const ROW: f32 = 30.0;
-/// Width of the translation under which the buttons lose their words.
-const NARROW: f32 = 280.0;
-
 const NEW_LINE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter);
 
 impl View<'_> {
     /// The files or the menus of the part, or the texts of one of them.
     pub(super) fn text_browser(&mut self, ui: &mut Ui, area: Rect) {
         let t = self.t;
-        let (search, rest) = area.split_top_bottom_at_y(area.top() + 36.0);
+        let (search, rest) = area.split_top_bottom_at_y(area.top() + button::HEIGHT);
         match widgets::search_field(ui, search, search_id(), &mut self.studio.words, t.search(), t.clear()) {
             Search::Changed => self.studio.search(),
             Search::Entered => _ = self.studio.rows.first().copied().inspect(|&first| self.studio.select(first)),
@@ -52,7 +50,9 @@ impl View<'_> {
             });
             return;
         }
-        let (filters, rows) = rest.split_top_bottom_at_y(rest.top() + 30.0);
+        let (filters, rows) = rest.split_top_bottom_at_y(rest.top() + button::HEIGHT);
+        // Where the texts of the list start.
+        let filters = filters.shrink2(vec2(8.0, 0.0));
         let names = [
             (Filter::All, t.all()),
             (Filter::ToDo, t.to_do()),
@@ -60,11 +60,10 @@ impl View<'_> {
             (Filter::Problems, t.with_problems()),
         ];
         let current = self.studio.filter;
-        if let Some(filter) = within(ui, filters, |ui| widgets::filters(ui, filters, t.shown_texts(), current, &names))
-        {
+        if let Some(filter) = within(ui, filters, |ui| widgets::choice(ui, filters, t.shown_texts(), current, &names)) {
             self.studio.set_filter(filter);
         }
-        within(ui, rows.with_min_y(rows.top() + 6.0), |ui| self.rows(ui));
+        within(ui, rows.with_min_y(rows.top() + 2.0), |ui| self.rows(ui));
     }
 
     fn rows(&mut self, ui: &mut Ui) {
@@ -223,9 +222,9 @@ impl View<'_> {
 
     /// The original on the left, and the translation on the right.
     pub(super) fn editor(&mut self, ui: &mut Ui, area: Rect) {
-        let (header, rest) = area.split_top_bottom_at_y(area.top() + 30.0);
-        let (panels, footer) = rest.split_top_bottom_at_y(rest.bottom() - 36.0);
-        let mut panels = Rect::from_min_max(panels.min + vec2(0.0, 6.0), panels.max - vec2(0.0, 6.0));
+        let (header, rest) = area.split_top_bottom_at_y(area.top() + button::HEIGHT);
+        let (panels, footer) = rest.split_top_bottom_at_y(rest.bottom() - button::HEIGHT);
+        let mut panels = Rect::from_min_max(panels.min + vec2(0.0, 6.0), panels.max - vec2(0.0, 8.0));
         if let Some(problem) = &self.studio.project.line(self.studio.current).problem {
             panels.max.y -= explain(ui, panels, &self.t.problem(problem)) + 6.0;
         }
@@ -380,8 +379,10 @@ impl View<'_> {
             });
         });
         within(ui, footer, |ui| {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let open = theme::button(ui, Kind::Secondary, t.open_folder());
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                let open = Button::new(t.open_folder());
+                button::at_the_end(ui, open.width(ui));
+                let open = ui.add(open);
                 // There is no field for the keyboard: it goes on along the texts, if they are in the list.
                 if std::mem::take(&mut self.studio.takes_focus) {
                     let has_rows = !self.studio.is_choosing && !self.studio.rows.is_empty();
@@ -395,51 +396,48 @@ impl View<'_> {
         });
     }
 
-    /// What can be done with the text, and what is wrong with it.
+    /// What can be done with the text. The line ends with the way to the next one.
     fn editor_footer(&mut self, ui: &mut Ui) {
+        /// Between the switch and the button that follows it.
+        const APART: f32 = 12.0;
         let t = self.t;
         let place = self.studio.current;
         let line = self.studio.project.line(place);
         let (is_draft, translation) = (line.is_draft, line.translation.clone());
-        let is_wrong = line.problem.is_some();
         let original = self.studio.project.original(place).text.to_owned();
-        let has_words = ui.max_rect().right() - column(ui.max_rect()) >= NARROW;
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            // The light is on what comes next, once there is something to keep.
-            let is_done = !translation.is_empty() && !is_wrong;
-            let is_last = self.studio.next(true).is_none();
-            let kind = if is_done { Kind::Primary } else { Kind::Secondary };
-            let next = theme::button_if(ui, !is_last, kind, t.next(), vec2(0.0, 36.0));
-            if next.clicked() {
-                self.studio.step(true);
-            }
-            let last = if self.studio.is_searching() { t.last_found() } else { t.last_text() };
-            widgets::explain(next, if is_last { last } else { t.next_help() });
-            let is_to_review = is_draft && !translation.is_empty();
-            let review = widgets::toggle(ui, !translation.is_empty(), t.to_review(), is_to_review);
-            if review.clicked() {
-                self.studio.write(place, &translation, !is_draft);
-            }
-            widgets::explain(review, if translation.is_empty() { t.write_first() } else { t.to_review_help() });
-            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                let copy = if has_words {
-                    let button = widgets::icon_and_words(ui, Icon::Copy, t.copy_original());
-                    widgets::explain(button, t.copy_original_help())
-                } else {
-                    let button = widgets::icon_alone(ui, Icon::Copy, t.copy_original());
-                    let button =
-                        widgets::show_name(button, &format!("{}\n{}", t.copy_original(), t.copy_original_help()));
-                    ui.ctx().accesskit_node_builder(button.id, |node| node.set_description(t.copy_original_help()));
-                    button
-                };
-                if copy.clicked() {
+        let is_last = self.studio.next(true).is_none();
+        let last = if self.studio.is_searching() { t.last_found() } else { t.last_text() };
+        let next = Button::main(t.next()).help(t.next_help()).unless(is_last.then_some(last));
+        let copy = Button::new(t.copy_original()).help(t.copy_original_help());
+        let area = ui.max_rect();
+        let review = widgets::width_of_a_switch(ui, t.to_review());
+        let (left, right) = area.split_left_right_at_x(area.right() - next.width(ui) - APART - review);
+        let across = Layout::left_to_right(Align::Center);
+        within(ui, left.with_max_x(left.right() - 2.0 * APART), |ui| {
+            ui.with_layout(across, |ui| {
+                let has_words = copy.width(ui) <= ui.available_width() / 2.0;
+                let copy = if has_words { copy } else { copy.without_words(Icon::Copy) };
+                if ui.add(copy).clicked() {
                     self.remember(ui, place, &translation);
                     self.studio.write(place, &original, is_draft);
                     self.studio.takes_focus = true;
                 }
-                if let Some(tag) = widgets::chips(ui, &tags(&original), t.insert_tag(), t.more_tags()) {
+                if let Some(tag) = widgets::tags(ui, &tags(&original), t.insert_tag(), t.more_tags()) {
                     self.insert(ui, tag);
+                }
+            });
+        });
+        within(ui, right, |ui| {
+            ui.with_layout(across, |ui| {
+                ui.spacing_mut().item_spacing.x = APART;
+                let has_text = !translation.is_empty();
+                let review = widgets::switch(ui, has_text, t.to_review(), is_draft && has_text);
+                if review.clicked() {
+                    self.studio.write(place, &translation, !is_draft);
+                }
+                widgets::explain(review, if has_text { t.to_review_help() } else { t.write_first() });
+                if ui.add(next).clicked() {
+                    self.studio.step(true);
                 }
             });
         });

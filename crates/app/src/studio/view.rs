@@ -15,20 +15,19 @@ use sgp_engine::Place;
 
 use super::{Message, Part, Studio, sets};
 use crate::app::Action;
+use crate::button::{self, Button};
 use crate::language::Language;
 use crate::meter::Meter;
 use crate::system::Choice;
-use crate::theme::{self, Kind};
+use crate::theme;
 use crate::view::is_one_click;
-use crate::widgets::{self, Icon, caption, choice, icon_alone, icon_button, within, within_color};
+use crate::widgets::{self, Icon, caption, within, within_color};
 
 /// Height of the bar at the top of the window, and width of the tubes that stand there.
 pub const BAR: f32 = 66.0;
 pub const GLASS: f32 = 24.0;
 
 const SIDE: f32 = 16.0;
-/// Width of the two buttons of the bar.
-const TWO_BUTTONS: f32 = 200.0;
 pub(super) const GAP: f32 = 12.0;
 /// Width of a message under which its button goes under its words.
 const NARROW: f32 = 420.0;
@@ -99,59 +98,54 @@ impl View<'_> {
         let t = self.t;
         let line = area.with_max_y(area.bottom() - Meter::STAND * GLASS);
         let room = (area.width() - Meter::width(GLASS)) / 2.0 - SIDE - GAP;
-        // What does not fit there is in the menu of the translation.
-        let is_narrow = room < TWO_BUTTONS;
-        let left = Rect::from_min_max(line.min + vec2(SIDE - 6.0, 0.0), pos2(line.left() + SIDE + room, line.bottom()));
+        let left = Rect::from_min_size(line.min + vec2(SIDE, 0.0), vec2(room, line.height()));
+        let across = Layout::left_to_right(Align::Center);
         within(ui, left, |ui| {
-            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                if icon_button(ui, Icon::Back, t.leave()).clicked() {
-                    self.actions.push(Action::Leave);
-                }
-                self.heading(ui, left.with_min_x(ui.cursor().left() - 6.0).shrink2(vec2(0.0, 6.0)), is_narrow);
-            });
+            let back = ui.with_layout(across, |ui| ui.add(Button::icon(Icon::Back, t.leave()))).inner;
+            if back.clicked() {
+                self.actions.push(Action::Leave);
+            }
+            self.identity(ui, left.with_min_x(back.rect.right() + GAP));
         });
         let right = Rect::from_min_max(pos2(line.right() - SIDE - room, line.top()), line.max - vec2(SIDE, 0.0));
         within(ui, right, |ui| {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if self.studio.is_large {
-                    let reduce = theme::button(ui, Kind::Secondary, t.reduce());
-                    if reduce.clicked() {
-                        self.reduce();
-                    }
-                    if self.is_on_texts() {
-                        widgets::explain(reduce, t.large_help());
-                        let help = theme::small(t.large_help()).color(theme::SOFT);
-                        let help = WidgetText::from(help).into_galley(ui, None, f32::INFINITY, TextStyle::Small);
-                        ui.add_space(6.0);
-                        if help.size().x <= ui.available_width() {
-                            ui.add(Label::new(help));
-                        }
-                    }
-                    return;
-                }
-                let is_ready = self.studio.has_content();
-                let install = theme::button_if(ui, is_ready, Kind::Secondary, t.install(), vec2(0.0, 36.0));
-                if is_one_click(&install) {
-                    self.actions.push(Action::InstallProject);
-                } else if !is_ready {
-                    widgets::explain(install, t.nothing_translated());
-                }
-                if !is_narrow && theme::button(ui, Kind::Quiet, t.export()).clicked() {
-                    self.actions.push(Action::Choose(Choice::Export));
-                }
-            });
+            ui.with_layout(across, |ui| if self.studio.is_large { self.reduced(ui) } else { self.main_actions(ui) });
         });
     }
 
-    /// The name of the translation, which opens what concerns all of it.
-    fn heading(&mut self, ui: &mut Ui, area: Rect, is_narrow: bool) {
+    /// The way back from the large screen.
+    fn reduced(&mut self, ui: &mut Ui) {
         let t = self.t;
-        let (state, color) = state(self.studio, t);
-        let share = t.translated(self.studio.share());
-        let state = if is_narrow { state.to_owned() } else { format!("{share} · {state}") };
-        let heading = widgets::heading(ui, area, &self.studio.project.info().name, (&state, color));
-        let name = self.studio.project.info().name.clone();
-        widgets::menu(&heading, &name, RectAlign::BOTTOM_START, |ui| {
+        let help = self.is_on_texts().then(|| t.large_help());
+        let reduce = Button::new(t.reduce());
+        let reduce = help.map_or(reduce, |help| reduce.help(help));
+        let words = theme::small(help.unwrap_or_default()).color(theme::SOFT);
+        let words = WidgetText::from(words).into_galley(ui, None, f32::INFINITY, TextStyle::Small);
+        let (width, both) = (reduce.width(ui), reduce.width(ui) + GAP + words.size().x);
+        let has_room = both + ui.spacing().item_spacing.x <= ui.available_width();
+        button::at_the_end(ui, if has_room { both + ui.spacing().item_spacing.x } else { width });
+        if has_room {
+            ui.add(Label::new(words));
+            ui.add_space(GAP);
+        }
+        if ui.add(reduce).clicked() {
+            self.reduce();
+        }
+    }
+
+    /// What concerns all of the translation. The line ends with its installation.
+    fn main_actions(&mut self, ui: &mut Ui) {
+        let t = self.t;
+        let reason = (!self.studio.has_content()).then_some(t.nothing_translated());
+        let (install, export) = (Button::new(t.install()).unless(reason), Button::new(t.export()));
+        let gap = ui.spacing().item_spacing.x;
+        let least = button::HEIGHT + gap + install.width(ui);
+        let all = least + gap + export.width(ui);
+        // What does not fit there is in the menu.
+        let is_narrow = ui.available_width() < all;
+        button::at_the_end(ui, if is_narrow { least } else { all });
+        let more = ui.add(Button::icon(Icon::More, t.more()));
+        widgets::menu(&more, t.more(), RectAlign::BOTTOM_END, |ui| {
             if is_narrow {
                 self.menu_item(ui, t.export(), Action::Choose(Choice::Export));
                 ui.separator();
@@ -162,6 +156,22 @@ impl View<'_> {
             ui.separator();
             self.menu_item(ui, t.open_folder(), Action::Open(self.studio.folder().to_owned()));
         });
+        if !is_narrow && ui.add(export).clicked() {
+            self.actions.push(Action::Choose(Choice::Export));
+        }
+        if is_one_click(&ui.add(install)) {
+            self.actions.push(Action::InstallProject);
+        }
+    }
+
+    /// The name of the translation, how far it is, and whether it is on the disk.
+    fn identity(&mut self, ui: &mut Ui, area: Rect) {
+        let (name, (state, color)) = (&self.studio.project.info().name, state(self.studio, self.t));
+        let line = |y: f32| pos2(area.left(), area.center().y + y);
+        let title = caption(ui, theme::strong(name), line(-9.0), area.width());
+        widgets::is_a_title(&title, name);
+        let state = format!("{} · {state}", self.t.translated(self.studio.share()));
+        caption(ui, theme::small(state).color(color), line(10.0), area.width());
     }
 
     fn menu_item(&mut self, ui: &mut Ui, label: &str, action: Action) {
@@ -239,7 +249,7 @@ impl View<'_> {
         let mut wanted = None;
         let mut offer = |ui: &mut Ui, answer: &mut Option<(&str, Answer)>| {
             if let Some((label, answer)) = answer.take()
-                && theme::button(ui, Kind::Secondary, label).clicked()
+                && ui.add(Button::new(label)).clicked()
             {
                 wanted = Some(answer);
             }
@@ -249,16 +259,22 @@ impl View<'_> {
         let bottom = ui.scope_builder(builder, |ui| {
             ui.spacing_mut().item_spacing.y = 3.0;
             // The title, its button and the cross, then the rest on all the width.
-            let line = vec2(ui.available_width(), 36.0);
-            ui.allocate_ui_with_layout(line, Layout::right_to_left(Align::Min), |ui| {
-                is_closed |= icon_button(ui, Icon::Cross, t.close()).clicked();
-                if area.width() >= NARROW {
-                    offer(ui, &mut answer);
-                }
-                ui.with_layout(Layout::top_down(Align::Min), |ui| {
+            let line = vec2(ui.available_width(), button::HEIGHT);
+            ui.allocate_ui_with_layout(line, Layout::left_to_right(Align::Min), |ui| {
+                let gap = ui.spacing().item_spacing.x;
+                let is_wide = area.width() >= NARROW;
+                let next = answer.as_ref().filter(|_| is_wide);
+                let next = next.map_or(0.0, |(label, _)| Button::new(label).width(ui) + gap);
+                let room = vec2(ui.available_width() - next - button::HEIGHT - gap, button::HEIGHT);
+                ui.allocate_ui_with_layout(room, Layout::top_down(Align::Min), |ui| {
+                    ui.set_min_width(room.x);
                     ui.add_space(8.0);
                     ui.add(Label::new(theme::strong(title)).wrap());
                 });
+                if is_wide {
+                    offer(ui, &mut answer);
+                }
+                is_closed |= ui.add(Button::icon(Icon::Cross, t.close())).clicked();
             });
             ui.set_max_width(ui.available_width() - 8.0);
             if !help.is_empty() {
@@ -337,7 +353,7 @@ impl View<'_> {
                 self.reduce();
             } else if self.is_on_texts() && self.studio.is_choosing {
                 self.studio.stop_choosing();
-                ui.memory_mut(|memory| memory.request_focus(sets::way_back_id()));
+                ui.data_mut(|data| data.insert_temp(sets::way_back(), true));
             }
         }
     }
@@ -483,31 +499,30 @@ impl View<'_> {
 
     /// Chooses what the screen shows, at the right of a line. Returns what is left of the line.
     pub(super) fn screen_choice(&mut self, ui: &mut Ui, line: Rect) -> Rect {
-        const WIDTH: f32 = 178.0;
         /// Room for the name of the text, which comes first.
         const NAME: f32 = 300.0;
-        let area = Rect::from_min_max(pos2(line.right() - WIDTH, line.top()), line.max);
         let choices = [(false, self.t.official()), (true, self.t.translation())];
+        let width = widgets::width_of_a_choice(ui, &choices);
+        let area = line.with_min_x(line.right() - width);
         let name = if self.studio.has_screen() { self.t.on_screen() } else { self.t.game_font() };
-        let about = (Role::RadioGroup, name);
-        let chosen = within(ui, area, |ui| choice(ui, area, about, self.studio.is_translated, &choices));
+        let chosen = within(ui, area, |ui| widgets::choice(ui, area, name, self.studio.is_translated, &choices));
         self.studio.is_translated = chosen.unwrap_or(self.studio.is_translated);
+        let name = format!("{name}{}", self.t.colon());
         let font = FontId::proportional(13.0);
-        let width = ui.painter().layout_no_wrap(name.into(), font, theme::FAINT).size().x.ceil() + 1.0;
-        let rest = self.screen_number(ui, line.with_max_x(area.left() - GAP));
-        if rest.width() - width < NAME {
-            return rest;
-        }
-        // The light of the screen falls there: a faint text would not be read.
-        let name = theme::small(name).color(theme::SOFT);
-        caption(ui, name, pos2(rest.right() - width, line.center().y), width);
-        rest.with_max_x(rest.right() - width - GAP)
+        let width = ui.painter().layout_no_wrap(name.clone(), font, theme::FAINT).size().x.ceil() + 1.0;
+        let rest = line.with_max_x(area.left() - GAP);
+        let rest = if rest.width() - width < NAME {
+            rest
+        } else {
+            // The light of the screen falls there: a faint text would not be read.
+            caption(ui, theme::small(name).color(theme::SOFT), pos2(rest.right() - width, line.center().y), width);
+            rest.with_max_x(rest.right() - width - 2.0 * GAP)
+        };
+        self.screen_number(ui, rest)
     }
 
     /// Goes from a screen of a menu to the others, at the right of a line. Returns what is left of the line.
     fn screen_number(&mut self, ui: &mut Ui, line: Rect) -> Rect {
-        /// Room of an arrow, whose button is a little larger.
-        const ARROW: f32 = 26.0;
         /// Width of the line under which the arrows stand alone.
         const NARROW: f32 = 300.0;
         let count = self.studio.screens();
@@ -518,26 +533,27 @@ impl View<'_> {
         let number = theme::small_figures(ui, &words(self.studio.screen + 1), theme::SOFT);
         // The arrows stay where they are when the number has one more digit.
         let widest = ui.painter().layout_job(theme::small_figures(ui, &words(count), theme::SOFT)).size().x.ceil();
-        let room = if line.width() < NARROW { 0.0 } else { widest + 4.0 };
-        let middle = line.center().y;
-        let next = line.right() - ARROW / 2.0;
-        let previous = next - ARROW - room;
-        if room > 0.0 {
+        let room = if line.width() < NARROW { 4.0 } else { widest + 2.0 * GAP };
+        let place = |right: f32| {
+            Rect::from_center_size(pos2(right - button::HEIGHT / 2.0, line.center().y), Vec2::splat(button::HEIGHT))
+        };
+        let next = place(line.right());
+        let previous = place(next.left() - room);
+        if room > GAP {
             let width = ui.painter().layout_job(number.clone()).size().x;
-            caption(ui, number, pos2((previous + next - width) / 2.0, middle), width + 1.0);
+            let middle = (previous.right() + next.left()) / 2.0;
+            caption(ui, number, pos2(middle - width / 2.0, line.center().y), width + 1.0);
         }
         let arrows =
             [(previous, Icon::Left, self.t.previous_screen(), false), (next, Icon::Right, self.t.next_screen(), true)];
-        for (at, icon, name, is_forward) in arrows {
-            let place = Rect::from_center_size(pos2(at, middle), Vec2::splat(36.0));
-            let arrow = within(ui, place, |ui| icon_alone(ui, icon, name));
-            if widgets::show_name(arrow, name).clicked() {
+        for (place, icon, name, is_forward) in arrows {
+            if within(ui, place, |ui| ui.add(Button::icon(icon, name))).clicked() {
                 self.studio.turn(is_forward);
                 // The mouse goes back to the texts. The keyboard stays there, to go on.
                 self.studio.takes_focus = ui.input(|input| input.pointer.any_click());
             }
         }
-        line.with_max_x(previous - ARROW / 2.0 - GAP)
+        line.with_max_x(previous.left() - GAP)
     }
 }
 

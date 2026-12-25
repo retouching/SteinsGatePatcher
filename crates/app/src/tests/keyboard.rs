@@ -31,20 +31,20 @@ fn tab_goes_round_every_control() {
     settle(&mut window);
     window.get_by_label("Add").focus();
     window.run_steps(2);
-    let page = ["Add", "Esperanto, Français · 1 · draft", "Install", "Edit the texts", "Open the folder"];
-    let rest = ["Remove from the list", "Change the folder of the game…", "About", "English"];
+    let page = ["Add", "Esperanto, Français · 1 · draft", "Edit the texts", "Open the folder"];
+    let rest = ["Remove from the list", "Install", "Change the folder of the game…", "About", "English"];
     assert_eq!(stops(&mut window), [&page[..], &rest].concat());
 
     click(&mut window, "Add");
     click(&mut window, "Start a translation…");
-    assert_eq!(stops(&mut window), ["Name", "Language", "Common languages", "Authors", "Start", "Cancel"]);
+    assert_eq!(stops(&mut window), ["Name", "Language", "Common languages", "Authors", "Cancel", "Start"]);
     press(&mut window, &[Key::Escape]);
 
     click(&mut window, "Edit the texts");
     wait_for_the_studio(&mut window);
-    let bar = ["Back to the translations", "Esperanto, 2% translated · Saved", "Install", "Export…", "Dialogue"];
+    let bar = ["Back to the translations", "More actions", "Export…", "Install", "Dialogue"];
     let list = ["Search the whole game", "All the chapters", "All", "2, To do, I open the door.", "Enlarge the screen"];
-    let text = ["Translation", "Next", "To review", "Start from the original"];
+    let text = ["Translation", "Start from the original", "To review", "Next"];
     assert_eq!(stops(&mut window), [&text[..], &bar, &list].concat());
     choose_in_the_menu(&mut window, "Notes…");
     assert_eq!(stops(&mut window).len(), 2, "the notes, and the button that closes them");

@@ -10,7 +10,7 @@ To go on with a translation that exists, add its `.sgpatch` file to the list and
 
 ## Translate
 
-The buttons at the top left open the parts of the game: **Dialogue**, **Menus**, **Phone**, **Glossary**, **Boards** and **Pictures**. Each part opens where you left it.
+The parts of the game are at the top left: **Dialogue**, **Menus**, **Phone**, **Glossary**, **Boards** and **Pictures**. Each one opens where you left it.
 
 ### Dialogue
 
@@ -41,7 +41,7 @@ The studio saves your draft as you type. It writes under your text what is wrong
 
 The search looks in the original and in your translation. Use it to see how you translated a word three chapters ago.
 
-If you are not sure about a text, click **To review**. The game keeps the original until you accept your text, with Ctrl + Enter or with another click. The filter **To review** finds it later, in any scene.
+If you are not sure about a text, turn on **To review**. The game keeps the original until you accept your text: press Ctrl + Enter, or turn it off. The filter **To review** finds it later, in any scene.
 
 Some texts have `{tags}`, and each place on the screen has a limit. [Texts, pictures and files](texts.md) has the list, with what to do for Cyrillic, Chinese and other alphabets.
 
@@ -53,7 +53,7 @@ For anything else, open **Pictures**, choose a picture and click **Save as a PNG
 
 ## Work with others
 
-Click the name of your translation at the top of the studio, then **Notes…**. Write there what everyone must follow: names, tone, words to always translate the same way. Players never see it.
+Click **⋯** at the top right of the studio, then **Notes…**. Write there what everyone must follow: names, tone, words to always translate the same way. Players never see it.
 
 A draft is a folder of text files, one per scene, so it works well as a Git project. Poedit and Weblate open the files too. **Open the folder** shows it, next to **Edit the texts**. You can move it where you want, then add it again with **Add** > **Choose a translation folder…**. The others do the same with their copy.
 
@@ -65,7 +65,7 @@ If a file is damaged, for example by a merge in Git, the studio shows the line t
 
 An AI agent such as Claude Code can use the studio by itself. It reads the scenes with who speaks, writes the translations, looks at the screen to check the line breaks, searches the game, translates the pictures and makes the `.sgpatch` file.
 
-1. Click the name of your translation at the top of the studio, then **Translate with an AI agent…**.
+1. Click **⋯** at the top right of the studio, then **Translate with an AI agent…**.
 2. Copy the command for Claude Code and run it in a terminal. For another agent, copy the settings instead (MCP).
 3. Ask it for something, for example “Translate the prologue, then show me its first scene”.
 
@@ -83,8 +83,8 @@ In the list of translations, a button like **3 problems** shows what is wrong in
 
 ## Share it
 
-1. Click the name of your translation at the top of the studio, then **Details…**, and raise the version. Keep the same name and the same language, or players will not see it as an update.
-2. Click **Export…** and send the `.sgpatch` file. In a small window, **Export…** is in the menu of the name too.
+1. Click **⋯** at the top right of the studio, then **Details…**, and raise the version. Keep the same name and the same language, or players will not see it as an update.
+2. Click **Export…** and send the `.sgpatch` file. In a small window, **Export…** is behind **⋯** too.
 
 This file has all your texts and pictures, even those to review, so it is also a backup. Only the notes stay with you.
 

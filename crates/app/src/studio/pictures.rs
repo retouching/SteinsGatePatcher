@@ -11,8 +11,9 @@ use super::WantedPictures;
 use super::texts::column;
 use super::view::{View, search_id};
 use crate::app::Action;
+use crate::button::{self, Button};
 use crate::system::Choice;
-use crate::theme::{self, Kind};
+use crate::theme;
 use crate::widgets::{self, Choices, Search, Way, caption, line_of, within, within_color};
 
 /// Height of a line of the list, size of its thumbnail, and roundness of its corners.
@@ -23,7 +24,7 @@ const CORNER: u8 = 4;
 impl View<'_> {
     pub(super) fn picture_browser(&mut self, ui: &mut Ui, area: Rect) {
         let t = self.t;
-        let (search, rest) = area.split_top_bottom_at_y(area.top() + 36.0);
+        let (search, rest) = area.split_top_bottom_at_y(area.top() + button::HEIGHT);
         let gallery = &mut self.studio.gallery;
         let done = widgets::search_field(ui, search, search_id(), &mut gallery.search, t.search_picture(), t.clear());
         let mut has_changed = done == Search::Changed;
@@ -35,14 +36,16 @@ impl View<'_> {
             self.studio.takes_focus = true;
         }
         let rest = rest.with_min_y(rest.top() + 6.0);
-        let (filters, rows) = rest.split_top_bottom_at_y(rest.top() + 30.0);
+        let (filters, rows) = rest.split_top_bottom_at_y(rest.top() + button::HEIGHT);
+        // Where the names of the pictures start.
+        let filters = filters.shrink2(vec2(8.0, 0.0));
         let names = [
             (WantedPictures::WithWords, t.with_words()),
             (WantedPictures::Replaced, t.replaced()),
             (WantedPictures::All, t.all_pictures()),
         ];
         let current = gallery.wanted;
-        let chosen = within(ui, filters, |ui| widgets::filters(ui, filters, t.shown_pictures(), current, &names));
+        let chosen = within(ui, filters, |ui| widgets::choice(ui, filters, t.shown_pictures(), current, &names));
         if let Some(wanted) = chosen {
             gallery.wanted = wanted;
             has_changed = true;
@@ -54,7 +57,7 @@ impl View<'_> {
         let is_searching = !gallery.search.trim().is_empty();
         let found = if is_searching { t.pictures_found(gallery.rows.len()) } else { String::new() };
         widgets::announce(ui, "found", &found, false);
-        within(ui, rows.with_min_y(rows.top() + 6.0), |ui| self.picture_rows(ui));
+        within(ui, rows.with_min_y(rows.top() + 2.0), |ui| self.picture_rows(ui));
     }
 
     fn picture_rows(&mut self, ui: &mut Ui) {
@@ -177,9 +180,9 @@ impl View<'_> {
     /// The words of the picture, and how to put another one in its place.
     pub(super) fn picture_panel(&mut self, ui: &mut Ui, area: Rect) {
         let t = self.t;
-        let (header, rest) = area.split_top_bottom_at_y(area.top() + 30.0);
-        let (panel, footer) = rest.split_top_bottom_at_y(rest.bottom() - 36.0);
-        let panel = Rect::from_min_max(panel.min + vec2(0.0, 6.0), panel.max - vec2(0.0, 6.0));
+        let (header, rest) = area.split_top_bottom_at_y(area.top() + button::HEIGHT);
+        let (panel, footer) = rest.split_top_bottom_at_y(rest.bottom() - button::HEIGHT);
+        let panel = Rect::from_min_max(panel.min + vec2(0.0, 6.0), panel.max - vec2(0.0, 8.0));
         theme::well(ui.painter(), panel);
         let Some(picture) = self.studio.gallery.current().cloned() else { return };
         let line = self.screen_choice(ui, header);
@@ -217,10 +220,6 @@ impl View<'_> {
                         None => (t.replaced_help().to_owned(), theme::SOFT),
                     };
                     ui.add(Label::new(theme::body(text).color(color)).wrap());
-                    ui.add_space(4.0);
-                    if theme::button(ui, Kind::Secondary, t.restore_picture()).clicked() {
-                        self.studio.remove_picture();
-                    }
                 } else if words.is_empty() {
                     ui.add(Label::new(theme::body(t.without_words())).wrap());
                 } else if let Some((path, (line, problem))) = words.first().and_then(|place| {
@@ -247,17 +246,19 @@ impl View<'_> {
         });
         within(ui, footer, |ui| {
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                let mut replace = theme::button(ui, Kind::Secondary, t.replace_picture());
-                if let Some(size) = size {
-                    replace = widgets::explain(replace, &t.size_of_the_picture(size));
+                if ui.add(Button::new(t.save_picture()).help(t.save_picture_help())).clicked() {
+                    self.studio.export_picture();
                 }
-                if replace.clicked() {
+                if picture.own.is_some() && ui.add(Button::new(t.restore_picture())).clicked() {
+                    self.studio.remove_picture();
+                }
+                let size = size.map(|size| t.size_of_the_picture(size));
+                let replace = Button::new(t.replace_picture());
+                let replace = size.as_ref().map_or(replace, |size| replace.help(size));
+                button::at_the_end(ui, replace.width(ui));
+                if ui.add(replace).clicked() {
                     self.studio.replacing = Some(picture.name.clone());
                     self.actions.push(Action::Choose(Choice::Picture));
-                }
-                let save = theme::button(ui, Kind::Quiet, t.save_picture());
-                if widgets::explain(save, t.save_picture_help()).clicked() {
-                    self.studio.export_picture();
                 }
             });
         });
@@ -294,8 +295,8 @@ impl View<'_> {
             ui.add(Label::new(theme::small(problem).color(theme::BAD)).wrap());
         }
         if is_draft && !text.is_empty() {
-            let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::hover());
-            let review = within(ui, line.with_min_x(middle), |ui| widgets::toggle(ui, true, t.to_review(), true));
+            let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), button::HEIGHT), Sense::hover());
+            let review = within(ui, line.with_min_x(middle), |ui| widgets::switch(ui, true, t.to_review(), true));
             let review = review.accessible_name(format!("{}, {original}", t.to_review()));
             if widgets::explain(review, t.accept_help()).clicked() {
                 self.studio.write(place, &text, false);

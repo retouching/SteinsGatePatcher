@@ -69,7 +69,7 @@ Do it before you uninstall the game. If you forgot, delete the `SteinsGatePatche
 | Incomplete installation | Steam replaced some files, usually after an update, or an installation was cut short. Click **Reinstall**, or restore the original. |
 | The copy of the original files is gone | In Steam, right-click the game, then **Properties** > **Installed Files** > **Verify integrity of game files**. Steam downloads them again. |
 | This translation is for another version of the game | Ask the translator which version it was made for. |
-| This translation needs a newer version of SteinsGatePatcher | Click **Update SteinsGatePatcher**. |
+| This translation needs a newer version of SteinsGatePatcher | Click **Update SteinsGatePatcher…**. |
 | SteinsGatePatcher was not updated | The window says why. You can always [download the new version](https://github.com/retouching/SteinsGatePatcher/releases/latest) and use it instead of the old file. |
 | Not enough disk space | Free some space on the disk of the game. It takes 200 MB for most translations, and 1.7 GB for one that changes every picture. |
 

@@ -1,5 +1,6 @@
 //! The window, used and looked at without a screen.
 
+mod buttons;
 mod keyboard;
 mod page;
 mod rest;
@@ -180,10 +181,9 @@ fn drop_on(window: &mut Harness<'_, App>, path: &Path) {
     window.run_steps(4);
 }
 
-/// Opens what concerns the whole translation, from its name at the top of the studio.
+/// Does something with the whole translation, from the menu at the top of the studio.
 fn choose_in_the_menu(window: &mut Harness<'_, App>, label: &str) {
-    window.get_by_label_contains("translated · Saved").click();
-    window.run_steps(3);
+    click(window, "More actions");
     click(window, label);
 }
 
@@ -245,7 +245,7 @@ fn translates_in_the_studio() {
     press(&mut window, &[Key::Backspace, Key::Enter]);
     assert_eq!(current(&window), Place { file: 0, line: 2 });
     write(&mut window, "« Moi. »");
-    window.get_by_role_and_label(Role::CheckBox, "To review").click();
+    window.get_by_role_and_label(Role::Switch, "To review").click();
     // The texts are saved after an instant without a change.
     window.run_steps(12);
     window.get_by_label_contains("Saved");
@@ -334,12 +334,12 @@ fn creates_a_translation_and_shares_it() {
     assert_eq!(found[0].1.as_ref().unwrap().name, "STEINS;GATE em português");
 
     // The picture comes back as easily as it left.
-    click(&mut window, "Back to the original");
+    click(&mut window, "Restore the original");
     window.get_by_label("SIGN, 0 of 2 translated");
     assert!(tells(&window, "The original is back."));
     click(&mut window, "Put yours back");
     window.get_by_label("SIGN, Replaced");
-    click(&mut window, "Back to the original");
+    click(&mut window, "Restore the original");
     click(&mut window, "Back to the translations");
     settle(&mut window);
     window.get_by_label("STEINS;GATE em português, Português (Brasil) · 0.1 · draft");
@@ -435,14 +435,11 @@ fn the_keyboard_is_enough() {
     wait_for_the_studio(&mut window);
     assert_eq!(focused(&window), "Translation");
     assert_named(&window);
-    let heading = "translated · Saved";
-    window.get_by_label_contains(heading).focus();
+    window.get_by_label("More actions").focus();
     press(&mut window, &[Key::Enter, Key::ArrowDown, Key::Escape]);
-    assert!(focused(&window).ends_with(heading));
+    assert_eq!(focused(&window), "More actions");
     let is_large = |window: &Harness<'_, App>| window.state().studio.as_ref().unwrap().is_large;
     click(&mut window, "Enlarge the screen");
-    window.get_by_label_contains(heading).focus();
-    press(&mut window, &[Key::Enter, Key::Escape]);
     assert!(is_large(&window));
     press(&mut window, &[Key::Escape]);
     assert!(!is_large(&window));
@@ -451,7 +448,7 @@ fn the_keyboard_is_enough() {
     press_with(&mut window, Modifiers::COMMAND, Key::F);
     assert!(!is_large(&window), "the search field is not on the large screen");
     assert_eq!(focused(&window), "Search the whole game");
-    window.get_by_label_contains(heading).focus();
+    window.get_by_label("More actions").focus();
     press(&mut window, &[Key::Enter]);
     click(&mut window, "Notes…");
     write(&mut window, "Okabe says tu.");
@@ -480,8 +477,9 @@ fn the_keyboard_is_never_lost() {
     assert!(focused(&window).starts_with("Lojban, "));
     assert_eq!(window.state().selected.as_ref().unwrap().name(), "Lojban");
     press(&mut window, &[Key::Tab]);
-    assert_eq!(focused(&window), "Install");
+    assert_eq!(focused(&window), "Edit the texts");
 
+    window.get_by_label("Install").focus();
     press(&mut window, &[Key::Enter]);
     settle(&mut window);
     assert_eq!(focused(&window), "Reinstall");
@@ -567,7 +565,7 @@ fn a_text_stays_to_review_until_it_is_accepted() {
     let bench = Bench::new();
     let mut window = open_the_studio(&bench, SCENE, USUAL);
     write(&mut window, "J’ouvre.");
-    window.get_by_role_and_label(Role::CheckBox, "To review").click();
+    window.get_by_role_and_label(Role::Switch, "To review").click();
     window.run_steps(2);
     let is_draft = |window: &Harness<'_, App>, line| studio(window).project.line(Place { file: 0, line }).is_draft;
     window.get_by_role_and_label(Role::MultilineTextInput, "Translation").focus();
@@ -811,7 +809,7 @@ fn takes_what_is_dropped() {
     window.get_by_label("SIGN, Replaced");
 
     // The drawing is kept until it can come back.
-    click(&mut window, "Back to the original");
+    click(&mut window, "Restore the original");
     let in_the_way = translation.path.join("images/system/SIGN.tmp");
     std::fs::create_dir_all(&in_the_way).unwrap();
     click(&mut window, "Put yours back");
@@ -832,7 +830,7 @@ fn the_words_of_a_picture_are_accepted_next_to_it() {
     click(&mut window, "Pictures");
     wait_for_the_studio(&mut window);
     click(&mut window, "SIGN, 0 of 2 translated");
-    window.get_by_role_and_label(Role::CheckBox, &format!("To review, {original}")).click();
+    window.get_by_role_and_label(Role::Switch, &format!("To review, {original}")).click();
     window.run_steps(3);
     window.get_by_label("SIGN, 1 of 2 translated");
 }
@@ -910,7 +908,7 @@ fn shows_the_licenses_of_all_that_is_in_the_program() {
         settle(&mut window);
         window.get_by_label(language.about()).focus();
         press(&mut window, &[Key::Enter]);
-        click(&mut window, language.read_the_licenses());
+        click(&mut window, language.licenses());
         assert_eq!(focused(&window), "SteinsGatePatcher");
         assert_named(&window);
         // How far the text is that starts with these words.
@@ -931,7 +929,7 @@ fn shows_the_licenses_of_all_that_is_in_the_program() {
         }
         // One thing at a time: the licenses, then the dialog that opened them.
         press(&mut window, &[Key::Escape]);
-        window.get_by_label(language.read_the_licenses());
+        window.get_by_label(language.licenses());
         press(&mut window, &[Key::Escape]);
         assert_eq!(focused(&window), language.about());
     }
@@ -945,29 +943,29 @@ fn a_tiny_window_can_still_be_used() {
     let translation = testing::translation(&bench.folder, "Esperanto", SCENE);
     let mut window = open(bench.app(Language::English, vec![translation.path]), size, true);
     settle(&mut window);
-    let shows = |window: &mut Harness<'_, App>, label: &str| {
-        window.get_by_label(label).focus();
+    let shows = |window: &mut Harness<'_, App>, role: Role, label: &str| {
+        window.get_by_role_and_label(role, label).focus();
         window.run_steps(6);
-        let area = window.get_by_label(label).rect();
+        let area = window.get_by_role_and_label(role, label).rect();
         assert!(Rect::from_min_size(Pos2::ZERO, size).contains_rect(area), "{label}: {area:?}");
     };
     for label in ["Add", "Edit the texts", "Install"] {
-        shows(&mut window, label);
+        shows(&mut window, Role::Button, label);
     }
     press(&mut window, &[Key::Enter]);
     settle(&mut window);
     assert_eq!(focused(&window), "Reinstall");
-    shows(&mut window, "Edit the texts");
+    shows(&mut window, Role::Button, "Edit the texts");
     press(&mut window, &[Key::Enter]);
     wait_for_the_studio(&mut window);
     for label in ["Install", "Next"] {
-        shows(&mut window, label);
+        shows(&mut window, Role::Button, label);
     }
-    // What the bar has no room for is in the menu of the translation.
+    // What the bar has no room for is in its menu.
     assert!(window.query_by_label("Export…").is_none());
-    shows(&mut window, "Esperanto, Saved");
+    shows(&mut window, Role::Button, "More actions");
     press(&mut window, &[Key::Enter]);
-    shows(&mut window, "Export…");
+    shows(&mut window, Role::MenuItem, "Export…");
 }
 
 /// Closes the window, unless something keeps it open.
@@ -990,12 +988,12 @@ fn focused(window: &Harness<'_, App>) -> String {
 fn assert_named(window: &Harness<'_, App>) {
     let controls = [
         Role::Button,
-        Role::CheckBox,
         Role::ListBox,
         Role::ListBoxOption,
         Role::MultilineTextInput,
         Role::RadioButton,
         Role::RadioGroup,
+        Role::Switch,
         Role::Tab,
         Role::TabList,
         Role::TextInput,
@@ -1030,14 +1028,12 @@ struct Picture {
     play: fn(&mut Harness<'_, App>),
 }
 
-/// Writes a picture of each state of the window in `$SGP_PICTURES`, or only those named in `$SGP_ONLY`.
-#[test]
-#[ignore = "pictures to look at"]
-fn pictures_of_the_window() {
+/// The states of the patcher.
+fn pictures() -> Vec<Picture> {
     use Language::{English, French};
     let still = |name, language, size, set| Picture { name, language, size, set, play: |_| {} };
     let played = |name, set, play| Picture { name, language: French, size: USUAL, set, play };
-    let pictures = [
+    vec![
         still("installed-fr", French, USUAL, |_| {}),
         still("installed-en", English, vec2(980.0, 744.0), |app| app.found.as_mut().unwrap().translations.truncate(2)),
         still("readme-window", English, vec2(980.0, 744.0), |app| {
@@ -1131,19 +1127,26 @@ fn pictures_of_the_window() {
                 }
             },
         ),
-    ];
+    ]
+}
 
+/// Writes a picture of each state of the window in `$SGP_PICTURES`, or only those named in `$SGP_ONLY`.
+#[test]
+#[ignore = "pictures to look at"]
+fn pictures_of_the_window() {
     let folder = std::env::var_os("SGP_PICTURES").map_or_else(std::env::temp_dir, PathBuf::from);
     let bench = Bench::new();
     let only = std::env::var("SGP_ONLY").unwrap_or_default();
     // One after the other: the Vulkan loader does not stand several of them starting together.
-    for picture in pictures.iter().filter(|picture| only.is_empty() || only.split(',').any(|name| name == picture.name))
-    {
-        draw(&bench, picture, &folder);
+    let is_wanted = |picture: &Picture| only.is_empty() || only.split(',').any(|name| name == picture.name);
+    for picture in pictures().iter().filter(|picture| is_wanted(picture)) {
+        let mut window = open_as(&bench, picture);
+        window.render().unwrap().save(folder.join(format!("{}.png", picture.name))).unwrap();
     }
 }
 
-fn draw(bench: &Bench, picture: &Picture, folder: &Path) {
+/// A window in the state of a picture.
+fn open_as(bench: &Bench, picture: &Picture) -> Harness<'static, App> {
     let french = sample("STEINS;GATE en français", "fr", "0.7");
     let brazilian = "Téléchargements/steins-gate-pt-br-1.2.sgpatch";
     let spanish = "Téléchargements/steins-gate-es-2.0.sgpatch";
@@ -1181,7 +1184,7 @@ fn draw(bench: &Bench, picture: &Picture, folder: &Path) {
     // Long enough for the tubes to light up.
     window.run_steps(12);
     (picture.play)(&mut window);
-    window.render().unwrap().save(folder.join(format!("{}.png", picture.name))).unwrap();
+    window
 }
 
 /// A picture of the studio: what to do before it is taken.
@@ -1315,9 +1318,9 @@ fn ask_for_a_new_translation(window: &mut Harness<'_, App>) {
     window.get_by_label("Commencer une traduction…").click();
 }
 
-/// Opens what concerns the whole translation.
+/// Opens the menu at the top of the studio.
 fn open_the_menu(window: &mut Harness<'_, App>) {
-    window.get_by_label_contains(" · Enregistré").click();
+    window.get_by_label("Autres actions").click();
 }
 
 /// Shows a text of a file.
@@ -1339,12 +1342,12 @@ fn open_a_menu(window: &mut Harness<'_, App>, part: &str, name: &str) {
     window.get_by(is_card).click();
 }
 
-/// Runs until the studio is open and has drawn everything.
+/// Runs until the studio is open and has drawn everything. Behind the patcher, it has nothing to draw.
 fn wait_for_the_studio(window: &mut Harness<'_, App>) {
     for _ in 0..4000 {
         window.step();
         let app = window.state();
-        let is_drawn = app.studio.as_ref().is_some_and(Studio::is_drawn);
+        let is_drawn = app.studio.as_ref().is_some_and(|studio| studio.is_drawn() || !app.is_in_studio);
         if app.meter.is_drawn() && is_drawn && app.work().is_none() {
             window.run_steps(90);
             return;

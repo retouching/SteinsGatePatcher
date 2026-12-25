@@ -77,10 +77,11 @@ An archive of the game is only replaced by renaming a complete file over it. An 
 | `view` | Draws the state and returns the actions |
 | `studio` | The state of the studio. Its submodules draw it: `view` (bar, screen), `parts` (Dialogue, Menus…), `sets` (chapters and scenes), `menus` (the cards), `texts`, `pictures` |
 | `studio/viewer` | A thread that draws the screen, the cards and the thumbnails |
-| `dialogs`, `widgets` | What opens in the middle of the window, and the parts that several pages share |
+| `dialogs` | What opens in the middle of the window |
+| `button`, `widgets` | The buttons, and the other controls that several pages share |
 | `task` | One worker thread, one job at a time: `Look`, `Check`, `Install`, `Restore`, `Create`, `Unpack`, `Edit`, `Update` |
 | `meter`, `nixie` | The divergence meter that shows the translated share |
-| `theme` | Colors, fonts, buttons |
+| `theme` | Colors, fonts, light |
 | `language` | Every text, in English and French |
 | `system` | File choosers, file manager, drag and drop, wish for less motion |
 | `config` | Settings, and the locks |
@@ -101,14 +102,26 @@ The cards are drawn one at a time, from the last one that came into view, and ag
 
 The bright orange belongs to the tubes, the bars, what is translated or installed, and the next thing to click. Red is for problems. Each state also has its own shape. The tubes are weak when the installation is incomplete, and while a dialog is open.
 
+### Controls
+
+`button.rs` has all the buttons, and `tests/buttons.rs` looks for others on every page.
+
+- A button is a box with words, 36 points high. `Button::main` is orange: it is what there is to do next, at the end of its line, and a page has one at most. The others are brown. In a dialog, the way out is just before the orange button. What does something else starts on the left
+- A sign next to the words tells where the button goes: `←` back, `⌄` a menu, `↗` the browser, a lamp something new. An icon is alone only where words have no room, and its name shows to whoever is on it
+- `Button::unless` makes a button gray and says why. The keyboard can still come on it
+- One choice among a few is words without a box, with the current one lit from below: `choice`, and the parts of the studio
+- `switch` is for what is on or off, `link` for an address
+- The lines of a list or of a menu have no box. A button inside a field is a part of the field
+- The words of a button start with a verb. They end with `…` when it asks for something before it does it
+
 ### Keyboard and screen readers
 
 - `theme::focus_ring` outlines the control that the keyboard is on. It does not show after a click
 - `Choices` is a list or a row of options: one stop for Tab, then the arrows. Screen readers get a list box or a radio group, and its current option
-- `theme::button_if` makes a gray button that the keyboard can still reach, and `explain` says what it waits for
 - `announce` tells what changes by itself: the state of the game, a message, the number of results
 - `dialog` keeps the keyboard until it closes, and gives it back
-- A control drawn by hand needs a name (`widget_info`) and `theme::touched`, for its color and the hand of the mouse
+- Tab goes from left to right, then down: the controls of a line are added in this order
+- A control drawn by hand needs a name (`widget_info`), and `theme::touch` for the hand of the mouse
 
 ### Next version of the program
 

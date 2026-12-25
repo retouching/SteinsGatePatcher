@@ -69,7 +69,7 @@ texts! {
     a_draft: "draft", "brouillon";
     unreadable: "Unreadable", "Illisible";
     too_recent: "Update SteinsGatePatcher", "Mettez SteinsGatePatcher à jour";
-    update_the_program: "Update SteinsGatePatcher", "Mettre SteinsGatePatcher à jour";
+    update_the_program: "Update SteinsGatePatcher…", "Mettre SteinsGatePatcher à jour…";
     installed: "Installed", "Installée";
 
     install: "Install", "Installer";
@@ -113,7 +113,6 @@ texts! {
     downloading: "Downloading", "Téléchargement";
     download_page: "Download page", "Page de téléchargement";
     licenses: "Licenses", "Licences";
-    read_the_licenses: "Licenses…", "Licences…";
     back: "Back", "Retour";
     fonts: "Fonts", "Polices";
     libraries: "Libraries", "Bibliothèques";
@@ -206,7 +205,7 @@ texts! {
     save_picture: "Save as a PNG", "Enregistrer en PNG";
     save_picture_help: "Goes in the “originals” folder of the translation, to draw over it.",
         "Va dans le dossier « originals » de la traduction, pour dessiner par-dessus.";
-    restore_picture: "Back to the original", "Revenir à l’originale";
+    restore_picture: "Restore the original", "Remettre l’originale";
     original_is_back: "The original is back.", "L’originale est de retour.";
     put_yours_back: "Put yours back", "Remettre la vôtre";
     another_picture: "Your new picture has taken the place of the former one.", "Votre nouvelle image a pris la place de l’ancienne.";
@@ -265,10 +264,11 @@ impl Language {
         if french { French } else { English }
     }
 
-    pub fn code(self) -> &'static str {
+    /// What comes before what a name is about, at the end of the name.
+    pub fn colon(self) -> &'static str {
         match self {
-            English => "EN",
-            French => "FR",
+            English => ":",
+            French => "\u{a0}:",
         }
     }
 

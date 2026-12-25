@@ -2,15 +2,15 @@
 
 use std::sync::{Arc, OnceLock};
 
-use eframe::egui::accesskit::Node;
 use eframe::egui::style::{ScrollAnimation, ScrollStyle};
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{
-    self, Button, Color32, Context, CornerRadius, CursorIcon, Event, FallbackRequest, FontData, FontDefinitions,
-    FontFamily, FontId, FontProvider, Id, Painter, Pos2, Rect, Response, RichText, Sense, Shape, Stroke, TextStyle, Ui,
-    Vec2, pos2, vec2,
+    self, Color32, Context, CornerRadius, CursorIcon, Event, FallbackRequest, FontData, FontDefinitions, FontFamily,
+    FontId, FontProvider, Id, Painter, Pos2, Rect, Response, RichText, Shape, Stroke, TextStyle, Ui, Vec2, pos2, vec2,
 };
 use egui_system_font_provider::SystemFontProvider;
+
+use crate::button;
 
 /// How long the controls take to change, in seconds.
 const MOTION: f32 = 0.12;
@@ -34,6 +34,7 @@ pub const HOVERED: Color32 = Color32::from_rgb(30, 24, 19);
 /// Under what is pressed.
 pub const PRESSED: Color32 = Color32::from_rgb(38, 30, 24);
 pub const SELECTED: Color32 = Color32::from_rgb(46, 36, 29);
+const LIGHTER: Color32 = Color32::from_rgb(60, 48, 39);
 pub const LINE: Color32 = Color32::from_rgb(56, 45, 37);
 /// Around what has to be found at first sight: a field to write in, the current line of a list.
 pub const EDGE: Color32 = Color32::from_rgb(124, 100, 82);
@@ -53,6 +54,11 @@ pub const HOT: Color32 = Color32::from_rgb(255, 122, 26);
 const HOT_HOVERED: Color32 = Color32::from_rgb(255, 146, 66);
 const HOT_PRESSED: Color32 = Color32::from_rgb(226, 100, 14);
 const ON_HOT: Color32 = Color32::from_rgb(27, 13, 3);
+
+/// A button at rest, under the mouse and pressed: its box, its edge and its words.
+pub const BUTTON: [[Color32; 3]; 3] = [[SELECTED, CASE_EDGE, TEXT], [LIGHTER, EDGE, TEXT], [PRESSED, CASE_EDGE, TEXT]];
+pub const MAIN_BUTTON: [[Color32; 3]; 3] =
+    [[HOT, HOT, ON_HOT], [HOT_HOVERED, HOT_HOVERED, ON_HOT], [HOT_PRESSED, HOT_PRESSED, ON_HOT]];
 
 /// Roundness of the controls, of the panels, and of the lines that are 8 points inside of a panel.
 pub const RADIUS: u8 = 9;
@@ -85,10 +91,7 @@ pub fn install(ctx: &Context) {
         ]
         .into();
         style.spacing.item_spacing = vec2(8.0, 8.0);
-        style.spacing.button_padding = vec2(14.0, 8.0);
-        style.spacing.interact_size.y = 36.0;
-        style.spacing.icon_width = 18.0;
-        style.spacing.icon_spacing = 9.0;
+        style.spacing.interact_size.y = button::HEIGHT;
         // The handle is all that tells that a list goes on. It stands in the margin, and moves nothing.
         style.spacing.scroll = ScrollStyle {
             foreground_color: true,
@@ -128,9 +131,9 @@ pub fn install(ctx: &Context) {
         visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, LINE);
         for (widget, fill, line) in [
             (&mut visuals.widgets.inactive, SELECTED, LINE),
-            (&mut visuals.widgets.hovered, Color32::from_rgb(60, 48, 39), CASE_EDGE),
+            (&mut visuals.widgets.hovered, LIGHTER, CASE_EDGE),
             (&mut visuals.widgets.active, PRESSED, CASE_EDGE),
-            (&mut visuals.widgets.open, Color32::from_rgb(60, 48, 39), CASE_EDGE),
+            (&mut visuals.widgets.open, LIGHTER, CASE_EDGE),
         ] {
             widget.weak_bg_fill = fill;
             widget.bg_fill = fill;
@@ -217,90 +220,8 @@ pub fn display() -> FontFamily {
     FontFamily::Name("display".into())
 }
 
-/// Weight of an action.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    /// The one to do next.
-    Primary,
-    Secondary,
-    /// Hardly visible until it is needed.
-    Quiet,
-}
-
-pub fn button(ui: &mut Ui, kind: Kind, label: impl Into<RichText>) -> Response {
-    sized_button(ui, kind, label, vec2(0.0, 36.0))
-}
-
-/// Size of the button that does what the page is for.
-pub const MAIN: Vec2 = vec2(140.0, 44.0);
-
-/// A button that takes at least some room.
-pub fn sized_button(ui: &mut Ui, kind: Kind, label: impl Into<RichText>, size: Vec2) -> Response {
-    button_if(ui, true, kind, label, size)
-}
-
-/// A button that does nothing until it is ready. The keyboard can still come on it, to learn what it waits for.
-pub fn button_if(ui: &mut Ui, is_ready: bool, kind: Kind, label: impl Into<RichText>, size: Vec2) -> Response {
-    // A faded orange would be hard to read, and would still call for a click.
-    let kind = if kind == Kind::Primary && !(is_ready && ui.is_enabled()) { Kind::Secondary } else { kind };
-    let response = ui
-        .scope(|ui| {
-            let widgets = &mut ui.visuals_mut().widgets;
-            let fills = match kind {
-                Kind::Primary => Some([HOT, HOT_HOVERED, HOT_PRESSED]),
-                Kind::Secondary => None,
-                Kind::Quiet => Some([Color32::TRANSPARENT, SELECTED, PRESSED]),
-            };
-            let states = [&mut widgets.inactive, &mut widgets.hovered, &mut widgets.active];
-            for (state, fill) in states.into_iter().zip(fills.into_iter().flatten()) {
-                state.weak_bg_fill = fill;
-                state.bg_stroke = Stroke::NONE;
-                if kind == Kind::Primary {
-                    state.fg_stroke.color = ON_HOT;
-                }
-            }
-            if kind == Kind::Quiet {
-                widgets.inactive.fg_stroke.color = SOFT;
-            }
-            color_the_next_button(ui);
-            // egui would write it like a text.
-            let label = label.into().fallback_text_style(TextStyle::Button);
-            let button = Button::new(label).min_size(size);
-            if is_ready {
-                return ui.add(button);
-            }
-            ui.visuals_mut().interact_cursor = None;
-            ui.multiply_opacity(ui.visuals().disabled_alpha());
-            let response = ui.add(button.sense(Sense::focusable_noninteractive()));
-            ui.ctx().accesskit_node_builder(response.id, Node::set_disabled);
-            response
-        })
-        .inner;
-    focus_ring(ui, &response, RADIUS);
-    response
-}
-
-/// To call before adding a button of egui. It would draw the one that has the keyboard as if it was pressed, when
-/// the outline is enough, and in colors of its own the one that was out of use the instant before.
-pub fn color_the_next_button(ui: &mut Ui) {
-    let last = ui.read_response(ui.next_auto_id());
-    let is_pressed = last.as_ref().is_some_and(Response::is_pointer_button_down_on);
-    let is_hovered = last.is_some_and(|last| last.hovered());
-    let widgets = &mut ui.visuals_mut().widgets;
-    widgets.noninteractive = widgets.inactive;
-    if !is_pressed {
-        widgets.active = if is_hovered { widgets.hovered } else { widgets.inactive };
-    }
-}
-
-/// Width that a button takes.
-pub fn button_width(ui: &Ui, label: &str) -> f32 {
-    let font = TextStyle::Button.resolve(ui.style());
-    ui.painter().layout_no_wrap(label.to_owned(), font, TEXT).size().x + 2.0 * ui.spacing().button_padding.x
-}
-
-/// Background that the mouse gives to a control drawn by hand. The hand shows over it, like over the buttons.
-pub fn touched(ui: &Ui, response: &Response, hovered: Color32) -> Option<Color32> {
+/// Whether the mouse presses a control, if it is on it. The hand shows there.
+pub fn touch(ui: &Ui, response: &Response) -> Option<bool> {
     let is_pressed = response.is_pointer_button_down_on();
     if !ui.is_enabled() || !is_pressed && !response.hovered() {
         return None;
@@ -308,7 +229,12 @@ pub fn touched(ui: &Ui, response: &Response, hovered: Color32) -> Option<Color32
     if let Some(cursor) = ui.visuals().interact_cursor {
         ui.ctx().set_cursor_icon(cursor);
     }
-    Some(if is_pressed { PRESSED } else { hovered })
+    Some(is_pressed)
+}
+
+/// Background that the mouse gives to a line of a list.
+pub fn touched(ui: &Ui, response: &Response, hovered: Color32) -> Option<Color32> {
+    touch(ui, response).map(|is_pressed| if is_pressed { PRESSED } else { hovered })
 }
 
 /// Outline of the control that the keyboard is on.

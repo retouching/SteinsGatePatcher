@@ -10,11 +10,12 @@ use eframe::egui::{
 use sgp_engine::{Info, Location, Problem};
 
 use crate::app::Action;
+use crate::button::{self, Button};
 use crate::language::{self, COMMON, Language};
 use crate::studio::{self, Message, Studio};
-use crate::theme::{self, Kind};
+use crate::theme;
 use crate::update::{self, Release, Update};
-use crate::widgets::{self, Icon, dialog, field};
+use crate::widgets::{self, Answer, Icon, dialog, field};
 
 /// Problems shown in each group. The copied list has them all.
 const MOST_PROBLEMS: usize = 200;
@@ -201,24 +202,12 @@ fn show_problems(ui: &Ui, t: Language, problems: &[Problem]) -> bool {
         }
         None
     };
-    let mut is_closed = false;
-    let buttons = |ui: &mut Ui| {
-        let close = theme::button(ui, Kind::Secondary, t.close());
-        is_closed = close.clicked();
-        if widgets::copy_button(ui, Kind::Quiet, [t.copy_list(), t.list_copied()], "") {
+    let aside = |ui: &mut Ui| {
+        if button::copy(ui, [t.copy_list(), t.list_copied()], "") {
             ui.ctx().copy_text(t.problem_list(problems));
         }
-        Some(close)
     };
-    let is_left = dialog(ui, ("problems", &t.problems(problems.len())), 560.0, content, buttons);
-    !is_left && !is_closed
-}
-
-/// What someone answers to a form.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Answer {
-    Accept,
-    GiveUp,
+    dialog(ui, ("problems", &t.problems(problems.len())), 560.0, content, aside, (t.close(), None)).is_none()
 }
 
 /// A new translation, or the details of the one of the studio.
@@ -285,37 +274,23 @@ fn show_form(ui: &Ui, t: Language, form: &mut Form, studio: Option<&mut Studio>,
         }
         (!is_leaving).then_some(first)
     };
-    let mut answer = None;
-    let buttons = |ui: &mut Ui| {
-        let labels = match (is_new, is_leaving) {
-            (true, _) => [t.start(), t.cancel()],
-            (false, false) => [t.save(), t.cancel()],
-            (false, true) => [t.save(), t.do_not_save()],
-        };
-        let accept = theme::button(ui, Kind::Primary, labels[0]);
-        if accept.clicked() {
-            answer = Some(Answer::Accept);
-        }
-        if theme::button(ui, Kind::Quiet, labels[1]).clicked() {
-            answer = Some(Answer::GiveUp);
-        }
+    let aside = |ui: &mut Ui| {
         widgets::announce(ui, "changes", if is_leaving { t.save_changes() } else { "" }, false);
         let failure = format!("failure {}", form.failures);
         widgets::announce(ui, &failure, form.failure.as_deref().unwrap_or_default(), true);
         if is_leaving {
-            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                ui.add(Label::new(theme::strong(t.save_changes())).truncate());
-            });
+            ui.add(Label::new(theme::strong(t.save_changes())).truncate());
         }
-        Some(accept)
     };
-    let is_left = dialog(ui, ("form", title), 520.0, content, buttons);
+    let main = Button::main(if is_new { t.start() } else { t.save() });
+    let way_out = if is_leaving { t.do_not_save() } else { t.cancel() };
+    let mut answer = dialog(ui, ("form", title), 520.0, content, aside, (way_out, Some(main)));
     if is_on_a_line && ui.input(|input| input.key_pressed(Key::Enter)) {
-        answer = Some(Answer::Accept);
+        answer = Some(Answer::Main);
     }
     form.is_leaving &= !is_typed;
     match answer {
-        Some(Answer::Accept) => {
+        Some(Answer::Main) => {
             if let Some(info) = form.info() {
                 let Some(studio) = studio else {
                     actions.push(Action::Create(info));
@@ -335,15 +310,16 @@ fn show_form(ui: &Ui, t: Language, form: &mut Form, studio: Option<&mut Studio>,
             wanted.inspect(Response::request_focus);
             true
         }
-        Some(Answer::GiveUp) => false,
+        Some(Answer::WayOut) => false,
         // Nothing is lost without a word. A new translation comes back the next time as it was left.
-        None if is_left && !is_new && form.written() != form.opened => {
+        Some(Answer::Escape) if !is_new && form.written() != form.opened => {
             form.is_leaving = !is_leaving;
             // The dialog gives the keyboard to what comes first now.
             ui.memory_mut(|memory| memory.focused().inspect(|&id| memory.surrender_focus(id)));
             true
         }
-        None => !is_left,
+        Some(Answer::Escape) => false,
+        None => true,
     }
 }
 
@@ -387,7 +363,7 @@ fn text_area(ui: &mut Ui, name: RichText, text: &mut String, height: f32) -> Res
 fn show_notes(ui: &Ui, t: Language, studio: &mut Studio) -> bool {
     let mut notes = studio.notes().to_owned();
     let (state, color) = studio::state(studio, t);
-    let (mut is_typed, mut is_closed) = (false, false);
+    let mut is_typed = false;
     let content = |ui: &mut Ui| {
         ui.set_width(ui.available_width());
         let height = (ui.ctx().content_rect().height() - 260.0).clamp(80.0, 300.0);
@@ -395,20 +371,15 @@ fn show_notes(ui: &Ui, t: Language, studio: &mut Studio) -> bool {
         is_typed = response.changed();
         Some(response)
     };
-    let buttons = |ui: &mut Ui| {
-        let close = theme::button(ui, Kind::Secondary, t.close());
-        is_closed = close.clicked();
-        ui.with_layout(Layout::left_to_right(Align::Center), |ui| ui.label(theme::small(state).color(color)));
-        Some(close)
-    };
-    let is_left = dialog(ui, ("notes", t.notes_title()), 620.0, content, buttons);
+    let aside = |ui: &mut Ui| _ = ui.label(theme::small(state).color(color));
+    let is_left = dialog(ui, ("notes", t.notes_title()), 620.0, content, aside, (t.close(), None)).is_some();
     if is_typed {
         studio.write_notes(notes);
     }
-    if is_closed || is_left {
+    if is_left {
         studio.close_notes();
     }
-    !is_closed && !is_left
+    !is_left
 }
 
 /// What to go on from: the draft, or a file that has another version.
@@ -424,21 +395,16 @@ fn show_other_draft(
         ui.add(Label::new(theme::body(t.other_draft_help(&theirs.version, &info.version))).wrap());
         None
     };
-    let mut answer = None;
-    let buttons = |ui: &mut Ui| {
-        let start = theme::button(ui, Kind::Primary, t.start_from_file());
-        if start.clicked() {
-            answer = Some(Action::Unpack(file.clone(), info.clone()));
-        }
-        if theme::button(ui, Kind::Secondary, t.open_draft()).clicked() {
-            answer = Some(Action::Edit(draft.clone()));
-        }
-        Some(start)
-    };
-    let is_left = dialog(ui, ("other draft", t.other_draft()), 520.0, content, buttons);
-    let is_answered = answer.is_some();
-    actions.extend(answer);
-    !is_left && !is_answered
+    let mut opens_the_draft = false;
+    let aside = |ui: &mut Ui| opens_the_draft = ui.add(Button::new(t.open_draft())).clicked();
+    let answers = (t.cancel(), Some(Button::main(t.start_from_file())));
+    let answer = dialog(ui, ("other draft", t.other_draft()), 520.0, content, aside, answers);
+    if opens_the_draft {
+        actions.push(Action::Edit(draft.clone()));
+    } else if answer == Some(Answer::Main) {
+        actions.push(Action::Unpack(file.clone(), info.clone()));
+    }
+    answer.is_none() && !opens_the_draft
 }
 
 /// What to do when the window closes with texts that cannot be saved.
@@ -467,25 +433,17 @@ fn show_unsaved(ui: &Ui, t: Language, studio: &mut Studio, actions: &mut Vec<Act
         }
         None
     };
-    let (mut answer, mut is_back) = (None, false);
-    let buttons = |ui: &mut Ui| {
-        let again = theme::button(ui, Kind::Primary, t.try_again());
-        if again.clicked() {
-            answer = Some(Action::SaveAndQuit);
-        }
-        is_back = theme::button(ui, Kind::Quiet, t.back_to_the_studio()).clicked();
-        if theme::button(ui, Kind::Quiet, t.quit_anyway()).clicked() {
-            answer = Some(Action::Quit);
-        }
-        Some(again)
-    };
-    let is_left = dialog(ui, ("unsaved", title), 520.0, content, buttons) || is_back;
-    if is_left && !studio.is_saved() {
-        studio.tell(Message::NotSaved);
+    let mut quits = false;
+    let aside = |ui: &mut Ui| quits = ui.add(Button::new(t.quit_anyway())).clicked();
+    let answers = (t.back_to_the_studio(), Some(Button::main(t.try_again())));
+    let answer = dialog(ui, ("unsaved", title), 520.0, content, aside, answers);
+    match answer {
+        _ if quits => actions.push(Action::Quit),
+        Some(Answer::Main) => actions.push(Action::SaveAndQuit),
+        Some(_) if !studio.is_saved() => studio.tell(Message::NotSaved),
+        _ => {}
     }
-    let is_answered = answer.is_some();
-    actions.extend(answer);
-    !is_left && !is_answered
+    answer.is_none() && !quits
 }
 
 /// How to give the studio to an agent.
@@ -498,15 +456,14 @@ fn show_agent(ui: &Ui, t: Language, folder: &Path) -> bool {
         quoted(&program),
         quoted(&folder)
     );
-    let mut is_closed = false;
     let content = |ui: &mut Ui| {
         ui.set_width(ui.available_width());
         ui.add(Label::new(theme::body(t.agent_help())).wrap());
         ui.add_space(6.0);
         for (name, text) in [(t.for_claude_code(), &command), (t.for_other_agents(), &settings)] {
-            let line = vec2(ui.available_width(), 36.0);
+            let line = vec2(ui.available_width(), button::HEIGHT);
             ui.allocate_ui_with_layout(line, Layout::right_to_left(Align::Center), |ui| {
-                if widgets::copy_button(ui, Kind::Secondary, [t.copy(), t.copied()], name) {
+                if button::copy(ui, [t.copy(), t.copied()], name) {
                     ui.ctx().copy_text(text.clone());
                 }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
@@ -523,26 +480,20 @@ fn show_agent(ui: &Ui, t: Language, folder: &Path) -> bool {
         }
         None
     };
-    let buttons = |ui: &mut Ui| {
-        let close = theme::button(ui, Kind::Secondary, t.close());
-        is_closed = close.clicked();
-        Some(close)
-    };
-    let is_left = dialog(ui, ("agent", t.agent_title()), 620.0, content, buttons);
-    !is_closed && !is_left
+    dialog(ui, ("agent", t.agent_title()), 620.0, content, |_| {}, (t.close(), None)).is_none()
 }
 
 /// What the program is: its version, the next one, who made it.
 fn show_about(ui: &Ui, t: Language, around: &Around, view: &mut Option<Work>, actions: &mut Vec<Action>) -> bool {
     let Around { update, follows_updates, is_free, .. } = *around;
-    let (mut follow, mut asked) = (None, None);
+    let mut follow = None;
     let content = |ui: &mut Ui| {
         ui.set_width(ui.available_width());
         if let Some(state) = t.update_state(update) {
             ui.horizontal(|ui| {
                 if update.next().is_some() {
                     let (place, _) = ui.allocate_exact_size(vec2(14.0, 20.0), Sense::hover());
-                    widgets::lamp(ui, place.center(), true);
+                    widgets::lamp(ui.painter(), place.center(), true);
                 }
                 ui.add(Label::new(theme::body(&state).color(theme::TEXT)).wrap());
                 if let Update::Out(release) = update {
@@ -552,12 +503,7 @@ fn show_about(ui: &Ui, t: Language, around: &Around, view: &mut Option<Work>, ac
             });
             widgets::announce(ui, "update", &state, false);
         }
-        // Its ring starts with the texts.
-        let toggle = widgets::band(ui, 36.0, |ui, area| {
-            let area = area.with_min_x(area.left() - 12.0);
-            widgets::within(ui, area, |ui| widgets::toggle(ui, true, t.follow_the_updates(), follows_updates))
-        });
-        if toggle.clicked() {
+        if widgets::switch(ui, true, t.follow_the_updates(), follows_updates).clicked() {
             follow = Some(Action::Follow(!follows_updates));
         }
         ui.add_space(8.0);
@@ -565,37 +511,33 @@ fn show_about(ui: &Ui, t: Language, around: &Around, view: &mut Option<Work>, ac
         widgets::link(ui, t.source_code(), env!("CARGO_PKG_REPOSITORY"));
         None
     };
-    let (mut is_closed, mut reads) = (false, false);
-    let buttons = |ui: &mut Ui| {
-        let next = match update {
-            Update::Out(Release { file: Some(_), .. }) => Some((Kind::Primary, t.update_and_restart(), Action::Update)),
-            Update::Out(release) => Some((Kind::Primary, t.download_page(), Action::Browse(release.page()))),
-            Update::InPlace { .. } => Some((Kind::Primary, t.restart(), Action::Restart)),
-            Update::Unknown => Some((Kind::Secondary, t.look_for_updates(), Action::Look)),
-            Update::Unreachable => Some((Kind::Secondary, t.try_again(), Action::Look)),
-            Update::Looking(_) | Update::Latest => None,
-        };
-        let main = next.map(|(kind, label, action)| {
-            let button = theme::button_if(ui, is_free, kind, label, vec2(0.0, 36.0));
-            if button.clicked() {
-                // The page shows the rest.
-                is_closed = !matches!(action, Action::Look);
-                asked = Some(action);
-            }
-            if is_free { button } else { widgets::explain(button, t.wait()) }
-        });
-        let close = theme::button(ui, Kind::Secondary, t.close());
-        is_closed |= close.clicked();
-        reads = theme::button(ui, Kind::Quiet, t.read_the_licenses()).clicked();
-        Some(main.unwrap_or(close))
+    let next = match update {
+        Update::Out(Release { file: Some(_), .. }) => Some((Button::main(t.update_and_restart()), Action::Update)),
+        Update::Out(release) => {
+            Some((Button::main(t.download_page()).opens_the_browser(), Action::Browse(release.page())))
+        }
+        Update::InPlace { .. } => Some((Button::main(t.restart()), Action::Restart)),
+        Update::Unknown => Some((Button::main(t.look_for_updates()), Action::Look)),
+        Update::Unreachable => Some((Button::main(t.try_again()), Action::Look)),
+        Update::Looking(_) | Update::Latest => None,
     };
+    let (main, action) = next.unzip();
+    let main = main.map(|main| main.unless((!is_free).then_some(t.wait())));
+    let mut reads = false;
+    let aside = |ui: &mut Ui| reads = ui.add(Button::new(t.licenses())).clicked();
     let title = format!("{} {}", update::NAME, update::VERSION);
-    let is_left = dialog(ui, ("about", &title), 540.0, content, buttons);
+    let answer = dialog(ui, ("about", &title), 540.0, content, aside, (t.close(), main));
     if reads {
         *view = Some(Work::Program);
     }
-    actions.extend(follow.into_iter().chain(asked));
-    !is_closed && !is_left
+    actions.extend(follow);
+    if answer != Some(Answer::Main) {
+        return answer.is_none();
+    }
+    // What was found shows here, and the rest shows on the page.
+    let stays = matches!(action, Some(Action::Look));
+    actions.extend(action);
+    stays
 }
 
 /// The licenses of all that is in the file of the program.
@@ -605,7 +547,7 @@ fn show_licenses(ui: &Ui, t: Language, view: &mut Option<Work>, work: Work) -> b
         ui.set_width(ui.available_width());
         let top = ui.cursor().top();
         let works = [(Work::Program, update::NAME), (Work::Fonts, t.fonts()), (Work::Libraries, t.libraries())];
-        chosen = widgets::band(ui, 30.0, |ui, area| widgets::filters(ui, area, t.licenses(), work, &works));
+        chosen = widgets::band(ui, button::HEIGHT, |ui, area| widgets::choice(ui, area, t.licenses(), work, &works));
         let (text, name) = match work {
             Work::Program => (include_str!("../../../LICENSE"), works[0].1),
             Work::Fonts => (include_str!("../assets/fonts/LICENSE.txt"), works[1].1),
@@ -615,14 +557,8 @@ fn show_licenses(ui: &Ui, t: Language, view: &mut Option<Work>, work: Work) -> b
         let height = widgets::room_in_a_dialog(ui) - (ui.cursor().top() - top);
         Some(widgets::long_text(ui, name, with_titles(text), height.clamp(90.0, 380.0)))
     };
-    let mut is_closed = false;
-    let buttons = |ui: &mut Ui| {
-        let close = theme::button(ui, Kind::Secondary, t.back());
-        is_closed = close.clicked();
-        Some(close)
-    };
-    let is_left = dialog(ui, ("licenses", t.licenses()), 640.0, content, buttons);
-    *view = if is_closed || is_left { None } else { Some(chosen.unwrap_or(work)) };
+    let answer = dialog(ui, ("licenses", t.licenses()), 640.0, content, |_| {}, (t.back(), None));
+    *view = answer.is_none().then(|| chosen.unwrap_or(work));
     true
 }
 

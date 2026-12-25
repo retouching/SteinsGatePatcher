@@ -106,7 +106,7 @@ fn a_drawing_is_never_lost() {
     let details = read(folder.join("patch.toml"));
     // The studio leaves what it cannot read alone.
     std::fs::write(folder.join("patch.toml"), UNREADABLE).unwrap();
-    click(&mut window, "Back to the original");
+    click(&mut window, "Restore the original");
     assert!(own.is_file() || window.query_by_label("Put yours back").is_some());
     wait(&mut window);
     assert!(own.is_file() || window.query_by_label("Put yours back").is_some());
@@ -135,7 +135,7 @@ fn a_drawing_is_never_lost() {
 fn the_window_does_not_close_over_a_drawing() {
     let bench = Bench::new();
     let (mut window, own) = open_on_a_sign(&bench, &sign(200));
-    click(&mut window, "Back to the original");
+    click(&mut window, "Restore the original");
     let in_the_way = own.with_extension("tmp");
     std::fs::create_dir(&in_the_way).unwrap();
     click(&mut window, "Put yours back");
@@ -272,14 +272,14 @@ fn an_emptied_text_is_not_to_review() {
     let bench = Bench::new();
     let mut window = open_the_studio(&bench, SCENE, USUAL);
     write(&mut window, "J’ouvre.");
-    window.get_by_role_and_label(Role::CheckBox, "To review").click();
+    window.get_by_role_and_label(Role::Switch, "To review").click();
     window.run_steps(3);
     assert_eq!(studio(&window).progress_of(Set::File(0)).to_review, 1);
     window.get_by_role_and_label(Role::MultilineTextInput, "Translation").focus();
     press_with(&mut window, Modifiers::COMMAND, Key::A);
     press(&mut window, &[Key::Backspace]);
     assert_eq!(studio(&window).progress_of(Set::File(0)).to_review, 0);
-    assert!(window.get_by_role_and_label(Role::CheckBox, "To review").accesskit_node().is_disabled());
+    assert!(window.get_by_role_and_label(Role::Switch, "To review").accesskit_node().is_disabled());
 }
 
 #[test]
@@ -341,9 +341,9 @@ fn a_copy_of_the_scenes_is_left_out() {
 fn every_tag_can_be_inserted() {
     let tags = ["{tip}…{/tip}", "{glyph 10}", "{color 3}…{/color}"].map(str::to_owned);
     let show = |ui: &mut Ui, inserted: &mut Vec<String>| {
-        ui.horizontal(|ui| inserted.extend(widgets::chips(ui, &tags, "Insert", "Other tags").cloned()));
+        ui.horizontal(|ui| inserted.extend(widgets::tags(ui, &tags, "Insert", "Other tags").cloned()));
     };
-    let window = Harness::builder().with_size(vec2(200.0, 240.0)).with_context_setup(theme::install);
+    let window = Harness::builder().with_size(vec2(260.0, 300.0)).with_context_setup(theme::install);
     let mut window = window.build_ui_state(show, Vec::new());
     window.get_by_label(&tags[0]).click();
     window.run_steps(4);

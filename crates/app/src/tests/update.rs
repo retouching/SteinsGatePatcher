@@ -74,7 +74,7 @@ fn the_player_chooses_whether_it_looks() {
     click(&mut window, "About");
     let label = "Look for new versions when the program opens";
     for is_ignored in [true, false] {
-        window.get_by_role_and_label(Role::CheckBox, label).click();
+        window.get_by_role_and_label(Role::Switch, label).click();
         window.run_steps(3);
         assert_eq!(window.state().config.ignores_updates, is_ignored);
     }
@@ -98,7 +98,7 @@ fn the_dialog_fits_in_a_small_window() {
             settle(&mut window);
             assert_named(&window);
             let inside = Rect::from_min_size(Pos2::ZERO, SMALLEST).shrink(20.0);
-            for button in [language.close(), language.read_the_licenses(), language.source_code()] {
+            for button in [language.close(), language.licenses(), language.source_code()] {
                 let area = window.get_by_label(button).rect();
                 assert!(inside.contains_rect(area), "{button}: {area:?}");
             }

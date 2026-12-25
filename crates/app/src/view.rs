@@ -7,19 +7,20 @@ use eframe::egui::emath::easing;
 use eframe::egui::text::{LayoutJob, TextWrapping};
 use eframe::egui::{
     Align, Color32, FontId, Frame, Id, Key, Label, LayerId, Layout, Margin, Order, Popup, Rect, RectAlign, Response,
-    RichText, Role, ScrollArea, Sense, Stroke, StrokeKind, TextStyle, TextWrapMode, Ui, Vec2, WidgetInfo, WidgetText,
+    RichText, Role, ScrollArea, Sense, Stroke, StrokeKind, TextStyle, TextWrapMode, Ui, UiBuilder, Vec2, WidgetText,
     lerp, pos2, vec2,
 };
 use sgp_engine::{Error, Info, Location, Report, State};
 
 use crate::app::{self, Action, App, Notice, compare, is_same, is_same_version};
+use crate::button::{self, Button};
 use crate::dialogs::{self, Around};
 use crate::language::{self, Language};
 use crate::meter::Meter;
 use crate::studio::{self, Part};
 use crate::system::{self, Choice};
 use crate::task::{Found, Job};
-use crate::theme::{self, Kind};
+use crate::theme;
 use crate::update;
 use crate::widgets::{self, Choices, INSET, Icon, Way, case_front, lamp, page, within, within_color};
 
@@ -29,7 +30,7 @@ const SIDE: f32 = 24.0;
 const WIDEST: f32 = 1400.0;
 /// Width under which the titles are smaller.
 const NARROW: f32 = 850.0;
-const FOOTER: f32 = 48.0;
+const FOOTER: f32 = 52.0;
 /// Width of the list of translations, height of its title and of its lines.
 const LIST: f32 = 290.0;
 const HEADER: f32 = 56.0;
@@ -251,28 +252,20 @@ impl View<'_> {
         let (app, t) = (self.app, self.t);
         let place = Status::of(area);
         let line = area.with_max_y(area.top() + place.height);
-        let left = within(ui, line, |ui| {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                match (app.work(), app.state(), &app.notice) {
-                    (Some((Job::Install(..) | Job::Update(..), _)), ..) => {
-                        self.button(ui, Kind::Secondary, t.cancel(), Action::Cancel);
-                    }
-                    (Some(_), ..) => {}
-                    (None, _, Some(Notice::NotUpdated(_))) => {
-                        let page = Action::Browse(update::PAGE.to_owned());
-                        self.button(ui, Kind::Secondary, t.download_page(), page);
-                    }
-                    (None, _, Some(Notice::Forgotten { places, count })) => {
-                        self.button(ui, Kind::Secondary, t.put_back(*count), Action::Remember(places.clone()));
-                    }
-                    (None, State::Original, _) => {}
-                    (None, ..) => self.button(ui, Kind::Secondary, t.restore(), Action::Restore),
-                }
-                ui.min_rect().left()
-            })
-            .inner
-        });
-        let room = (if left < area.right() { left - 20.0 } else { area.right() }) - area.left();
+        let button = match (app.work(), app.state(), &app.notice) {
+            (Some((Job::Install(..) | Job::Update(..), _)), ..) => Some((Button::new(t.cancel()), Action::Cancel)),
+            (Some(_), ..) => None,
+            (None, _, Some(Notice::NotUpdated(_))) => {
+                let page = Action::Browse(update::PAGE.to_owned());
+                Some((Button::new(t.download_page()).opens_the_browser(), page))
+            }
+            (None, _, Some(Notice::Forgotten { places, count })) => {
+                Some((Button::new(t.put_back(*count)), Action::Remember(places.clone())))
+            }
+            (None, State::Original, _) => None,
+            (None, ..) => Some((Button::new(t.restore()), Action::Restore)),
+        };
+        let room = area.width() - button.as_ref().map_or(0.0, |(button, _)| button.width(ui) + 20.0);
         let is_a_message = message.is_some();
         let is_bad = message.as_ref().map_or(app.is_incomplete(), |message| message.is_bad);
         let [title, detail] = message.map_or_else(|| self.state_of_the_game(), |message| message.words);
@@ -301,10 +294,10 @@ impl View<'_> {
             None => widgets::is_a_title(&shown, &title),
         }
         if is_a_message {
-            let cross = middle + vec2(shown.rect.width() + CROSS / 2.0, 0.0);
-            let cross = Rect::from_center_size(cross, vec2(36.0, 36.0));
+            let cross = middle + vec2(shown.rect.width() + CROSS - button::HEIGHT / 2.0, 0.0);
+            let cross = Rect::from_center_size(cross, Vec2::splat(button::HEIGHT));
             let is_left = !self.is_behind && ui.input(|input| input.key_pressed(Key::Escape));
-            if within(ui, cross, |ui| widgets::icon_button(ui, Icon::Cross, t.close())).clicked() || is_left {
+            if within(ui, cross, |ui| ui.add(Button::icon(Icon::Cross, t.close()))).clicked() || is_left {
                 self.actions.push(Action::Dismiss);
             }
         }
@@ -319,6 +312,14 @@ impl View<'_> {
         let one_line = height / detail.rows.len().max(1) as f32;
         let below = Rect::from_min_size(area.left_top() + vec2(0.0, place.detail + more), vec2(room, height));
         within(ui, below, |ui| ui.add(Label::new(detail).selectable(is_a_message)));
+        if let Some((button, action)) = button {
+            // It stays the same one when a message comes before it.
+            let place = UiBuilder::new().scope_id(Id::unique("button of the game")).max_rect(line);
+            ui.scope_builder(place.layout(Layout::left_to_right(Align::Center)), |ui| {
+                button::at_the_end(ui, button.width(ui));
+                self.button(ui, button, action);
+            });
+        }
         place.height + more + (height - one_line).round()
     }
 
@@ -367,7 +368,7 @@ impl View<'_> {
         };
         page(ui, area, t.where_is_the_game(), &help, |ui| {
             widgets::line_of_buttons(ui, "game", |ui| {
-                self.button(ui, Kind::Primary, t.choose_game(), Action::Choose(Choice::Game));
+                self.button(ui, Button::main(t.choose_game()), Action::Choose(Choice::Game));
             });
         });
     }
@@ -378,12 +379,12 @@ impl View<'_> {
         ui.add_enabled_ui(self.app.work().is_none(), |ui| {
             page(ui, area, t.add_first(), help, |ui| {
                 widgets::line_of_buttons(ui, "add", |ui| {
-                    self.button(ui, Kind::Primary, t.choose_translation(), Action::Choose(Choice::Translation));
+                    self.button(ui, Button::main(t.choose_translation()), Action::Choose(Choice::Translation));
                 });
                 // For those who write one.
                 widgets::line_of_buttons(ui, "start", |ui| {
-                    self.button(ui, Kind::Quiet, t.new_translation(), Action::New);
-                    self.button(ui, Kind::Quiet, t.choose_folder(), Action::Choose(Choice::Folder));
+                    self.button(ui, Button::new(t.new_translation()), Action::New);
+                    self.button(ui, Button::new(t.choose_folder()), Action::Choose(Choice::Folder));
                 });
             });
         });
@@ -395,11 +396,7 @@ impl View<'_> {
         let header = Rect::from_min_max(header.min + vec2(INSET, 0.0), header.max - vec2(8.0, 0.0));
         within(ui, header, |ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let is_free = app.work().is_none();
-                let mut add = theme::button_if(ui, is_free, Kind::Secondary, t.add(), vec2(0.0, 36.0));
-                if !is_free {
-                    add = widgets::explain(add, t.wait());
-                }
+                let add = ui.add(Button::new(t.add()).opens_a_menu().unless(self.why_wait()));
                 widgets::menu(&add, t.add(), RectAlign::BOTTOM_END, |ui| {
                     self.menu_item(ui, t.choose_translation(), Action::Choose(Choice::Translation));
                     ui.separator();
@@ -495,10 +492,6 @@ impl View<'_> {
                         let title = ui.add(Label::new(theme::title(location.name(), 17.0)).wrap());
                         widgets::is_a_title(&title, &location.name());
                         readable(ui, theme::body(self.t.error(error)).color(theme::BAD));
-                        if matches!(error, Error::NewerFormat(_)) {
-                            ui.add_space(4.0);
-                            self.button(ui, Kind::Secondary, self.t.update_the_program(), Action::About);
-                        }
                     }
                 });
                 if !self.is_behind {
@@ -507,7 +500,7 @@ impl View<'_> {
             });
         });
         ui.painter().hline(bar.x_range().shrink(1.0), bar.top(), (1.0, theme::LINE));
-        within(ui, bar.shrink2(vec2(INSET, 0.0)), |ui| self.actions(ui, location, info.as_ref().ok()));
+        within(ui, bar.shrink2(vec2(INSET, 0.0)), |ui| self.actions(ui, location, info));
     }
 
     fn about(&mut self, ui: &mut Ui, location: &Location, info: &Info) {
@@ -519,7 +512,7 @@ impl View<'_> {
         facts.extend((!info.authors.is_empty()).then(|| t.by(&info.authors)));
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
             if let Some(problems) = problems.filter(|problems| !problems.is_empty()) {
-                self.button(ui, Kind::Secondary, &t.problems(problems.len()), Action::Review);
+                self.button(ui, Button::new(&t.problems(problems.len())), Action::Review);
             }
             ui.with_layout(Layout::top_down(Align::Min), |ui| {
                 let title = ui.add(Label::new(theme::title(&info.name, 17.0)).wrap());
@@ -557,165 +550,138 @@ impl View<'_> {
         }
     }
 
-    /// What can be done with the selected translation: install it on the left, the rest on the right.
-    fn actions(&mut self, ui: &mut Ui, location: &Location, info: Option<&Info>) {
+    /// What can be done with the selected translation. The line ends with what there is to do next.
+    fn actions(&mut self, ui: &mut Ui, location: &Location, info: &Result<Info, Error>) {
         let (app, t) = (self.app, self.t);
-        let is_free = app.work().is_none();
+        let main = match info {
+            Ok(info) => {
+                let (label, is_main, reason) = self.install(location, info);
+                Some((label, is_main, reason, Action::Install))
+            }
+            Err(Error::NewerFormat(_)) => Some((t.update_the_program(), true, None, Action::About)),
+            Err(_) => None,
+        };
+        let open = (t.open_folder().to_owned(), Action::Open(location.path.clone()));
+        let leaving = app.leaving_with(&location.path);
+        let forget = (t.forget_all(leaving, location.is_folder()), Action::Forget(location.path.clone()));
+        let others: Vec<_> = [open].into_iter().chain((leaving > 0).then_some(forget)).collect();
         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-            if let Some(info) = info {
-                let (kind, label) = self.what_to_install(info);
-                let has_content = matches!(app.report(location), Some(Ok(report)) if !is_empty(report));
-                let is_ready = is_free && has_content;
-                let install = main_button(ui, is_ready, kind, label);
-                if install.clicked() {
-                    self.actions.push(Action::Install);
-                } else if !is_ready {
-                    let why = match app.report(location) {
-                        _ if !is_free => t.wait().to_owned(),
-                        None => t.checking().to_owned(),
-                        Some(Err(error)) => t.error(error),
-                        Some(Ok(_)) => t.nothing_translated().to_owned(),
-                    };
-                    widgets::explain(install, &why);
-                }
-            }
-            let mut quiet = vec![(t.open_folder().to_owned(), Action::Open(location.path.clone()))];
-            let leaving = app.leaving_with(&location.path);
-            if leaving > 0 {
-                let label = t.forget_all(leaving, location.is_folder());
-                quiet.push((label, Action::Forget(location.path.clone())));
-            }
             let gap = ui.spacing().item_spacing.x;
-            let edit = info.map_or(0.0, |_| theme::button_width(ui, t.edit()) + gap);
-            let others = quiet.iter().map(|(label, _)| theme::button_width(ui, label)).sum::<f32>();
-            let others = others + gap * (quiet.len() - 1) as f32;
-            let has_room = edit + others <= ui.available_width();
-            // The words of the last button end where the numbers above end.
-            let margin = if has_room { ui.spacing().button_padding.x } else { 11.0 };
-            let width = edit + if has_room { others } else { 36.0 };
-            ui.add_space((ui.available_width() - width + margin).max(0.0));
-            if info.is_some() {
-                let edit = theme::button_if(ui, is_free, Kind::Secondary, t.edit(), vec2(0.0, 36.0));
-                if is_one_click(&edit) {
-                    self.actions.push(Action::Edit(location.clone()));
-                } else if !is_free {
-                    widgets::explain(edit, t.wait());
-                }
+            let end = main.as_ref().map_or(0.0, |(label, ..)| Button::new(label).width(ui) + 2.0 * gap);
+            if info.is_ok() {
+                let edit = Button::new(t.edit()).unless(self.why_wait());
+                self.button(ui, edit, Action::Edit(location.clone()));
             }
-            if has_room {
-                for (label, action) in quiet {
-                    let is_ready = self.can(&action);
-                    let button = theme::button_if(ui, is_ready, Kind::Quiet, label, vec2(0.0, 36.0));
-                    if is_one_click(&button) {
-                        self.actions.push(action);
-                    } else if !is_ready {
-                        widgets::explain(button, t.wait());
-                    }
+            let room = others.iter().map(|(label, _)| Button::new(label).width(ui) + gap).sum::<f32>() - gap;
+            if room + end <= ui.available_width() {
+                for (label, action) in others {
+                    let reason = if self.can(&action) { None } else { self.why_wait() };
+                    self.button(ui, Button::new(&label).unless(reason), action);
                 }
             } else {
-                let more = widgets::icon_button(ui, Icon::More, t.more());
-                widgets::menu(&more, t.more(), RectAlign::TOP_END, |ui| {
-                    for (label, action) in quiet {
+                let more = ui.add(Button::icon(Icon::More, t.more()));
+                widgets::menu(&more, t.more(), RectAlign::TOP_START, |ui| {
+                    for (label, action) in others {
                         self.menu_item(ui, &label, action);
                     }
-                    if !is_free {
+                    if let Some(reason) = self.why_wait() {
                         // Why some lines are gray: no words show next to them for the keyboard.
-                        ui.label(theme::small(t.wait()));
+                        ui.label(theme::small(reason));
                     }
                 });
+            }
+            if let Some((label, is_main, reason, action)) = main {
+                let main = Button::new(label).main_if(is_main).unless(reason.as_deref());
+                button::at_the_end(ui, main.width(ui));
+                if main_button(ui, main).clicked() {
+                    self.actions.push(action);
+                }
             }
         });
     }
 
-    /// The main button for a translation: how much it calls for a click, and what it does.
-    fn what_to_install(&self, info: &Info) -> (Kind, &'static str) {
+    /// What the last button for a translation does, whether something calls for it, and why it cannot be used yet.
+    fn install(&self, location: &Location, info: &Info) -> (&'static str, bool, Option<String>) {
+        let (app, t) = (self.app, self.t);
+        let (label, is_main) = self.what_to_install(info);
+        let reason = match app.report(location) {
+            _ if app.work().is_some() => Some(t.wait().to_owned()),
+            None => Some(t.checking().to_owned()),
+            Some(Err(error)) => Some(t.error(error)),
+            Some(Ok(report)) => is_empty(report).then(|| t.nothing_translated().to_owned()),
+        };
+        (label, is_main, reason)
+    }
+
+    fn what_to_install(&self, info: &Info) -> (&'static str, bool) {
         let (app, t) = (self.app, self.t);
         let Some(other) = installed(app).filter(|other| is_same(info, other)) else {
-            return (Kind::Primary, t.install());
+            return (t.install(), true);
         };
         let has_failed = matches!(app.notice, Some(Notice::Failed(_) | Notice::Unread(_) | Notice::Crashed));
         match compare(&info.version, &other.version) {
             _ if info.version == other.version => {
                 let is_fine = matches!(app.state(), State::Translated(_)) && !has_failed;
-                (if is_fine { Kind::Secondary } else { Kind::Primary }, t.install_again())
+                (t.install_again(), !is_fine)
             }
-            Some(Ordering::Greater) => (Kind::Primary, t.update()),
+            Some(Ordering::Greater) => (t.update(), true),
             // An older version can come back, but nothing calls for it.
-            Some(Ordering::Less | Ordering::Equal) => (Kind::Secondary, t.install()),
-            None => (Kind::Primary, t.install()),
+            Some(Ordering::Less | Ordering::Equal) => (t.install(), false),
+            None => (t.install(), true),
         }
     }
 
     /// The folder of the game, and the language of the window.
     fn footer(&mut self, ui: &mut Ui) {
-        const LANGUAGES: f32 = 72.0;
         let (app, t) = (self.app, self.t);
         let area = ui.max_rect();
-        let is_old = app.update.next().is_some();
-        let (left, right) = area.split_left_right_at_x(area.right() - LANGUAGES);
-        let (left, about) = left.split_left_right_at_x(left.right() - if is_old { 156.0 } else { 96.0 });
         let line = Layout::left_to_right(Align::Center);
+        let gap = ui.spacing().item_spacing.x;
+        let languages = Language::ALL.map(|language| (language, language.name()));
+        let (words, about) = (widgets::width_of_a_choice(ui, &languages), self.about_the_program());
+        let (left, right) = area.split_left_right_at_x(area.right() - words - 2.0 * gap - about.width(ui));
         if let Some(game) = app.game() {
-            within(ui, left, |ui| {
+            within(ui, left.with_max_x(left.right() - 2.0 * gap), |ui| {
                 ui.with_layout(line, |ui| {
                     ui.label(theme::small(t.game()));
                     let folder = language::short(game.root());
+                    // The line cuts a long folder: it is whole next to the button.
+                    let change = Button::new(t.change()).named(t.change_game()).help(&folder).unless(self.why_wait());
                     ui.scope(|ui| {
-                        ui.set_max_width(ui.available_width() - 110.0);
+                        ui.set_max_width(ui.available_width() - change.width(ui) - gap);
                         ui.add(Label::new(theme::small(&folder).color(theme::SOFT)).truncate());
                     });
-                    let is_ready = app.work().is_none();
-                    let label = RichText::new(t.change()).small();
-                    let change = theme::button_if(ui, is_ready, Kind::Quiet, label, vec2(0.0, 36.0));
-                    // The line cuts a long folder: it is whole next to the button.
-                    let words = if is_ready { &folder } else { t.wait() };
-                    if widgets::explain(change.accessible_name(t.change_game()), words).clicked() {
-                        self.actions.push(Action::Choose(Choice::Game));
-                    }
+                    self.button(ui, change, Action::Choose(Choice::Game));
                 });
             });
         }
-        within(ui, about, |ui| {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.add_space(8.0);
-                let label = if is_old { t.new_version() } else { t.about() };
-                let button = theme::button(ui, Kind::Quiet, RichText::new(label).small());
-                if is_old {
-                    lamp(ui, button.rect.left_center(), true);
-                }
-                if button.clicked() {
-                    self.actions.push(Action::About);
-                }
-            });
-        });
-        let area = Rect::from_center_size(right.center(), vec2(LANGUAGES, 30.0));
-        let current = Language::ALL.iter().position(|&language| language == t);
-        let about = (Role::RadioGroup, t.window_language());
-        Choices::show(ui, (Id::unique("languages"), area), about, |ui, group| {
-            let moved = group.moved(ui, current, Language::ALL.len(), Way::Across);
-            for (number, language) in Language::ALL.into_iter().enumerate() {
-                let width = LANGUAGES / Language::ALL.len() as f32;
-                let place = Rect::from_min_size(area.min + vec2(width * number as f32, 0.0), vec2(width, 30.0));
-                let button = language_button(ui, place, language, language == t);
-                if language == t {
-                    group.mark(ui, &button, 8);
-                }
-                if button.clicked() || moved == Some(number) {
-                    self.actions.push(Action::Speak(language));
-                }
-            }
-        });
+        within(ui, right, |ui| ui.with_layout(line, |ui| self.button(ui, about, Action::About)));
+        let area = right.with_min_x(right.right() - words);
+        if let Some(language) = within(ui, area, |ui| widgets::choice(ui, area, t.window_language(), t, &languages)) {
+            self.actions.push(Action::Speak(language));
+        }
     }
 
-    fn button(&mut self, ui: &mut Ui, kind: Kind, label: &str, action: Action) {
-        let response = match kind {
-            Kind::Primary => main_button(ui, ui.is_enabled(), kind, label),
+    fn about_the_program(&self) -> Button<'static> {
+        let is_old = self.app.update.next().is_some();
+        if is_old { Button::new(self.t.new_version()).has_news() } else { Button::new(self.t.about()) }
+    }
+
+    fn button(&mut self, ui: &mut Ui, button: Button<'_>, action: Action) {
+        let response = if button.is_main() {
+            main_button(ui, button)
+        } else {
             // A button that takes the place of another one does not take its keyboard.
-            _ => ui.push_id(label, |ui| theme::button(ui, kind, label)).inner,
+            ui.push_id(button.label(), |ui| ui.add(button)).inner
         };
         if is_one_click(&response) {
             self.actions.push(action);
         }
+    }
+
+    /// Why most of the buttons are gray, while some work is in progress.
+    fn why_wait(&self) -> Option<&'static str> {
+        self.app.work().is_some().then_some(self.t.wait())
     }
 
     /// Whether nothing is in the way of an action: the work in progress leaves little to do.
@@ -736,8 +702,9 @@ impl View<'_> {
 
 /// The button that does what the page is for. The keyboard goes there when it has no other place, and stays there
 /// during the work.
-fn main_button(ui: &mut Ui, is_ready: bool, kind: Kind, label: &str) -> Response {
-    let button = theme::button_if(ui, is_ready, kind, label, theme::MAIN);
+fn main_button(ui: &mut Ui, button: Button<'_>) -> Response {
+    let is_ready = button.is_ready() && ui.is_enabled();
+    let button = ui.add(button);
     ui.data_mut(|data| data.insert_temp(app::main_button(), (button.id, is_ready)));
     button
 }
@@ -772,7 +739,7 @@ fn row(ui: &mut Ui, name: &str, line: &Line, is_selected: bool) -> Response {
     let mut room = rect.width() - 24.0;
     if let Some(is_on) = line.lamp {
         room -= 24.0;
-        lamp(ui, pos2(rect.right() - 20.0, rect.center().y), is_on);
+        lamp(ui.painter(), pos2(rect.right() - 20.0, rect.center().y), is_on);
     }
     let mut is_cut = false;
     for (text, y) in [(theme::strong(name), 18.0), (theme::small(&line.text).color(line.color), 37.0)] {
@@ -808,23 +775,6 @@ fn measure(ui: &mut Ui, name: &str, share: f32, value: &str) {
         theme::gauge(ui, vec2((ui.available_width() - 60.0).max(40.0), 10.0), share);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(theme::strong(value)));
     });
-}
-
-fn language_button(ui: &mut Ui, rect: Rect, language: Language, is_current: bool) -> Response {
-    let color = if is_current { theme::TEXT } else { theme::FAINT };
-    let text = WidgetText::from(RichText::new(language.code()).small().color(color));
-    let text = text.into_galley(ui, None, f32::INFINITY, TextStyle::Small);
-    let response = ui.interact(rect, Id::unique(("language", language.code())), Sense::CLICK);
-    response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, is_current, language.name()));
-    let touched = theme::touched(ui, &response, theme::HOVERED);
-    if let Some(fill) = if is_current { Some(theme::SELECTED) } else { touched } {
-        ui.painter().rect_filled(rect, 8, fill);
-    }
-    if is_current {
-        ui.painter().rect_stroke(rect, 8, Stroke::new(1.0, theme::EDGE), StrokeKind::Inside);
-    }
-    ui.painter().galley(rect.center() - text.size() / 2.0, text, color);
-    response.on_hover_ui(|ui| _ = ui.label(language.name()))
 }
 
 /// Covers the window while a file is held above it.

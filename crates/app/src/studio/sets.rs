@@ -2,20 +2,21 @@
 
 use eframe::egui::{
     Align, Color32, FontId, Id, Pos2, Rect, Response, RichText, Role, ScrollArea, Sense, Stroke, TextStyle,
-    TextWrapMode, Ui, WidgetInfo, WidgetText, pos2, vec2,
+    TextWrapMode, Ui, Vec2, WidgetInfo, WidgetText, pos2, vec2,
 };
 
 use super::view::{View, is_low};
 use super::{Part, Progress, Set};
+use crate::button::{self, Button};
 use crate::language::{self, Language};
 use crate::theme;
-use crate::widgets::{self, Icon, caption, icon_alone, within};
+use crate::widgets::{self, Icon, caption, within};
 
 /// Height of a line of the list of files, and the space between two of them.
 const ENTRY: f32 = 34.0;
 const ENTRY_GAP: f32 = 2.0;
-/// Height of the way back, of the title, and of the line that tells how far the texts are.
-const BACK: f32 = 24.0;
+/// Height of the way back with the space under it, of the title, and of the line that tells how far the texts are.
+const BACK: f32 = button::HEIGHT + 4.0;
 const TITLE: f32 = 26.0;
 const SHARE: f32 = 14.0;
 
@@ -48,15 +49,18 @@ impl View<'_> {
         let is_back = if is_choosing {
             false
         } else if is_low(ui) {
-            // The arrow alone, in front of the title.
-            let place = Rect::from_center_size(line.left_top() + vec2(14.0, TITLE / 2.0), vec2(36.0, 36.0));
-            line.min.x += 26.0;
-            let back = within(ui, place, |ui| icon_alone(ui, Icon::Back, self.title_of_the_list()));
-            widgets::show_name(back, self.title_of_the_list()).clicked()
+            // The arrow alone, in front of the title and of what is under it.
+            let place = Rect::from_min_size(line.min, Vec2::splat(button::HEIGHT));
+            line.min.x = place.right() + 4.0;
+            within(ui, place, |ui| ui.add(Button::icon(Icon::Back, self.title_of_the_list()))).clicked()
         } else {
-            let place = line.with_max_y(line.top() + BACK);
+            let place = line.with_max_y(line.top() + button::HEIGHT);
             line.min.y += BACK;
-            widgets::way_back(ui, way_back_id(), place, self.title_of_the_list()).clicked()
+            let back = within(ui, place, |ui| ui.add(Button::back(self.title_of_the_list())));
+            if ui.data_mut(|data| data.remove_temp::<bool>(way_back())).is_some() {
+                back.request_focus();
+            }
+            back.clicked()
         };
         let line = line.shrink2(vec2(8.0, 0.0));
         let (title, detail) = match set {
@@ -160,8 +164,8 @@ impl View<'_> {
     }
 }
 
-/// The button that goes back to the list of files or of menus.
-pub(super) fn way_back_id() -> Id {
+/// Where someone who has just closed the list of files or of menus asks for the keyboard on the button that opens it.
+pub(super) fn way_back() -> Id {
     Id::unique("way back")
 }
 
@@ -261,7 +265,7 @@ impl Entry {
         ui.painter().galley(pos2(left, middle - text.size().y / 2.0), text, theme::TEXT);
         if let Some(is_open) = is_open {
             let arrow = if is_open { Icon::Up } else { Icon::Down };
-            arrow.paint(ui, rect.right_center() - vec2(13.0, 0.0), theme::FAINT);
+            arrow.paint(ui.painter(), rect.right_center() - vec2(13.0, 0.0), theme::FAINT);
         }
         theme::focus_ring_inside(ui, &response, theme::INSIDE);
         if is_cut { widgets::show_name(response, &words) } else { response }
