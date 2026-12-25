@@ -19,7 +19,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::error::{At, Error, Result};
+use crate::error::{At, Error, Result, is_held};
 use crate::game::Game;
 use crate::mpk::Archive;
 use crate::patch::Patch;
@@ -320,7 +320,7 @@ fn rename(from: &Path, to: &Path) -> Result<()> {
     let mut tries = if cfg!(windows) { 40 } else { 0 };
     loop {
         match fs::rename(from, to) {
-            Err(error) if error.kind() == io::ErrorKind::PermissionDenied && tries > 0 => {
+            Err(error) if is_held(&error) && tries > 0 => {
                 tries -= 1;
                 std::thread::sleep(Duration::from_millis(50));
             }

@@ -28,7 +28,7 @@ mod texts;
 mod translation;
 
 pub use catalog::Section;
-pub use error::{Error, Result};
+pub use error::{Error, Result, is_held};
 pub use game::Game;
 pub use image::Image;
 pub use install::{Installed, State, check, install, restore, state};

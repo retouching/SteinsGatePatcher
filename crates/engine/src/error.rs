@@ -43,6 +43,14 @@ impl Error {
     }
 }
 
+/// Whether the system refused a file, or another program has it. Windows has two more ways to say that.
+pub fn is_held(error: &io::Error) -> bool {
+    /// Another program uses the file, or a part of it.
+    const SHARING: [i32; 2] = [32, 33];
+    let is_shared = || cfg!(windows) && error.raw_os_error().is_some_and(|code| SHARING.contains(&code));
+    error.kind() == io::ErrorKind::PermissionDenied || is_shared()
+}
+
 /// Attaches the path to an I/O error.
 pub(crate) trait At<T> {
     fn at(self, path: &Path) -> Result<T>;
