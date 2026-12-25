@@ -544,7 +544,24 @@ fn tags(text: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use eframe::egui::{Context, RawInput};
+
     use super::*;
+
+    #[test]
+    fn what_was_found_comes_with_the_words_before_it() {
+        const TEXT: &str = "I open the door of the laboratory, and nobody is there.";
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let output = ctx.run_ui(RawInput::default(), |ui| {
+            let found = find_words(TEXT, "laboratory").unwrap();
+            let shown = |room| around(ui, TEXT, found.clone(), room).text;
+            assert_eq!(shown(1000.0), TEXT);
+            assert_eq!(shown(160.0), "…of the laboratory, and nobody is there.");
+            assert_eq!(shown(20.0), "…laboratory, and nobody is there.");
+        });
+        output.drop_without_applying_deltas();
+    }
 
     #[test]
     fn finds_the_tags_to_insert() {

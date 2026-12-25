@@ -2,6 +2,7 @@
 
 mod keyboard;
 mod page;
+mod studio;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

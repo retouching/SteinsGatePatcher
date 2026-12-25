@@ -400,6 +400,28 @@ mod tests {
     }
 
     #[test]
+    fn changes_only_what_is_asked_in_the_manifest() {
+        let long = "x".repeat(4000);
+        let text = format!(
+            "# Ask Mayuri before 1.0.\nformat = 1\nname = \"Test\" # for now\nlanguage = \"fr\"\nversion = \"0.9\"\n\
+             authors = [\n  \"A\", # words\n  \"B\",\n]\ndescription = \"\"\"\n{long}\"\"\"\n"
+        );
+        let old = Info::parse(Path::new(MANIFEST), &text).unwrap();
+        assert!(old.description.len() < long.len());
+        assert_eq!(Info::rewrite(&text, &old, &old).as_ref(), Some(&text));
+
+        let new = Info { name: "Essai".into(), website: Some("https://example.org".into()), ..old.clone() };
+        let changed = Info::rewrite(&text, &old, &new).unwrap();
+        let expected = text.replace("\"Test\"", "\"Essai\"") + "website = \"https://example.org\"\n";
+        assert_eq!(changed, expected);
+        assert_eq!(
+            Info::rewrite(&changed, &new, &Info { website: None, ..new.clone() }).unwrap().len() + 32,
+            changed.len()
+        );
+        assert_eq!(Info::rewrite("format = 1\nname = ", &old, &new), None, "nothing is known of a broken one");
+    }
+
+    #[test]
     fn finds_translations_in_folders() {
         let folder = Folder::temporary();
         folder.write("one/patch.toml", INFO);

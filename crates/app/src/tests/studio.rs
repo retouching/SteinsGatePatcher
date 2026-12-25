@@ -1,0 +1,379 @@
+//! The studio when something goes wrong: a folder that moves, a disk that refuses, someone else who writes.
+
+use eframe::egui::{TextureHandle, Ui};
+use sgp_engine::Image;
+
+use super::*;
+use crate::app::Action;
+use crate::studio::Filter;
+use crate::widgets;
+
+/// A file of the translation that lacks its end.
+const UNREADABLE: &str = "format = 1\nname = ";
+
+fn state<'a>(window: &'a mut Harness<'_, App>) -> &'a mut Studio {
+    window.state_mut().studio.as_mut().unwrap()
+}
+
+/// Lets the time go by, for the files to be saved and read again.
+fn wait(window: &mut Harness<'_, App>) {
+    window.run_steps(12);
+}
+
+/// What a file of the translation has.
+fn read(path: PathBuf) -> String {
+    std::fs::read_to_string(path).unwrap()
+}
+
+/// A picture that can take the place of the sign.
+fn sign(light: u8) -> Vec<u8> {
+    Image { width: 320, height: 160, pixels: vec![light; 320 * 160 * 4] }.to_png()
+}
+
+/// The pictures of the studio, and the file that takes the place of the sign.
+fn open_on_a_sign(bench: &Bench, png: &[u8]) -> (Harness<'static, App>, PathBuf) {
+    let translation = testing::translation(&bench.folder, "Esperanto", SCENE);
+    bench.folder.write("Esperanto/images/system/SIGN.png", png);
+    let mut window = open(bench.app(Language::English, vec![translation.path.clone()]), USUAL, true);
+    settle(&mut window);
+    click(&mut window, "Edit the texts");
+    wait_for_the_studio(&mut window);
+    click(&mut window, "Pictures");
+    wait_for_the_studio(&mut window);
+    state(&mut window).gallery.select_named("system/SIGN");
+    wait_for_the_studio(&mut window);
+    (window, translation.path.join("images/system/SIGN.png"))
+}
+
+#[test]
+fn a_folder_that_moves_is_not_made_again() {
+    let bench = Bench::new();
+    let mut window = open_the_studio(&bench, SCENE, USUAL);
+    let folder = studio(&window).folder().to_owned();
+    let elsewhere = folder.with_file_name("Esperanto-2");
+    std::fs::rename(&folder, &elsewhere).unwrap();
+    wait(&mut window);
+    assert!(tells(&window, "Put it back where it was"));
+    write(&mut window, "J’ouvre.");
+    wait(&mut window);
+    assert!(!studio(&window).is_saved());
+    assert!(!folder.exists(), "the texts would be in two places");
+    std::fs::rename(&elsewhere, &folder).unwrap();
+    wait(&mut window);
+    assert!(studio(&window).is_saved() && studio(&window).message.is_none());
+    let scene = read(folder.join("text/story/SG00_01.po"));
+    assert!(scene.contains("J’ouvre.") && scene.contains("Qui est là"));
+}
+
+#[test]
+fn a_text_that_is_not_saved_is_told_until_it_is() {
+    let bench = Bench::new();
+    let mut window = open_the_studio(&bench, SCENE, USUAL);
+    let scene = studio(&window).folder().join("text/story/SG00_01.po");
+    let in_the_way = scene.with_extension("tmp");
+    std::fs::create_dir(&in_the_way).unwrap();
+    write(&mut window, "J’ouvre.");
+    wait(&mut window);
+    assert!(tells(&window, "Your last texts are not saved"));
+    let told = studio(&window).told;
+    click(&mut window, "Try again");
+    assert!(tells(&window, "Your last texts are not saved"));
+    assert!(studio(&window).told > told, "the same words are said again");
+    // What someone has read does not come back by itself, but the name of the translation still says it.
+    click(&mut window, "Close");
+    wait(&mut window);
+    assert!(studio(&window).message.is_none());
+    window.get_by_label_contains("translated · Not saved");
+    std::fs::remove_dir(&in_the_way).unwrap();
+    press_with(&mut window, Modifiers::COMMAND, Key::S);
+    assert!(studio(&window).is_saved() && studio(&window).message.is_none());
+    assert!(read(scene).contains("J’ouvre."));
+}
+
+/// Someone who goes to another window may close the computer there.
+#[test]
+fn the_texts_are_saved_when_the_window_is_left() {
+    let bench = Bench::new();
+    let mut window = open_the_studio(&bench, SCENE, USUAL);
+    write(&mut window, "J’ouvre.");
+    assert!(!studio(&window).is_saved());
+    window.input_mut().focused = false;
+    window.step();
+    assert!(studio(&window).is_saved());
+    assert!(read(studio(&window).folder().join("text/story/SG00_01.po")).contains("J’ouvre."));
+}
+
+#[test]
+fn a_drawing_is_never_lost() {
+    let bench = Bench::new();
+    let (mut window, own) = open_on_a_sign(&bench, &sign(200));
+    let folder = studio(&window).folder().to_owned();
+    let details = read(folder.join("patch.toml"));
+    // The studio leaves what it cannot read alone.
+    std::fs::write(folder.join("patch.toml"), UNREADABLE).unwrap();
+    click(&mut window, "Back to the original");
+    assert!(own.is_file() || window.query_by_label("Put yours back").is_some());
+    wait(&mut window);
+    assert!(own.is_file() || window.query_by_label("Put yours back").is_some());
+    std::fs::write(folder.join("patch.toml"), details).unwrap();
+    wait(&mut window);
+    if window.query_by_label("Put yours back").is_some() {
+        click(&mut window, "Put yours back");
+    }
+    assert_eq!(std::fs::read(&own).unwrap(), sign(200));
+
+    // Another picture takes its place, then a text cannot be saved: the drawing is still at hand.
+    let other = bench.folder.path.join("other.png");
+    std::fs::write(&other, sign(90)).unwrap();
+    drop_on(&mut window, &other);
+    assert_eq!(std::fs::read(&own).unwrap(), sign(90));
+    std::fs::create_dir(folder.join("text/story/SG00_01.tmp")).unwrap();
+    state(&mut window).write(Place { file: 0, line: 1 }, "J’ouvre.", false);
+    wait(&mut window);
+    click(&mut window, "Put the former one back");
+    assert_eq!(std::fs::read(&own).unwrap(), sign(200));
+    assert!(tells(&window, "Your last texts are not saved"));
+}
+
+/// A drawing that cannot come back is nowhere else than in the window.
+#[test]
+fn the_window_does_not_close_over_a_drawing() {
+    let bench = Bench::new();
+    let (mut window, own) = open_on_a_sign(&bench, &sign(200));
+    click(&mut window, "Back to the original");
+    let in_the_way = own.with_extension("tmp");
+    std::fs::create_dir(&in_the_way).unwrap();
+    click(&mut window, "Put yours back");
+    assert!(tells(&window, "Your picture could not be put back"));
+    assert!(is_kept_open(&mut window));
+    click(&mut window, "Back to the studio");
+    assert!(window.state().dialog.is_none());
+    assert!(tells(&window, "Your picture could not be put back"));
+    // The same disk refuses a text too.
+    let scene = studio(&window).folder().join("text/story/SG00_01.tmp");
+    std::fs::create_dir(&scene).unwrap();
+    state(&mut window).write(Place { file: 0, line: 1 }, "J’ouvre.", false);
+    assert!(is_kept_open(&mut window));
+    assert!(window.query_all_by_label_contains("1 text is lost.\nYour picture could not be put back.").count() > 0);
+    click(&mut window, "Back to the studio");
+    std::fs::remove_dir(&scene).unwrap();
+    std::fs::remove_dir(&in_the_way).unwrap();
+    assert!(!is_kept_open(&mut window));
+    assert_eq!(std::fs::read(&own).unwrap(), sign(200));
+}
+
+/// Its header is good, and its end is missing: an editor was writing it.
+#[test]
+fn a_damaged_picture_is_told_next_to_it() {
+    const TOLD: &str = "This picture cannot be read. Save it again as a PNG.";
+    let bench = Bench::new();
+    let png = sign(200);
+    let (mut window, own) = open_on_a_sign(&bench, &png[..png.len() / 2]);
+    assert!(tells(&window, TOLD));
+    assert!(!studio(&window).is_telling(), "the words are not over the screen too");
+    click(&mut window, "Enlarge the screen");
+    assert!(tells(&window, "This picture cannot be read"));
+    click(&mut window, "Close");
+    assert!(!studio(&window).is_telling());
+    press(&mut window, &[Key::Escape]);
+    std::fs::write(&own, png).unwrap();
+    wait(&mut window);
+    wait_for_the_studio(&mut window);
+    assert!(!tells(&window, TOLD));
+    assert!(studio(&window).gallery.thumbnail("system/SIGN").is_some());
+}
+
+/// The words of a picture show on its thumbnail, and an agent that writes elsewhere does not make it blink.
+#[test]
+fn a_thumbnail_follows_its_words() {
+    let bench = Bench::new();
+    let mut window = open_the_studio(&bench, SCENE, USUAL);
+    let folder = studio(&window).folder().to_owned();
+    click(&mut window, "Pictures");
+    wait_for_the_studio(&mut window);
+    let thumbnail = |window: &Harness<'_, App>| studio(window).gallery.thumbnail("system/SIGN").map(TextureHandle::id);
+    let before = thumbnail(&window);
+    assert!(before.is_some());
+    let word = studio(&window).project.words_in("system/SIGN")[0];
+    state(&mut window).write(word, "OUVERT", false);
+    window.run_steps(2);
+    wait_for_the_studio(&mut window);
+    assert_ne!(thumbnail(&window), before);
+    for turn in 0..3 {
+        std::fs::write(folder.join("text/story/SG00_01.po"), SCENE.replace("là", &format!("là {turn}"))).unwrap();
+        for _ in 0..8 {
+            window.step();
+            assert!(thumbnail(&window).is_some());
+        }
+    }
+}
+
+/// The disk of the game is away for a while, or Steam repairs its files.
+#[test]
+fn what_the_game_could_not_give_comes_back() {
+    let bench = Bench::new();
+    let mut window = open_the_studio(&bench, SCENE, USUAL);
+    let files = bench.game.root().join("USRDIR");
+    let away = bench.game.root().join("away");
+    std::fs::rename(&files, &away).unwrap();
+    state(&mut window).select(Place { file: 0, line: 2 });
+    window.run_steps(2);
+    wait_for_the_studio(&mut window);
+    assert!(studio(&window).is_telling());
+    // The pictures cannot be listed either. The next look at them does it.
+    click(&mut window, "Pictures");
+    assert!(studio(&window).message.is_some() && studio(&window).gallery.rows.is_empty());
+    std::fs::rename(&away, &files).unwrap();
+    click(&mut window, "Close");
+    click(&mut window, "Dialogue");
+    wait(&mut window);
+    wait_for_the_studio(&mut window);
+    assert!(!studio(&window).is_telling());
+    click(&mut window, "Pictures");
+    wait_for_the_studio(&mut window);
+    assert!(!studio(&window).gallery.rows.is_empty());
+    assert!(studio(&window).gallery.thumbnail("system/SIGN").is_some());
+}
+
+/// The studio stays open behind the list of translations. The game can move meanwhile.
+#[test]
+fn reads_the_game_where_it_is_now() {
+    let bench = Bench::new();
+    let mut window = open_the_studio(&bench, SCENE, USUAL);
+    let folder = studio(&window).folder().to_owned();
+    click(&mut window, "Back to the translations");
+    settle(&mut window);
+    let there = bench.folder.path.join("elsewhere");
+    std::fs::rename(bench.game.root(), &there).unwrap();
+    window.state_mut().chosen(Choice::Game, there);
+    settle(&mut window);
+    let ctx = window.ctx.clone();
+    window.state_mut().act(&ctx, Action::Edit(Location::new(folder)));
+    wait_for_the_studio(&mut window);
+    click(&mut window, "Pictures");
+    wait_for_the_studio(&mut window);
+    assert!(!studio(&window).is_telling());
+    assert!(studio(&window).gallery.thumbnail("system/SIGN").is_some());
+}
+
+/// What the filter hides would not be in the list.
+#[test]
+fn a_file_opens_on_what_the_filter_keeps() {
+    let bench = Bench::new();
+    let mut window = open_the_studio(&bench, SCENE, USUAL);
+    let studio = state(&mut window);
+    let names = studio.project.file("names").unwrap();
+    let name = Place { file: names, line: 1 };
+    studio.write(name, "Mayuri", true);
+    studio.set_filter(Filter::ToReview);
+    studio.open_set(Set::File(names));
+    assert_eq!((studio.current, studio.rows.as_slice()), (name, &[name][..]));
+}
+
+/// Nothing is left to read again in an empty text.
+#[test]
+fn an_emptied_text_is_not_to_review() {
+    let bench = Bench::new();
+    let mut window = open_the_studio(&bench, SCENE, USUAL);
+    write(&mut window, "J’ouvre.");
+    window.get_by_role_and_label(Role::CheckBox, "To review").click();
+    window.run_steps(3);
+    assert_eq!(studio(&window).progress_of(Set::File(0)).to_review, 1);
+    window.get_by_role_and_label(Role::MultilineTextInput, "Translation").focus();
+    press_with(&mut window, Modifiers::COMMAND, Key::A);
+    press(&mut window, &[Key::Backspace]);
+    assert_eq!(studio(&window).progress_of(Set::File(0)).to_review, 0);
+    assert!(window.get_by_role_and_label(Role::CheckBox, "To review").accesskit_node().is_disabled());
+}
+
+#[test]
+fn notes_written_by_two_are_both_kept() {
+    let bench = Bench::new();
+    let mut window = open_the_studio(&bench, SCENE, USUAL);
+    let path = studio(&window).folder().join("notes.md");
+    choose_in_the_menu(&mut window, "Notes…");
+    write(&mut window, "Okabe says vous to Moeka.");
+    std::fs::write(&path, "- Mayuri says tu to everyone.\n").unwrap();
+    wait(&mut window);
+    let has_both = |notes: &str| notes.contains("Okabe says vous to Moeka.") && notes.contains("Mayuri says tu");
+    assert!(has_both(&read(path.clone())));
+    assert!(has_both(studio(&window).notes()), "what someone else wrote is in the window too");
+    // The other one writes the whole file again, while someone goes on here.
+    write(&mut window, " So does Suzuha.");
+    std::fs::write(&path, "# Tu and vous\n").unwrap();
+    wait(&mut window);
+    let notes = read(path);
+    assert!(notes.contains("So does Suzuha.") && notes.contains("# Tu and vous"));
+}
+
+/// Written in an old encoding, notes would lose their accents.
+#[test]
+fn notes_that_cannot_be_read_are_left_alone() {
+    let bench = Bench::new();
+    let mut window = open_the_studio(&bench, SCENE, USUAL);
+    let path = studio(&window).folder().join("notes.md");
+    let notes = b"Mayuri a tutoy\xe9 Okabe.\n";
+    std::fs::write(&path, notes).unwrap();
+    choose_in_the_menu(&mut window, "Notes…");
+    assert!(window.state().dialog.is_none());
+    assert!(studio(&window).is_telling());
+    wait(&mut window);
+    assert_eq!(std::fs::read(&path).unwrap(), notes);
+}
+
+/// A copy of the scenes that someone keeps next to them.
+#[test]
+fn a_copy_of_the_scenes_is_left_out() {
+    let bench = Bench::new();
+    let translation = testing::translation(&bench.folder, "Esperanto", SCENE).path;
+    bench.folder.write("Esperanto/text/story - Copy/SG00_01.po", SCENE);
+    let mut window = open(bench.app(Language::English, vec![translation.clone()]), USUAL, true);
+    settle(&mut window);
+    click(&mut window, "1 problem");
+    window.get_by_label_contains("has the same texts. This file is left out.");
+    press(&mut window, &[Key::Escape]);
+    click(&mut window, "Edit the texts");
+    wait_for_the_studio(&mut window);
+    write(&mut window, "J’ouvre.");
+    wait(&mut window);
+    assert!(read(translation.join("text/story/SG00_01.po")).contains("J’ouvre."));
+    assert_eq!(read(translation.join("text/story - Copy/SG00_01.po")), SCENE);
+}
+
+/// What the line under the texts has no room for is in a menu.
+#[test]
+fn every_tag_can_be_inserted() {
+    let tags = ["{tip}…{/tip}", "{glyph 10}", "{color 3}…{/color}"].map(str::to_owned);
+    let show = |ui: &mut Ui, inserted: &mut Vec<String>| {
+        ui.horizontal(|ui| inserted.extend(widgets::chips(ui, &tags, "Insert", "Other tags").cloned()));
+    };
+    let window = Harness::builder().with_size(vec2(200.0, 240.0)).with_context_setup(theme::install);
+    let mut window = window.build_ui_state(show, Vec::new());
+    window.get_by_label(&tags[0]).click();
+    window.run_steps(4);
+    assert!(window.query_by_label(&tags[2]).is_none());
+    window.get_by_label("Other tags").click();
+    window.run_steps(4);
+    window.get_by_label(&tags[2]).click();
+    window.run_steps(4);
+    assert_eq!(window.state().as_slice(), [&*tags[0], &tags[2]]);
+}
+
+/// In a picture, the keys go on to its next word.
+#[test]
+fn enter_goes_along_the_words_of_a_picture() {
+    let bench = Bench::new();
+    let mut window = open_the_studio(&bench, SCENE, USUAL);
+    let words = studio(&window).project.words_in("system/SIGN");
+    let names: Vec<_> = words.iter().map(|&word| studio(&window).project.original(word).text.to_owned()).collect();
+    click(&mut window, "Pictures");
+    wait_for_the_studio(&mut window);
+    click(&mut window, "SIGN, 0 of 2 translated");
+    window.get_by_role_and_label(Role::TextInput, &names[0]).focus();
+    window.run_steps(2);
+    write(&mut window, "OUVERT");
+    press(&mut window, &[Key::Enter]);
+    assert_eq!(focused(&window), names[1]);
+    write(&mut window, "FERMÉ");
+    window.get_by_label("SIGN, 2 of 2 translated");
+}

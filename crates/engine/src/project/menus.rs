@@ -480,6 +480,7 @@ mod tests {
         let folder = Folder::temporary();
         let mut project = project(&folder);
         let paragraph = find(&project, "I came from\nthe year 2036.");
+        assert_eq!(project.original(paragraph).room.map(|(lines, _)| lines), Some(3));
         let spots = project.preview(paragraph, false).unwrap().spots().to_vec();
         assert_eq!(spots.len(), 3, "the whole page is there");
         let [first, second] = [spots[0].area, spots[1].area];

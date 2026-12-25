@@ -419,6 +419,17 @@ mod tests {
     }
 
     #[test]
+    fn a_file_that_cannot_be_written_leaves_nothing() {
+        let folder = Folder::temporary();
+        folder.write("text/names.po", "names");
+        // Something else has taken its name.
+        let path = folder.path.join("text");
+        assert!(write_soon(&b"new"[..], &path).is_err());
+        assert!(!folder.path.join("text.tmp").exists());
+        assert_eq!(folder.read("text/names.po"), b"names");
+    }
+
+    #[test]
     fn installs_and_restores() {
         let bench = Bench::new();
         assert!(bench.is_clean());
