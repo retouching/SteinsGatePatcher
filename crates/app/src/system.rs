@@ -100,6 +100,8 @@ fn has_a_chooser() -> bool {
 /// Shows a folder in the file manager.
 pub fn open_folder(path: &Path) {
     let folder = if path.is_dir() { path } else { path.parent().unwrap_or(path) };
+    // With the separators of the system: the explorer of Windows does not know the others.
+    let folder: PathBuf = folder.components().collect();
     // The tests click on everything, and nobody wants their folders on the screen.
     if cfg!(test) {
         return;
