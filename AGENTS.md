@@ -43,6 +43,8 @@ Builds and tests must not slow the computer down: one at a time, with `-j` below
 - `docs/agents/` describes the program as it is. No plans, no history.
 - Texts that people read are short and concrete, without marketing words.
 - Links go to `https://github.com/retouching/SteinsGatePatcher`.
-- No tag, no changelog, no download button: `scripts/release.sh` adds the three together. No tag before the user says that the version is complete.
+- The user decides when a tag is put. Never put one without being told.
+- The tag builds the files that people download, so the README cannot have download buttons without one.
+- A changelog only makes sense for a tag. `scripts/release.sh` adds the changelog, the buttons and the tag together.
 - Work on `master`. Commits follow Conventional Commits, on one short line without a body.
 - `unsafe` is forbidden, and clippy must stay silent.

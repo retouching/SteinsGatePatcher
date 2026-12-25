@@ -22,7 +22,7 @@ macOS is not built or tested. The game does not exist there.
 2. Run `scripts/release.sh 0.2.0`. It writes the version in `Cargo.toml` and the date in the changelog, and puts the download buttons of this version in the README, between the comments `download`. Then it runs the tests, commits everything and puts the tag `v0.2.0`.
 3. Push the branch and the tag, with the command that it prints.
 
-Without a tag, there is no changelog and no download button.
+The files exist once the tag is on GitHub: until then, the README has no download button and the project no changelog.
 
 `.github/workflows/release.yml` then runs on GitHub. It tests and builds on Windows and on Ubuntu 22.04, and publishes the programs under names that the README links to:
 
