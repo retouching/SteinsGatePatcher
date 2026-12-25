@@ -170,8 +170,14 @@ impl View<'_> {
         let line = |y: f32| pos2(area.left(), area.center().y + y);
         let title = caption(ui, theme::strong(name), line(-9.0), area.width());
         widgets::is_a_title(&title, name);
-        let state = format!("{} · {state}", self.t.translated(self.studio.share()));
-        caption(ui, theme::small(state).color(color), line(10.0), area.width());
+        let all = format!("{} · {state}", self.t.translated(self.studio.share()));
+        let words = |words: &str| theme::small(words).color(color);
+        if widgets::width_of(ui, words(&all)) <= area.width() {
+            caption(ui, words(&all), line(10.0), area.width());
+        } else {
+            // The tubes tell how far it is. Nothing else tells whether it is saved.
+            caption(ui, words(state), line(10.0), area.width()).on_hover_text(all);
+        }
     }
 
     fn menu_item(&mut self, ui: &mut Ui, label: &str, action: Action) {
