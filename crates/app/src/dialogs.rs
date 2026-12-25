@@ -279,7 +279,7 @@ fn show_form(ui: &Ui, t: Language, form: &mut Form, studio: Option<&mut Studio>,
         let failure = format!("failure {}", form.failures);
         widgets::announce(ui, &failure, form.failure.as_deref().unwrap_or_default(), true);
         if is_leaving {
-            ui.add(Label::new(theme::strong(t.save_changes())).truncate());
+            ui.add(Label::new(theme::strong(t.save_changes())).extend());
         }
     };
     let main = Button::main(if is_new { t.start() } else { t.save() });
@@ -490,17 +490,25 @@ fn show_about(ui: &Ui, t: Language, around: &Around, view: &mut Option<Work>, ac
     let content = |ui: &mut Ui| {
         ui.set_width(ui.available_width());
         if let Some(state) = t.update_state(update) {
+            let mut news = match update {
+                Update::Out(release) => Some(release.page()),
+                _ => None,
+            };
             ui.horizontal(|ui| {
                 if update.next().is_some() {
                     let (place, _) = ui.allocate_exact_size(vec2(14.0, 20.0), Sense::hover());
                     widgets::lamp(ui.painter(), place.center(), true);
                 }
                 ui.add(Label::new(theme::body(&state).color(theme::TEXT)).wrap());
-                if let Update::Out(release) = update {
-                    ui.add_space(8.0);
-                    widgets::link(ui, t.what_is_new(), &release.page());
+                ui.add_space(8.0);
+                let has_room = widgets::width_of_a_link(ui, t.what_is_new()) <= ui.available_width();
+                if let Some(page) = news.take_if(|_| has_room) {
+                    widgets::link(ui, t.what_is_new(), &page);
                 }
             });
+            if let Some(page) = news {
+                widgets::link(ui, t.what_is_new(), &page);
+            }
             widgets::announce(ui, "update", &state, false);
         }
         if widgets::switch(ui, true, t.follow_the_updates(), follows_updates).clicked() {

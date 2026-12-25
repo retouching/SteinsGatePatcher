@@ -17,6 +17,8 @@ use crate::theme;
 
 /// Room inside the hollows.
 pub const INSET: f32 = 20.0;
+/// Roundness of the dialogs.
+pub const DIALOG: u8 = 18;
 
 /// Adds content in a part of the window.
 pub fn within<R>(ui: &mut Ui, area: Rect, add: impl FnOnce(&mut Ui) -> R) -> R {
@@ -314,7 +316,7 @@ pub fn dialog(
     let frame = Frame::new()
         .fill(theme::CASE_TOP)
         .stroke(Stroke::new(1.0, theme::CASE_EDGE))
-        .corner_radius(18)
+        .corner_radius(DIALOG)
         .inner_margin(24.0)
         .shadow(ui.visuals().window_shadow);
     let id = Id::unique(("dialog", about));
@@ -327,23 +329,42 @@ pub fn dialog(
         ui.spacing_mut().scroll.bar_outer_margin = -14.0;
         let shown = ui.add(Label::new(theme::title(title, 21.0)).wrap());
         is_a_title(&shown, title);
-        let area = ScrollArea::vertical().max_height(room_in_a_dialog(ui));
-        let field = area.show(ui, |ui| {
+        // The answers end the last line. In a narrow window, what has no room before them goes above.
+        let (all, gap) = (ui.available_width(), ui.spacing().item_spacing.x);
+        let way_out = Button::new(way_out);
+        let widths = [way_out.width(ui), main.map_or(0.0, |main| main.width(ui))];
+        let answers = widths[0] + main.map_or(0.0, |_| gap) + widths[1];
+        let are_apart = answers > all;
+        let next_to_it = if are_apart { widths[0] } else { answers } + 2.0 * gap;
+        // It is known once it is drawn.
+        let width_aside = id.with("width of what is aside");
+        let wanted = ui.data(|data| data.get_temp::<f32>(width_aside)).unwrap_or_default();
+        let is_above = wanted > 0.0 && wanted + next_to_it > all;
+        let next_line = HEIGHT + ui.spacing().item_spacing.y;
+        let more = next_line * f32::from(u8::from(is_above) + u8::from(are_apart));
+        let room = (room_in_a_dialog(ui) - more).max(48.0);
+        let field = ScrollArea::vertical().max_height(room).show(ui, |ui| {
             let first = content(ui);
             scroll_by_page(ui);
             first
         });
         ui.add_space(10.0);
-        let line = band(ui, HEIGHT, |ui, line| {
-            let gap = ui.spacing().item_spacing.x;
-            let way_out = Button::new(way_out);
-            let room = way_out.width(ui) + main.map_or(0.0, |main| gap + main.width(ui));
-            let (left, right) = line.split_left_right_at_x(line.right() - room);
+        let buttons = band(ui, HEIGHT + more, |ui, area| {
+            let (first, last) = (area.with_max_y(area.top() + HEIGHT), area.with_min_y(area.bottom() - HEIGHT));
+            let end = if is_above { area.right() } else { area.right() - next_to_it };
             let across = Layout::left_to_right(Align::Center);
-            within(ui, left.with_max_x(left.right() - 2.0 * gap), |ui| ui.with_layout(across, aside));
-            within(ui, right, |ui| ui.with_layout(across, |ui| (ui.add(way_out), main.map(|main| ui.add(main)))).inner)
+            let shown = within(ui, first.with_max_x(end), |ui| ui.with_layout(across, aside).response);
+            remember(ui, width_aside, shown.rect.width().ceil());
+            let place = if are_apart {
+                last.with_min_x(last.right() - widths[0]).translate(vec2(0.0, -next_line))
+            } else {
+                last.with_min_x(last.right() - answers)
+            };
+            let way_out = within(ui, place, |ui| ui.add(way_out));
+            let place = last.with_min_x(last.right() - widths[1]);
+            (way_out, main.map(|main| within(ui, place, |ui| ui.add(main))))
         });
-        (field.inner, line)
+        (field.inner, buttons)
     });
     let is_escaped = response.should_close();
     let (field, (way_out, main)) = response.inner;
@@ -373,9 +394,11 @@ pub fn dialog(
     }
 }
 
-/// Height of what a dialog can show between its title and its buttons.
+/// Height of what a dialog can show between its title and its buttons. In a low window, it takes some of the room
+/// that is around the dialog.
 pub fn room_in_a_dialog(ui: &Ui) -> f32 {
-    (ui.ctx().content_rect().height() - 200.0).max(100.0)
+    let height = ui.ctx().content_rect().height();
+    (height - 200.0).max((height - 148.0).clamp(80.0, 200.0))
 }
 
 /// A message in the middle of a part of the window, with what to do next: `buttons` adds lines of them.
@@ -495,9 +518,12 @@ pub fn width_of_a_switch(ui: &Ui, label: &str) -> f32 {
 pub fn switch(ui: &mut Ui, is_ready: bool, label: &str, is_on: bool) -> Response {
     let color = if is_on { theme::TEXT } else { theme::SOFT };
     let text = WidgetText::from(RichText::new(label).color(color));
-    let text = text.into_galley(ui, None, f32::INFINITY, TextStyle::Button);
+    // Its words go on a second line in a narrow window. A line that is as wide as they are can be a little less.
+    let room = ui.available_width() - TROUGH.x - TO_ITS_WORDS + 1.0;
+    let text = text.into_galley(ui, Some(TextWrapMode::Wrap), room, TextStyle::Button);
     let sense = if is_ready { Sense::click() } else { Sense::focusable_noninteractive() };
-    let (rect, response) = ui.allocate_exact_size(vec2(width_of_a_switch(ui, label), HEIGHT), sense);
+    let size = vec2(TROUGH.x + TO_ITS_WORDS + text.size().x, HEIGHT.max(text.size().y));
+    let (rect, response) = ui.allocate_exact_size(size, sense);
     response.widget_info(|| WidgetInfo::selected(Role::Switch, is_ready, is_on, label));
     let mut painter = ui.painter().clone();
     let is_touched = is_ready && theme::touch(ui, &response).is_some();
@@ -524,17 +550,22 @@ pub fn switch(ui: &mut Ui, is_ready: bool, label: &str, is_on: bool) -> Response
     response
 }
 
+/// Room of the arrow of a link.
+const ARROW: f32 = 18.0;
+
+pub fn width_of_a_link(ui: &Ui, label: &str) -> f32 {
+    width_of(ui, label) + ARROW
+}
+
 /// An address that opens in the browser.
 pub fn link(ui: &mut Ui, label: &str, address: &str) {
-    const ARROW: f32 = 18.0;
     ui.scope(|ui| {
         // As high as its words, in the middle of the line of something higher.
         ui.spacing_mut().interact_size.y = ui.text_style_height(&TextStyle::Body);
         ui.spacing_mut().item_spacing.x = 0.0;
         ui.horizontal(|ui| {
             let room = ui.available_width() - ARROW;
-            let font = TextStyle::Body.resolve(ui.style());
-            let is_cut = ui.painter().layout_no_wrap(label.to_owned(), font, theme::TEXT).size().x > room;
+            let is_cut = width_of(ui, label) > room;
             let link = ui.scope(|ui| {
                 ui.set_max_width(room);
                 ui.style_mut().wrap_mode = Some(TextWrapMode::Truncate);
@@ -746,6 +777,11 @@ pub fn is_progress(shown: &Response, work: &str, share: f32) {
         node.set_max_numeric_value(100.0);
         node.set_numeric_value(f64::from((share * 100.0).floor()));
     });
+}
+
+/// Width of a text on one line.
+pub fn width_of(ui: &Ui, text: impl Into<WidgetText>) -> f32 {
+    text.into().into_galley(ui, Some(TextWrapMode::Extend), f32::INFINITY, TextStyle::Body).size().x
 }
 
 /// A text on a few lines at most, that ends with `…` if it is longer. The lines are about as long as each

@@ -794,7 +794,7 @@ fn drop_here(ui: &Ui, title: &str, help: &str) {
     // On a plate of its own: what is under it would be in the way.
     let size = vec2(title.size().x.max(help.size().x) + 64.0, title.size().y + help.size().y + 56.0);
     let plate = Rect::from_center_size(window.center(), size);
-    painter.rect(plate, 18, theme::CASE_TOP, Stroke::new(1.0, theme::CASE_EDGE), StrokeKind::Inside);
+    painter.rect(plate, widgets::DIALOG, theme::CASE_TOP, Stroke::new(1.0, theme::CASE_EDGE), StrokeKind::Inside);
     let below = plate.top() + 28.0 + title.size().y;
     painter.galley(pos2(plate.center().x, plate.top() + 24.0), title, theme::TEXT);
     painter.galley(pos2(plate.center().x, below + 4.0), help, theme::SOFT);
