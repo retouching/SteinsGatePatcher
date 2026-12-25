@@ -86,7 +86,14 @@ impl Screen {
 
     /// Draws a preview as large as it can be in some room, without going beyond its real size.
     pub fn draw(&mut self, preview: &Preview, room: (usize, usize)) -> Result<Image> {
-        let picture = match &preview.0 {
+        let picture = self.whole(preview);
+        // The archives do not stay open: a translation may have to take their place.
+        self.archives.clear();
+        Ok(picture?.shrunk(room))
+    }
+
+    fn whole(&mut self, preview: &Preview) -> Result<Image> {
+        Ok(match &preview.0 {
             Content::Scene(shot, text) => {
                 let mut screen = self.scene(shot)?;
                 screen.lay(&text.image, text.left, text.top);
@@ -99,8 +106,7 @@ impl Screen {
                 screen.lay(&picture, 0, 0);
                 screen
             }
-        };
-        Ok(picture.shrunk(room))
+        })
     }
 
     /// The picture as it goes in the game, transparent where it is.

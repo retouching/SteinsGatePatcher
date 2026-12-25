@@ -14,7 +14,7 @@ use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -315,8 +315,18 @@ pub(crate) fn write_whole(mut content: impl Read, path: &Path) -> Result<()> {
     rename(&draft, path)
 }
 
+/// On Windows, a file cannot be replaced while someone reads it: an antivirus, or a window of the studio.
 fn rename(from: &Path, to: &Path) -> Result<()> {
-    fs::rename(from, to).at(to)
+    let mut tries = if cfg!(windows) { 40 } else { 0 };
+    loop {
+        match fs::rename(from, to) {
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied && tries > 0 => {
+                tries -= 1;
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            result => return result.at(to),
+        }
+    }
 }
 
 fn remove(path: &Path) -> Result<()> {
