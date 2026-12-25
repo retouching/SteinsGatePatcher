@@ -5,6 +5,7 @@
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
+use eframe::egui::emath::GuiRounding;
 use eframe::egui::epaint::{PathShape, PathStroke, RectShape};
 use eframe::egui::{
     Color32, ColorImage, Context, CornerRadius, Painter, Pos2, Rect, TextureHandle, TextureOptions, Vec2, pos2, vec2,
@@ -207,24 +208,26 @@ impl Meter {
             painter.add(RectShape::filled(top, corners, tint).with_texture(pictures.light.id(), uv));
         }
 
-        // The edge, which turns away from the light in the corners.
+        // The edge, which turns away from the light in the corners. The line is inside of the panel.
+        let pixel = 1.0 / painter.pixels_per_point();
+        let line = panel.round_to_pixels(painter.pixels_per_point()).shrink(pixel / 2.0);
         let corner = |centre: f32, from: f32| {
             (0..=8).map(move |step| {
                 let angle = (from + 90.0 * step as f32 / 8.0).to_radians();
-                pos2(centre, panel.top() + radius) + radius * vec2(angle.cos(), angle.sin())
+                pos2(centre, line.top() + radius) + radius * vec2(angle.cos(), angle.sin())
             })
         };
-        let (left, right) = (panel.left() + radius, panel.right() - radius);
+        let (left, right) = (line.left() + radius, line.right() - radius);
         let steps = ((right - left) / 12.0).ceil().max(1.0);
-        let straight = (1..steps as u32).map(|step| pos2(left + (right - left) * step as f32 / steps, panel.top()));
+        let straight = (1..steps as u32).map(|step| pos2(left + (right - left) * step as f32 / steps, line.top()));
         let points = corner(left, 180.0).chain(straight).chain(corner(right, 270.0)).collect();
         let color = move |_: Rect, at: Pos2| {
             let light =
                 lights.iter().map(|(centre, light)| light * nixie::fade((at.x - centre).abs() / (0.85 * glass)));
-            let turned = 1.0 - ((at.y - panel.top()) / radius).clamp(0.0, 1.0);
+            let turned = 1.0 - ((at.y - line.top()) / radius).clamp(0.0, 1.0);
             theme::GLOW.gamma_multiply(0.9 * light.sum::<f32>().min(1.0) * turned).additive()
         };
-        painter.add(PathShape::line(points, PathStroke::new_uv(1.0, color)));
+        painter.add(PathShape::line(points, PathStroke::new_uv(pixel, color)));
     }
 
     /// Whether the meter goes from a value to another one.
