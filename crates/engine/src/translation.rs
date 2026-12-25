@@ -42,13 +42,19 @@ pub struct Info {
 impl Info {
     fn parse(file: &Path, text: &str) -> Result<Self> {
         let bad = |reason: String| Error::BadTranslation { file: file.display().to_string(), reason };
-        let mut table: toml::Table = text.parse().map_err(|error: toml::de::Error| bad(error.to_string()))?;
+        // On one line: the library also draws the place of the mistake, for a terminal.
+        let mistake = |error: toml::de::Error| {
+            let before = error.span().and_then(|span| text.get(..span.start));
+            let line = before.map(|before| format!("line {}: ", before.matches('\n').count() + 1));
+            bad(line.unwrap_or_default() + &error.message().replace('\n', ", "))
+        };
+        let mut table: toml::Table = text.parse().map_err(mistake)?;
         match table.remove("format") {
             Some(toml::Value::Integer(FORMAT)) => {}
             Some(toml::Value::Integer(newer)) if newer > FORMAT => return Err(Error::NewerFormat(file.to_owned())),
             _ => return Err(bad(format!("the first line must be `format = {FORMAT}`"))),
         }
-        let info = table.try_into().map_err(|error: toml::de::Error| bad(error.to_string()))?;
+        let info = table.try_into().map_err(mistake)?;
         let info = Self::tidy(info);
         for (key, value) in [("name", &info.name), ("language", &info.language), ("version", &info.version)] {
             if value.is_empty() {
@@ -311,7 +317,8 @@ mod tests {
         let reason = |text: &str| Info::parse(Path::new(MANIFEST), text).unwrap_err().to_string();
         assert!(reason(&INFO.replace("version", "verison")).contains("verison"));
         assert!(reason("name = \"Test\"").contains("format = 1"));
-        assert!(reason("format = 1\nname = ").contains("line 2"));
+        let broken = reason("format = 1\nname = ");
+        assert!(broken.contains("line 2: ") && !broken.contains('\n'), "{broken}");
         assert!(reason(&INFO.replace("1.0", " ")).contains("`version` is empty"));
         let long = INFO.replace("Test", &format!("  A\\tname\\n {}", "x".repeat(5000)));
         let name = Info::parse(Path::new(MANIFEST), &long).unwrap().name;
