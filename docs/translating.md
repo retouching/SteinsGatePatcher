@@ -6,7 +6,7 @@ The game has about 317,000 words: the story, Rintaro’s phone, the forums, the 
 
 Click **Start a translation…**, write a name and a language, then click **Start**. When your list already has a translation, this button is in the **Add** menu. The program copies all the texts of your game into a draft and opens it in the studio. The draft stays on your computer. Players get a `.sgpatch` file, which you export when you want to.
 
-To go on with a translation that exists, add its `.sgpatch` file to the list and click **Edit the texts**. The studio makes a draft from it, and leaves the file as it is.
+To go on with a translation that exists, add its `.sgpatch` file to the list and click **Edit the texts**. The studio makes a draft from it, and leaves the file as it is. If you already have a draft and someone sends you a file with other texts, the program asks which one to open.
 
 ## Translate
 
@@ -80,7 +80,7 @@ After the first update of SteinsGatePatcher, copy the command again: the file of
 
 ## Try it in the game
 
-Close the game and click **Install** at the top of the studio. Then start the game from Steam.
+Close the game and click **Install** at the top of the studio. Then start the game from Steam. When you change a text afterwards, the list of translations shows **Update** until you install it again.
 
 Next to the name of the translation, a button like **3 problems** shows what is wrong in the whole folder. The texts of the first group stay in English until you fix them. Those of the second group go in the game anyway, but they are worth a look.
 

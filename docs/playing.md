@@ -31,7 +31,7 @@ A translation is a `.sgpatch` file. Click **Choose a .sgpatch file…**, or **Ad
 
 To open these files with a double-click, right-click one of them, then **Open with**, and choose SteinsGatePatcher. Do it again after the first update of the program, because its file gets another name.
 
-Do not move the file afterwards: SteinsGatePatcher reads it from where it is. If you moved it, add it again.
+Do not move the file afterwards: SteinsGatePatcher reads it from where it is. If the list says **Not found**, put the file back or add it again. The game keeps what is installed.
 
 If you have several translations, you can put them in a folder named `translations` next to the program. They are added by themselves.
 
@@ -41,7 +41,7 @@ If you have several translations, you can put them in a folder named `translatio
 
 Close the game, select a translation and click **Install**. The new translation replaces the one that was there.
 
-To update a translation, replace the old file with the new one, or add the new one to the list. Then click **Update**.
+To update a translation, replace the old file with the new one, or add the new one to the list. Then click **Update**. The button is there even if the author forgot to change the version number.
 
 The tubes and the bars show how much is translated. `0.571046` means 57%, and the rest stays in English.
 

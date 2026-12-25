@@ -80,7 +80,12 @@ A `.sgpatch` is a zip whose files are at the root, `patch.toml` first. `Files::s
 
 A draft is a folder, and the only place where texts are written. The program keeps them in `%LOCALAPPDATA%\SteinsGatePatcher\drafts` on Windows and `$XDG_DATA_HOME/SteinsGatePatcher/drafts` on Linux, by default `~/.local/share`. A folder that the user adds from elsewhere is a draft too. The program never deletes one.
 
-**Edit the texts** on a file opens its draft: the one that has the same name, the same language, and the same version or a later one. A draft that left the list is looked for where the program keeps them, and comes back to it. Without any, `unpack` makes one. If the file is more recent than the draft, the window asks.
+**Edit the texts** on a file opens its draft: the one that has the same name, the same language, and the same version or a later one. A draft that left the list is looked for where the program keeps them, and comes back to it. Without any, `unpack` makes one. If the file has something that the draft may not have, the window asks: it is more recent, or it has the same version and other texts.
+
+`Report::content` tells two states of a translation apart. It is the SHA-256 of what goes in the game: the accepted texts, then the size of each picture and of each font. Comments and texts to review do not count, and a folder has the same one as the file made from it.
+
+- `installed.toml` keeps the one that is in the game. A translation with the same version and another content is not **Installed**: its button is **Update**. The first patchers did not write it, and then the version is enough
+- `config.toml` keeps in `sources`, for each draft, those of its files: the one that it was made from, those that it was exported to, and those that it was opened for
 
 ### Files in the game folder
 
@@ -88,7 +93,7 @@ Everything is in `<game>/SteinsGatePatcher/`:
 
 - `original/<archive>.mpk`: the official archive, as a hard link when the file system has them
 - `new/`: the archives being written
-- `installed.toml`: the translation, its share, and the size, date and SHA-256 of the archives that the patcher wrote
+- `installed.toml`: the translation, its share, its content, where it was, and the size, date and SHA-256 of the archives that the patcher wrote
 
 An archive of the game is only replaced by renaming a complete file over it. An archive that does not match `installed.toml` comes from Steam and counts as official. When nothing of ours is left in the game, the folder is deleted.
 
