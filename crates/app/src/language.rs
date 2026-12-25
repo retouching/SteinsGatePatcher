@@ -34,7 +34,7 @@ texts! {
     nothing_installed: "No translation installed", "Aucune traduction installée";
     incomplete: "Incomplete installation", "Installation incomplète";
     is_incomplete: "Incomplete", "Incomplète";
-    incomplete_help: "Steam replaced some of the files. Install the translation again, or restore the original.",
+    incomplete_help: "Steam replaced some of the files. Reinstall the translation, or restore the original.",
         "Steam a remplacé une partie des fichiers. Réinstallez la traduction ou remettez la version originale.";
     restore: "Restore the original", "Remettre la version originale";
 
@@ -120,7 +120,7 @@ texts! {
     reduce: "Reduce (Esc)", "Réduire (Échap)";
     texts: "Texts", "Textes";
 
-    search_picture: "Search a picture", "Chercher une image";
+    search_picture: "Find a picture", "Chercher une image";
     with_words: "With words", "Avec du texte";
     replaced: "Replaced", "Remplacées";
     all_pictures: "All", "Toutes";
