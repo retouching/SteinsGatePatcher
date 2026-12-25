@@ -457,6 +457,34 @@ fn a_filter_goes_on_in_the_other_files() {
 }
 
 #[test]
+fn leaves_an_unreadable_file_alone() {
+    const BROKEN: &str = "msgctxt \"0\"\nmsgid \"“Who is it?”\nmsgstr \"“Qui est là ?”\"\n";
+    let bench = Bench::new();
+    let mut window = open_the_studio(&bench, BROKEN, USUAL);
+    assert_ne!(self::studio(&window).current.file, 0, "nothing can be done there");
+    assert_eq!(self::studio(&window).sum([0]).wrong, 1);
+    let studio = window.state_mut().studio.as_mut().unwrap();
+    studio.open_file(0);
+    window.run_steps(3);
+    assert!(window.query_all_by_label("Unreadable file").count() > 0);
+    window.get_by_label_contains("lacks a quote");
+    window.get_by_label_contains("SG00_01.po:2");
+    assert!(window.query_by_role(Role::MultilineTextInput).is_none(), "nothing can be written over it");
+    // The keyboard goes along the texts, and on the button if a filter keeps none of them.
+    assert_eq!(focused(&window), "1, Unreadable file, Rintaro “Who is it?”");
+    click(&mut window, "Problems");
+    assert_eq!(self::studio(&window).rows, [Place { file: 0, line: 0 }]);
+    click(&mut window, "To do");
+    window.get_by_label_contains("texts are in");
+    let studio = window.state_mut().studio.as_mut().unwrap();
+    studio.open_file(0);
+    window.run_steps(3);
+    assert_eq!(focused(&window), "Open the folder");
+    window.run_steps(12);
+    assert_eq!(bench.folder.read("Esperanto/text/story/SG00_01.po"), BROKEN.as_bytes());
+}
+
+#[test]
 fn does_not_close_over_texts_that_cannot_be_saved() {
     let bench = Bench::new();
     let mut window = open_the_studio(&bench, SCENE, USUAL);

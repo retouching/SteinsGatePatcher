@@ -8,10 +8,11 @@ use eframe::egui::{
     Rect, Response, RichText, Role, ScrollArea, Sense, Stroke, TextBuffer, TextEdit, TextStyle, TextWrapMode, Ui,
     WidgetInfo, WidgetText, pos2, vec2,
 };
-use sgp_engine::{Place, find_words};
+use sgp_engine::{Place, ProblemKind, find_words};
 
 use super::view::{View, search_id, writing, writing_font, written};
 use super::{Chapter, Filter, Progress};
+use crate::app::Action;
 use crate::language::{self, Language};
 use crate::theme::{self, Kind};
 use crate::widgets::{self, Choices, Icon, Search, caption, line_of, within, within_color};
@@ -81,7 +82,13 @@ impl View<'_> {
             None => (name, String::new(), progress),
         };
         let share = progress.coverage.share();
-        let detail = format!("{detail}{}", self.t.percent(share));
+        let is_unreadable = !studio.is_choosing && studio.is_unreadable(file);
+        let (state, color) = if is_unreadable {
+            (self.t.unreadable().to_owned(), theme::BAD)
+        } else {
+            (self.t.percent(share), theme::FAINT)
+        };
+        let detail = format!("{detail}{state}");
         let response = ui.interact(area, file_id(), Sense::click());
         response.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{title}, {detail}")));
         ui.ctx().accesskit_node_builder(response.id, |node| node.set_expanded(studio.is_choosing));
@@ -89,7 +96,7 @@ impl View<'_> {
             ui.painter().rect_filled(area, theme::INSIDE, fill);
         }
         let middle = area.top() + 17.0;
-        let width = number(ui, &detail, pos2(area.right() - 26.0, middle), theme::FAINT);
+        let width = number(ui, &detail, pos2(area.right() - 26.0, middle), color);
         line_of(ui, theme::strong(title), pos2(area.left() + 8.0, middle), area.width() - width - 46.0);
         chevron(studio.is_choosing).paint(ui, pos2(area.right() - 13.0, middle), theme::FAINT);
         let rail = Rect::from_min_max(pos2(area.left() + 8.0, area.bottom() - 12.0), area.max - vec2(8.0, 6.0));
@@ -112,7 +119,7 @@ impl View<'_> {
             let mut one = |ui: &mut Ui, file: usize, is_inside: bool| {
                 let document = &studio.project.documents()[file];
                 let is_current = file == studio.current.file;
-                let state = studio.sum([file]);
+                let state = (!studio.is_unreadable(file)).then(|| studio.sum([file]));
                 let entry = Entry { name: t.file(&document.name), state, is_inside, is_current, is_open: None };
                 if entry.show(ui, t).clicked() {
                     chosen = Some(file);
@@ -126,7 +133,7 @@ impl View<'_> {
                 let is_open = studio.open_chapter == Some(number);
                 let entry = Entry {
                     name: language::chapter(folder),
-                    state: studio.sum(chapter.files.iter().copied()),
+                    state: Some(studio.sum(chapter.files.iter().copied())),
                     is_inside: false,
                     is_current: false,
                     is_open: Some(is_open),
@@ -199,6 +206,7 @@ impl View<'_> {
             return;
         }
         let here = match studio.filter {
+            _ if studio.is_unreadable(studio.current.file) => t.unreadable_file(),
             Filter::All | Filter::ToDo => t.nothing_to_do(),
             Filter::ToReview => t.nothing_to_review(),
             Filter::Problems => t.no_problem(),
@@ -240,8 +248,10 @@ impl View<'_> {
         // In the glossary and in the mails, what the text is takes the place of who speaks.
         let section = studio.project.documents()[place.file].section;
         let speaker = speaker.or_else(|| self.t.kind(section, original.context?));
+        let is_unreadable = studio.is_unreadable(place.file);
         let state = match (&line.problem, is_translated, line.is_draft) {
             (Some(problem), ..) => self.t.problem(problem),
+            _ if is_unreadable => self.t.unreadable_file().to_owned(),
             (None, true, true) => self.t.to_review().to_owned(),
             (None, true, false) => String::new(),
             (None, false, _) => self.t.to_do().to_owned(),
@@ -259,7 +269,8 @@ impl View<'_> {
             line_of(ui, theme::small(name), pos2(left, middle), names);
             left += names + 9.0;
         } else {
-            let color = if line.problem.is_some() { theme::BAD } else { theme::FAINT };
+            let is_wrong = line.problem.is_some() || is_unreadable;
+            let color = if is_wrong { theme::BAD } else { theme::FAINT };
             number(ui, &number_of_it, pos2(left + 24.0, middle), color);
             left += 34.0;
         }
@@ -267,6 +278,7 @@ impl View<'_> {
         let mark = pos2(left + 2.0, middle);
         match (&line.problem, is_translated, line.is_draft) {
             (Some(_), ..) => warning(ui, mark),
+            _ if is_unreadable => warning(ui, mark),
             (None, true, true) => ring(ui, mark),
             (None, true, false) => _ = ui.painter().circle_filled(mark, 2.8, theme::GLOW),
             (None, false, _) => {}
@@ -295,8 +307,13 @@ impl View<'_> {
         let right = panels.with_min_x(column(panels));
         self.editor_header(ui, header);
         self.original(ui, panels.with_max_x(right.left() - 10.0));
-        self.translation(ui, right);
-        within(ui, footer, |ui| self.editor_footer(ui));
+        match self.studio.project.documents()[self.studio.current.file].error.clone() {
+            Some((line, problem)) => self.unreadable_file(ui, [right, footer], line, &problem),
+            None => {
+                self.translation(ui, right);
+                within(ui, footer, |ui| self.editor_footer(ui));
+            }
+        }
     }
 
     /// Who speaks, and what the screen shows.
@@ -382,6 +399,48 @@ impl View<'_> {
         if response.has_focus() && ui.input_mut(is_next) {
             self.studio.finish();
         }
+    }
+
+    /// In the place of the translation, when its file cannot be read: nothing is written over it.
+    fn unreadable_file(&mut self, ui: &mut Ui, [area, footer]: [Rect; 2], line: usize, problem: &ProblemKind) {
+        let t = self.t;
+        let file = &self.studio.project.documents()[self.studio.current.file].path;
+        let path = self.studio.folder().join(file);
+        let name = file.rsplit('/').next().unwrap_or(file);
+        let place = if line == 0 { name.to_owned() } else { format!("{name}:{line}") };
+        theme::well(ui.painter(), area);
+        let list = ScrollArea::vertical().auto_shrink(false).id_salt("unreadable");
+        let list = list.scroll_bar_rect(area.shrink2(vec2(0.0, 9.0)));
+        within_color(ui, area.shrink2(vec2(12.0, 10.0)), theme::WELL, |ui| {
+            list.show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
+                // The first line stands at the height of the first line of the original.
+                ui.spacing_mut().interact_size.y = 0.0;
+                ui.horizontal_wrapped(|ui| {
+                    ui.add(Label::new(theme::strong(t.unreadable_file()).color(theme::BAD)));
+                    ui.add(Label::new(theme::small(place)).selectable(true)).on_hover_text(file);
+                });
+                ui.add(Label::new(theme::body(t.problem(problem)).color(theme::TEXT)).wrap());
+                ui.add(Label::new(theme::body(t.unreadable_file_help())).wrap());
+                if !self.is_behind {
+                    widgets::scroll_by_page(ui);
+                }
+            });
+        });
+        within(ui, footer, |ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let open = theme::button(ui, Kind::Secondary, t.open_folder());
+                // There is no field for the keyboard: it goes on along the texts, if they are in the list.
+                if std::mem::take(&mut self.studio.takes_focus) {
+                    let has_rows = !self.studio.is_choosing && !self.studio.rows.is_empty();
+                    let place = if has_rows { list_id() } else { open.id };
+                    ui.memory_mut(|memory| memory.request_focus(place));
+                }
+                if open.clicked() {
+                    self.actions.push(Action::Open(path));
+                }
+            });
+        });
     }
 
     /// What can be done with the text, and what is wrong with it.
@@ -547,7 +606,8 @@ fn chevron(is_open: bool) -> Icon {
 /// A file or a chapter of the list.
 struct Entry {
     name: String,
-    state: Progress,
+    /// Nothing for a file that cannot be read.
+    state: Option<Progress>,
     /// The file is under the name of its chapter.
     is_inside: bool,
     is_current: bool,
@@ -561,8 +621,8 @@ impl Entry {
         const GAP: f32 = 12.0;
         let Self { name, state, is_inside, is_current, is_open } = self;
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ENTRY), Sense::click());
-        let Progress { coverage, to_review, wrong } = state;
-        let share = t.percent(coverage.share());
+        let Progress { coverage, to_review, wrong } = state.unwrap_or_default();
+        let share = state.map_or_else(|| t.unreadable().to_owned(), |_| t.percent(coverage.share()));
         let words = format!("{name}, {share}{}", t.left(to_review, wrong));
         response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &words));
         ui.ctx().accesskit_node_builder(response.id, |node| match is_open {
@@ -572,8 +632,12 @@ impl Entry {
         widgets::line_back(ui, &response, is_current);
         let middle = rect.center().y;
         let mut right = rect.right() - 26.0;
-        number(ui, &share, pos2(right, middle), theme::FAINT);
-        right -= percent_width(ui) + GAP;
+        if state.is_some() {
+            number(ui, &share, pos2(right, middle), theme::FAINT);
+            right -= percent_width(ui) + GAP;
+        } else {
+            right -= number(ui, &share, pos2(right, middle), theme::BAD) + GAP;
+        }
         for (count, mark) in [(to_review, ring as fn(&Ui, Pos2)), (wrong, warning)] {
             if count > 0 {
                 right -= number(ui, &t.number(count), pos2(right, middle), theme::SOFT) + 8.0;

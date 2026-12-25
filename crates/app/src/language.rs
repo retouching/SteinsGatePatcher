@@ -134,6 +134,9 @@ texts! {
     to_review_help: "The game keeps the original until you are done with this text.",
         "Le jeu garde l’original tant que ce texte est à revoir.";
     write_first: "Write a translation first.", "Écrivez d’abord une traduction.";
+    unreadable_file: "Unreadable file", "Fichier illisible";
+    unreadable_file_help: "Repair it in a text editor. The studio will read it again.",
+        "Réparez-le dans un éditeur de texte. Le studio le relira.";
     on_screen: "On screen", "À l’écran";
     game_font: "Game font", "Police du jeu";
     enlarge: "Enlarge the screen", "Agrandir l’écran";

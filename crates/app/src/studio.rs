@@ -159,9 +159,14 @@ impl Studio {
         places.find(|&place| self.is_to_do(place)).unwrap_or(Place { file: 0, line: 0 })
     }
 
-    /// Whether a text has no translation.
+    /// Whether a text has no translation, and can have one.
     fn is_to_do(&self, place: Place) -> bool {
-        self.project.line(place).translation.is_empty()
+        self.project.line(place).translation.is_empty() && !self.is_unreadable(place.file)
+    }
+
+    /// Whether someone has to repair a file before anything can be written in it.
+    pub fn is_unreadable(&self, file: usize) -> bool {
+        self.project.documents()[file].error.is_some()
     }
 
     /// What tells the current text the next time that the translation is open: its file and its number.
@@ -334,7 +339,8 @@ impl Studio {
             Filter::All => true,
             Filter::ToDo => self.is_to_do(place),
             Filter::ToReview => line.is_draft,
-            Filter::Problems => line.problem.is_some(),
+            // The first text of an unreadable file stands for all of it.
+            Filter::Problems => line.problem.is_some() || place.line == 0 && self.is_unreadable(place.file),
         }
     }
 
@@ -666,7 +672,7 @@ fn progress(project: &Project, file: usize) -> Progress {
     Progress {
         coverage: project.coverage(file),
         to_review: count(|line| line.is_draft),
-        wrong: count(|line| line.problem.is_some()),
+        wrong: count(|line| line.problem.is_some()) + usize::from(project.documents()[file].error.is_some()),
     }
 }
 
