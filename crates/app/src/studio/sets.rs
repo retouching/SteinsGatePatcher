@@ -202,9 +202,10 @@ pub(super) fn thread(ui: &Ui, left_top: Pos2, width: f32, share: f64) {
     }
 }
 
-/// From the middle of a mark to its number, and to what is before it.
+/// From the middle of a mark to its number, to the number of another mark, which is clearly not its own, and to a name.
 const TO_ITS_NUMBER: f32 = 8.0;
-const BEFORE: f32 = 12.0;
+const TO_ANOTHER: f32 = 18.0;
+const TO_A_NAME: f32 = 12.0;
 
 /// What is left to look at among some texts, against what is on the right. Returns the room it takes.
 pub(super) fn marks(ui: &Ui, t: Language, progress: Progress, right_centre: Pos2) -> f32 {
@@ -213,17 +214,18 @@ pub(super) fn marks(ui: &Ui, t: Language, progress: Progress, right_centre: Pos2
         if count > 0 {
             right -= number(ui, &t.number(count), pos2(right, right_centre.y), theme::SOFT) + TO_ITS_NUMBER;
             mark(ui, pos2(right, right_centre.y));
-            right -= BEFORE;
+            right -= TO_ANOTHER;
         }
     }
-    right_centre.x - right
+    width_of_marks(ui, t, progress)
 }
 
 /// The room that they take, before they are drawn.
 fn width_of_marks(ui: &Ui, t: Language, progress: Progress) -> f32 {
     let counts = [progress.to_review, progress.wrong].into_iter().filter(|&count| count > 0);
     let width = |count| widgets::width_of(ui, theme::small_figures(ui, &t.number(count), theme::SOFT));
-    counts.map(|count| width(count) + TO_ITS_NUMBER + BEFORE).sum()
+    let width = counts.map(|count| TO_ANOTHER + width(count) + TO_ITS_NUMBER).sum::<f32>();
+    if width > 0.0 { width - TO_ANOTHER + TO_A_NAME } else { 0.0 }
 }
 
 /// Something is wrong here.
@@ -350,7 +352,8 @@ mod tests {
     #[test]
     fn a_narrow_list_keeps_its_names() {
         assert_eq!(written(400.0, "SG00_01", [540, 12]), ["50%", "540", "12", "!", "SG00_01"]);
-        assert_eq!(written(200.0, "SG00_01", [540, 12]), ["540", "12", "!", "SG00_01"]);
+        // The narrowest list, in the smallest window, has 224 points.
+        assert_eq!(written(220.0, "SG00_01", [540, 12]), ["540", "12", "!", "SG00_01"]);
         assert_eq!(written(200.0, "SG00_01", [0, 0]), ["50%", "SG00_01"]);
         assert_eq!(written(200.0, "A chapter with a long name", [0, 0]), ["50%", "…"]);
     }
