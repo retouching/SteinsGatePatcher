@@ -44,6 +44,7 @@ texts! {
         "Il n’est pas dans vos bibliothèques Steam. Choisissez le dossier qui contient Game.exe.";
     game: "Game", "Jeu";
     change: "Change…", "Changer…";
+    change_game: "Change the folder of the game…", "Changer le dossier du jeu…";
     choose_game: "Choose the folder of the game…", "Choisir le dossier du jeu…";
 
     translations: "Translations", "Traductions";
@@ -65,6 +66,7 @@ texts! {
     update: "Update", "Mettre à jour";
     cancel: "Cancel", "Annuler";
     close: "Close", "Fermer";
+    wait: "Wait until the work is done.", "Attendez la fin de l’opération.";
     installing: "Installing", "Installation";
     is_installing: "Installing…", "Installation…";
     restoring: "Restoring", "Remise en place";
@@ -80,9 +82,11 @@ texts! {
         "Utilisez l’autre fenêtre. Une fois qu’elle est fermée, celle-ci prend le relais.";
     open_folder: "Open the folder", "Ouvrir le dossier";
     forget: "Remove from the list", "Retirer de la liste";
-    more: "More", "Plus";
+    more: "More actions", "Autres actions";
+    window_language: "Language of the window", "Langue de la fenêtre";
     pictures: "Pictures", "Images";
     copy_list: "Copy the list", "Copier la liste";
+    list_copied: "List copied", "Liste copiée";
     edit: "Edit the texts", "Modifier les textes";
     edit_help: "Extract the .zip file first, then add its folder.",
         "Décompressez d’abord le fichier .zip, puis ajoutez son dossier.";
@@ -97,6 +101,9 @@ texts! {
     search: "Search the whole game", "Chercher dans tout le jeu";
     clear: "Clear", "Effacer";
     files: "All the texts", "Tous les textes";
+    shown_texts: "Texts to show", "Textes à afficher";
+    found_texts: "Texts found", "Textes trouvés";
+    choose_file: "Choose another file", "Choisir un autre fichier";
     all: "All", "Tout";
     to_do: "To do", "À faire";
     to_review: "To review", "À revoir";
@@ -109,32 +116,40 @@ texts! {
     translation: "Translation", "Traduction";
     former: "The game used to say:", "Avant, le jeu disait :";
     next: "Next", "Suivant";
-    next_help: "Enter. Shift + Enter breaks the line.", "Entrée. Maj + Entrée passe à la ligne.";
+    next_help: "Enter or Ctrl + ↓\nCtrl + ↑: previous text\nShift + Enter: new line",
+        "Entrée ou Ctrl + ↓\nCtrl + ↑\u{a0}: texte précédent\nMaj + Entrée\u{a0}: nouvelle ligne";
     copy_original: "Start from the original", "Partir de l’original";
     copy_original_help: "Puts the original in the field, for you to change.",
         "Met l’original dans le champ, à vous de le modifier.";
     insert_tag: "Insert this tag", "Insérer cette balise";
     to_review_help: "The game keeps the original until you are done with this text.",
         "Le jeu garde l’original tant que ce texte est à revoir.";
+    write_first: "Write a translation first.", "Écrivez d’abord une traduction.";
     on_screen: "On screen", "À l’écran";
     game_font: "Game font", "Police du jeu";
     enlarge: "Enlarge the screen", "Agrandir l’écran";
     reduce: "Reduce (Esc)", "Réduire (Échap)";
+    large_help: "Ctrl + ↓ and Ctrl + ↑ change the text", "Ctrl + ↓ et Ctrl + ↑ changent de texte";
     texts: "Texts", "Textes";
 
     search_picture: "Find a picture", "Chercher une image";
     with_words: "With words", "Avec du texte";
     replaced: "Replaced", "Remplacées";
     all_pictures: "All", "Toutes";
+    shown_pictures: "Pictures to show", "Images à afficher";
+    list_of_pictures: "List of pictures", "Liste des images";
     no_picture: "No picture has this name.", "Aucune image n’a ce nom.";
     nothing_replaced: "No picture is replaced yet.", "Aucune image n’est encore remplacée.";
     is_replaced: "Replaced", "Remplacée";
-    to_look_at: "To look at", "À vérifier";
-    replaced_help: "Your picture takes the place of this one.", "Votre image prend la place de celle-ci.";
-    same_words: "The file “Words in pictures” has the same texts.", "Le fichier « Mots des images » a les mêmes textes.";
+    is_ignored: "Ignored", "Ignorée";
+    replaced_help: "The game shows your picture instead of the original.",
+        "Le jeu montre votre image à la place de l’originale.";
+    same_words: "These texts are also in the file “Words in pictures”.",
+        "Ces textes sont aussi dans le fichier « Mots des images ».";
     without_words: "This picture has no words to translate. You can put your own in its place.",
         "Cette image n’a pas de texte à traduire. Vous pouvez mettre la vôtre à sa place.";
-    replace_picture: "Replace with a PNG…", "Remplacer par un PNG…";
+    replace_picture: "Replace…", "Remplacer…";
+    replace_with: "Replace with a PNG", "Remplacer par un PNG";
     save_picture: "Save as a PNG", "Enregistrer en PNG";
     save_picture_help: "Goes in the “originals” folder of the translation, to draw over it.",
         "Va dans le dossier « originals » de la traduction, pour dessiner par-dessus.";
@@ -154,6 +169,7 @@ texts! {
     for_claude_code: "Command for Claude Code", "Commande pour Claude Code";
     for_other_agents: "Settings for another agent (MCP)", "Réglages pour un autre agent (MCP)";
     copy: "Copy", "Copier";
+    copied: "Copied", "Copié";
     save: "Save", "Enregistrer";
     new_title: "Start a translation", "Commencer une traduction";
     new_help: "All the texts of the game go in a new folder, ready to translate.",
@@ -202,7 +218,7 @@ impl Language {
             Choice::TranslationFolder => self.choose_folder(),
             Choice::NewTranslation => self.choose_place(),
             Choice::Export => self.export_zip(),
-            Choice::Picture => self.replace_picture(),
+            Choice::Picture => self.replace_with(),
         };
         button.trim_end_matches('…')
     }
@@ -278,19 +294,31 @@ impl Language {
     pub fn words(self, count: usize, translated: usize) -> String {
         let plural = |count| if count > 1 { "s" } else { "" };
         match self {
-            English if count == 1 => format!("1 text, {translated} translated"),
-            English => format!("{count} texts, {translated} translated"),
+            English => format!("{translated} of {count} translated"),
             French => format!("{count} texte{}, {translated} traduit{}", plural(count), plural(translated)),
         }
     }
 
-    /// A file was written: only its name and its folder are of interest.
-    pub fn written(self, path: &Path) -> String {
-        let folder = path.parent().and_then(Path::file_name).unwrap_or_default().to_string_lossy();
+    /// The same in a few signs, for the eye.
+    pub fn words_done(self, count: usize, translated: usize) -> String {
+        match self {
+            English => format!("{translated}/{count} translated"),
+            French => format!("{translated}/{count} traduit{}", if translated > 1 { "s" } else { "" }),
+        }
+    }
+
+    /// A file was written: only its name and its folder are of interest. A folder of the translation shows with
+    /// those around it, since several can have the same name.
+    pub fn written(self, path: &Path, translation: &Path) -> String {
+        let folder = path.parent().unwrap_or(path);
+        // The top of a disk has no name.
+        let last = folder.file_name().map_or(folder, Path::new);
+        let inside = folder.strip_prefix(translation).ok().filter(|inside| !inside.as_os_str().is_empty());
+        let folder = inside.unwrap_or(last).display().to_string();
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         match self {
-            English => format!("{name} is in the folder {folder}."),
-            French => format!("{name} est dans le dossier {folder}."),
+            English => format!("{name} is in the folder “{}”.", folder.replace('\\', "/")),
+            French => format!("{name} est dans le dossier «\u{A0}{}\u{A0}».", folder.replace('\\', "/")),
         }
     }
 
@@ -300,6 +328,41 @@ impl Language {
             (English, _) => format!("{} texts found", self.number(count)),
             (French, 0 | 1) => format!("{count} texte trouvé"),
             (French, _) => format!("{} textes trouvés", self.number(count)),
+        }
+    }
+
+    pub fn pictures_found(self, count: usize) -> String {
+        match (self, count) {
+            (English, 1) => "1 picture found".into(),
+            (English, _) => format!("{} pictures found", self.number(count)),
+            (French, 0 | 1) => format!("{count} image trouvée"),
+            (French, _) => format!("{} images trouvées", self.number(count)),
+        }
+    }
+
+    /// Name of the list of the texts of a file.
+    pub fn texts_of(self, file: &str) -> String {
+        match self {
+            English => format!("Texts of {file}"),
+            French => format!("Textes de {file}"),
+        }
+    }
+
+    /// The game is still to be found, but some translations are already there.
+    pub fn already_listed(self, count: usize) -> String {
+        match (self, count) {
+            (English, 1) => "1 translation is already in the list.".into(),
+            (English, _) => format!("{count} translations are already in the list."),
+            (French, 1) => "1 traduction est déjà dans la liste.".into(),
+            (French, _) => format!("{count} traductions sont déjà dans la liste."),
+        }
+    }
+
+    /// The size that a picture must have.
+    pub fn size_of_the_picture(self, (width, height): (usize, usize)) -> String {
+        match self {
+            English => format!("A PNG of {width} × {height}, like the original."),
+            French => format!("Un PNG de {width} × {height}, comme l’originale."),
         }
     }
 
@@ -841,8 +904,9 @@ mod tests {
 
     #[test]
     fn the_words_of_a_picture_are_counted() {
-        assert_eq!([English.words(1, 0), English.words(2, 1)], ["1 text, 0 translated", "2 texts, 1 translated"]);
+        assert_eq!([English.words(1, 0), English.words(2, 1)], ["0 of 1 translated", "1 of 2 translated"]);
         assert_eq!([French.words(1, 1), French.words(3, 2)], ["1 texte, 1 traduit", "3 textes, 2 traduits"]);
+        assert_eq!([French.words_done(48, 1), French.words_done(3, 2)], ["1/48 traduit", "2/3 traduits"]);
     }
 
     #[test]

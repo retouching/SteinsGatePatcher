@@ -75,7 +75,7 @@ pub struct Studio {
     pub current: Place,
     /// The list has to show the current text.
     pub is_away: bool,
-    /// The keyboard goes to the translation.
+    /// The keyboard goes to the translation, or to the list of pictures.
     pub takes_focus: bool,
     pub gallery: Gallery,
     /// The screen shows the translation, and not the official text.
@@ -157,15 +157,8 @@ impl Studio {
         self.share() > 0.0 || self.project.has_pictures()
     }
 
-    pub fn coverage(&self, file: usize) -> Coverage {
-        self.coverages[file]
-    }
-
-    pub fn coverage_of(&self, chapter: &Chapter) -> Coverage {
-        self.sum(chapter.files.iter().copied())
-    }
-
-    fn sum(&self, files: impl IntoIterator<Item = usize>) -> Coverage {
+    /// How far some files are together.
+    pub fn sum(&self, files: impl IntoIterator<Item = usize>) -> Coverage {
         files.into_iter().fold(Coverage::default(), |sum, file| Coverage {
             translated: sum.translated + self.coverages[file].translated,
             total: sum.total + self.coverages[file].total,
@@ -230,7 +223,7 @@ impl Studio {
     pub fn open_tab(&mut self, tab: Tab) {
         self.tab = tab;
         self.is_away = true;
-        self.takes_focus = tab == Tab::Texts;
+        self.takes_focus = true;
         if tab == Tab::Pictures
             && let Err(error) = self.gallery.open(&self.project)
         {
@@ -297,6 +290,12 @@ impl Studio {
         }
     }
 
+    /// The same for the arrows, which stay in the list.
+    pub fn browse(&mut self, place: Place) {
+        self.select(place);
+        self.takes_focus = false;
+    }
+
     /// Goes to the next text of the list, or to the previous one. After the last one comes the next file.
     pub fn step(&mut self, is_forward: bool) {
         let is_next = |place: &&Place| if is_forward { **place > self.current } else { **place < self.current };
@@ -357,8 +356,8 @@ impl Studio {
 
     /// Puts a PNG file in the place of the selected picture.
     pub fn replace_picture(&mut self, file: &Path) {
-        let Some(name) = self.gallery.current().map(|picture| picture.name.clone()) else { return };
         self.save();
+        let Some(name) = self.gallery.current().map(|picture| picture.name.clone()) else { return };
         let turn = self.turns.texts();
         self.message = match self.project.import_picture(&name, file) {
             Ok(Ok(())) => None,

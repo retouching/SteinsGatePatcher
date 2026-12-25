@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use eframe::egui::layers::PaintList;
-use eframe::egui::{Event, Key, LayerId, Modifiers, Role, UiBuilder, Vec2, ViewportEvent, ViewportId, vec2};
+use eframe::egui::{
+    Event, Key, LayerId, Modifiers, Pos2, Rect, Role, UiBuilder, Vec2, ViewportEvent, ViewportId, vec2,
+};
 use egui_kittest::kittest::{AccessKitNode, NodeT, Queryable};
 use egui_kittest::wgpu::WgpuTestRenderer;
 use egui_kittest::{Harness, LazyRenderer};
@@ -118,6 +120,47 @@ fn click(window: &mut Harness<'_, App>, label: &str) {
     window.run_steps(4);
 }
 
+fn press(window: &mut Harness<'_, App>, keys: &[Key]) {
+    for &key in keys {
+        window.key_press(key);
+        window.run_steps(3);
+    }
+}
+
+fn press_with(window: &mut Harness<'_, App>, modifiers: Modifiers, key: Key) {
+    window.key_press_modifiers(modifiers, key);
+    window.run_steps(3);
+}
+
+/// Opens what concerns the whole translation, from its name at the top of the studio.
+fn choose_in_the_menu(window: &mut Harness<'_, App>, label: &str) {
+    window.get_by_label_contains("translated · Saved").click();
+    window.run_steps(3);
+    click(window, label);
+}
+
+/// Whether the window says these words to the people who listen to it.
+fn tells(window: &Harness<'_, App>, words: &str) -> bool {
+    let is_told = |node: &AccessKitNode<'_>| {
+        node.role() == Role::Status && node.label().is_some_and(|label| label.contains(words))
+    };
+    window.query_all_by(is_told).count() == 1
+}
+
+/// The studio, open on a translation of the small game whose scene is given.
+fn open_the_studio(bench: &Bench, scene: &str, size: Vec2) -> Harness<'static, App> {
+    let translation = testing::translation(&bench.folder, "Esperanto", scene);
+    let mut window = open(bench.app(Language::English, vec![translation.path]), size, true);
+    settle(&mut window);
+    click(&mut window, "Edit the texts");
+    wait_for_the_studio(&mut window);
+    window
+}
+
+fn studio<'a>(window: &'a Harness<'_, App>) -> &'a Studio {
+    window.state().studio.as_ref().unwrap()
+}
+
 #[test]
 fn translates_in_the_studio() {
     let bench = Bench::new();
@@ -131,8 +174,10 @@ fn translates_in_the_studio() {
 
     write(&mut window, "J’ouvre la porte.");
     window.get_by_label_contains("Saving…");
-    window.key_press(Key::Enter);
-    window.run_steps(2);
+    press_with(&mut window, Modifiers::SHIFT, Key::Enter);
+    assert_eq!(current(&window), Place { file: 0, line: 1 }, "a new line of the same text");
+    assert_eq!(studio(&window).project.line(current(&window)).translation, "J’ouvre la porte.\n");
+    press(&mut window, &[Key::Backspace, Key::Enter]);
     assert_eq!(current(&window), Place { file: 0, line: 2 });
     write(&mut window, "« Moi. »");
     window.get_by_role_and_label(Role::CheckBox, "To review").click();
@@ -154,9 +199,9 @@ fn translates_in_the_studio() {
     window.key_press_modifiers(Modifiers::COMMAND, Key::F);
     window.run_steps(2);
     write(&mut window, "who is");
-    window.get_by_label("Rintaro “Who is it?”");
+    window.get_by_label("1, Rintaro “Who is it?”");
     click(&mut window, "Clear");
-    window.get_by_label("Rintaro “C’est qui ?”");
+    window.get_by_label("1, Rintaro “C’est qui ?”");
 
     window.key_press_modifiers(Modifiers::COMMAND, Key::ArrowUp);
     window.run_steps(2);
@@ -196,32 +241,32 @@ fn creates_a_translation_and_shares_it() {
     // A picture takes the place of one of the game.
     click(&mut window, "Pictures");
     wait_for_the_studio(&mut window);
-    click(&mut window, "SIGN 2 texts, 0 translated");
+    click(&mut window, "SIGN, 0 of 2 translated");
     click(&mut window, "Save as a PNG");
-    window.get_by_label("SIGN.png is in the folder system.");
+    window.get_by_label("SIGN.png is in the folder “originals/system”.");
     window.state_mut().chosen(Choice::Picture, folder.join("originals/system/SIGN.png"));
     window.run_steps(4);
-    window.get_by_label("SIGN Replaced");
+    window.get_by_label("SIGN, Replaced");
     window.state_mut().chosen(Choice::Picture, bench.folder.path.join("missing.png"));
     window.run_steps(4);
-    window.get_by_label_contains("missing.png");
+    assert!(tells(&window, "missing.png"));
     click(&mut window, "Close");
 
     window.state_mut().chosen(Choice::Export, bench.folder.path.join("missing/translation.zip"));
     window.run_steps(4);
     window.get_by_label("The export failed");
-    window.get_by_label_contains("missing does not exist. Choose another one.");
+    assert!(tells(&window, "missing does not exist. Choose another one."));
     click(&mut window, "Close");
     let zip = bench.folder.path.join(window.state().studio.as_ref().unwrap().project.zip_name());
     assert!(zip.ends_with("steins-gate-pt-br-0.1.zip"));
     window.state_mut().chosen(Choice::Export, zip.clone());
     window.run_steps(4);
-    window.get_by_label_contains("steins-gate-pt-br-0.1.zip is in the folder");
+    assert!(tells(&window, "steins-gate-pt-br-0.1.zip is in the folder"));
     let found = sgp_engine::find_translations(&zip).unwrap();
     assert_eq!(found[0].1.as_ref().unwrap().name, "STEINS;GATE em português");
 
     click(&mut window, "Back to the original");
-    window.get_by_label("SIGN 2 texts, 0 translated");
+    window.get_by_label("SIGN, 0 of 2 translated");
     click(&mut window, "Back to the translations");
     settle(&mut window);
     window.get_by_label("STEINS;GATE em português, Português (Brasil) · 0.1");
@@ -229,12 +274,6 @@ fn creates_a_translation_and_shares_it() {
 
 #[test]
 fn the_keyboard_is_enough() {
-    let press = |window: &mut Harness<'_, App>, keys: &[Key]| {
-        for &key in keys {
-            window.key_press(key);
-            window.run_steps(3);
-        }
-    };
     let bench = Bench::new();
     let translation = testing::translation(&bench.folder, "Esperanto", SCENE);
     let mut window = open(bench.app(Language::English, vec![translation.path]), USUAL, true);
@@ -272,6 +311,10 @@ fn the_keyboard_is_enough() {
     press(&mut window, &[Key::Escape]);
     assert!(!is_large(&window));
     assert_eq!(focused(&window), "Translation");
+    click(&mut window, "Enlarge the screen");
+    press_with(&mut window, Modifiers::COMMAND, Key::F);
+    assert!(!is_large(&window), "the search field is not on the large screen");
+    assert_eq!(focused(&window), "Search the whole game");
     window.get_by_label_contains(heading).focus();
     press(&mut window, &[Key::Enter]);
     click(&mut window, "Notes…");
@@ -284,6 +327,116 @@ fn the_keyboard_is_enough() {
     assert_named(&window);
 }
 
+/// The keyboard stays where it was when a button changes its name or leaves.
+#[test]
+fn the_keyboard_is_never_lost() {
+    let bench = Bench::new();
+    let names = ["Esperanto", "Lojban"];
+    let translations = names.map(|name| testing::translation(&bench.folder, name, SCENE).path);
+    let mut window = open(bench.app(Language::English, translations.to_vec()), USUAL, true);
+    settle(&mut window);
+    // A list is one stop, whatever its length.
+    window.get_by_label("Add").focus();
+    press(&mut window, &[Key::Tab]);
+    assert!(focused(&window).starts_with("Esperanto, "));
+    press(&mut window, &[Key::ArrowDown]);
+    settle(&mut window);
+    assert!(focused(&window).starts_with("Lojban, "));
+    assert_eq!(window.state().selected.as_ref().unwrap().name(), "Lojban");
+    press(&mut window, &[Key::Tab]);
+    assert_eq!(focused(&window), "Install");
+
+    press(&mut window, &[Key::Enter]);
+    settle(&mut window);
+    assert_eq!(focused(&window), "Reinstall");
+    window.get_by_label("Restore the original").focus();
+    press(&mut window, &[Key::Enter]);
+    settle(&mut window);
+    assert_eq!(focused(&window), "Install");
+
+    // In the studio, looking for something then leaving it does not lose it either.
+    window.get_by_label("Edit the texts").focus();
+    press(&mut window, &[Key::Enter]);
+    wait_for_the_studio(&mut window);
+    window.key_press_modifiers(Modifiers::COMMAND, Key::F);
+    window.run_steps(2);
+    write(&mut window, "door");
+    press(&mut window, &[Key::Escape]);
+    assert_eq!(focused(&window), "Search the whole game");
+    write(&mut window, "who is");
+    press(&mut window, &[Key::Enter]);
+    assert_eq!(focused(&window), "Translation");
+    assert_eq!(studio(&window).current, Place { file: 0, line: 0 }, "the first result");
+}
+
+/// During the work, what would be in its way is out of use, and the rest is not.
+#[test]
+fn some_actions_wait_for_the_end_of_the_work() {
+    let bench = Bench::new();
+    let translation = testing::translation(&bench.folder, "Esperanto", SCENE);
+    let mut window = open(bench.app(Language::English, vec![translation.path]), vec2(760.0, 560.0), true);
+    settle(&mut window);
+    let mut app = std::mem::replace(window.state_mut(), bench.app(Language::English, vec![]));
+    app.asked = Some(Job::Restore(bench.game.clone()));
+    // This window only shows the state it is given: the work never starts.
+    let mut window = open(app, vec2(760.0, 560.0), false);
+    window.run_steps(3);
+    let is_off = |window: &Harness<'_, App>, label: &str| window.get_by_label(label).accesskit_node().is_disabled();
+    assert!(["Add", "Edit the texts", "Install"].iter().all(|label| is_off(&window, label)));
+    click(&mut window, "Add");
+    assert!(window.query_by_label("Choose a .zip file…").is_none());
+    click(&mut window, "More actions");
+    assert!(is_off(&window, "Remove from the list"));
+    assert!(!is_off(&window, "Open the folder"));
+}
+
+/// With the keyboard, what is longer than its room goes by pages.
+#[test]
+fn a_long_text_goes_by_pages() {
+    let bench = Bench::new();
+    let mut window = open_the_studio(&bench, SCENE, USUAL);
+    choose_in_the_menu(&mut window, "Notes…");
+    write(&mut window, &"Okabe says tu.\n".repeat(60));
+    window.run_steps(4);
+    let top = |window: &Harness<'_, App>| {
+        window.get_by(|node| node.is_focused() && node.role() == Role::MultilineTextInput).rect().top()
+    };
+    let end = top(&window);
+    press(&mut window, &[Key::PageUp]);
+    let above = top(&window);
+    assert!(above > end + 100.0, "{above} is not above {end}");
+    press(&mut window, &[Key::PageDown]);
+    assert!(top(&window) < above - 100.0);
+}
+
+/// On a small screen, or when everything is enlarged, what the keyboard comes on is brought into view.
+#[test]
+fn a_tiny_window_can_still_be_used() {
+    let bench = Bench::new();
+    let size = vec2(400.0, 300.0);
+    let translation = testing::translation(&bench.folder, "Esperanto", SCENE);
+    let mut window = open(bench.app(Language::English, vec![translation.path]), size, true);
+    settle(&mut window);
+    let shows = |window: &mut Harness<'_, App>, label: &str| {
+        window.get_by_label(label).focus();
+        window.run_steps(6);
+        let area = window.get_by_label(label).rect();
+        assert!(Rect::from_min_size(Pos2::ZERO, size).contains_rect(area), "{label}: {area:?}");
+    };
+    for label in ["Add", "Edit the texts", "Install"] {
+        shows(&mut window, label);
+    }
+    press(&mut window, &[Key::Enter]);
+    settle(&mut window);
+    assert_eq!(focused(&window), "Reinstall");
+    shows(&mut window, "Edit the texts");
+    press(&mut window, &[Key::Enter]);
+    wait_for_the_studio(&mut window);
+    for label in ["Export…", "Next"] {
+        shows(&mut window, label);
+    }
+}
+
 /// The name of what has the keyboard, for a screen reader.
 fn focused(window: &Harness<'_, App>) -> String {
     window.get_by(|node| node.is_focused() && !node.is_hidden()).accesskit_node().label().unwrap_or_default()
@@ -292,8 +445,18 @@ fn focused(window: &Harness<'_, App>) -> String {
 /// A screen reader can tell every control.
 #[track_caller]
 fn assert_named(window: &Harness<'_, App>) {
-    let controls =
-        [Role::Button, Role::CheckBox, Role::ListItem, Role::MultilineTextInput, Role::RadioButton, Role::TextInput];
+    let controls = [
+        Role::Button,
+        Role::CheckBox,
+        Role::ListBox,
+        Role::ListBoxOption,
+        Role::MultilineTextInput,
+        Role::RadioButton,
+        Role::RadioGroup,
+        Role::Tab,
+        Role::TabList,
+        Role::TextInput,
+    ];
     let is_nameless = |node: &AccessKitNode<'_>| {
         controls.contains(&node.role()) && node.label().is_none_or(|name| name.trim().is_empty())
     };
@@ -378,7 +541,7 @@ fn pictures_of_the_window() {
             size: vec2(760.0, 560.0),
             set: |_| {},
             play: |window| {
-                window.get_by_label("Plus").click();
+                window.get_by_label("Autres actions").click();
                 window.run_steps(3);
             },
         },
@@ -474,7 +637,10 @@ fn pictures_of_the_studio() {
             studio.write(studio.current, text, true);
         }),
         scene("studio-files-fr", French, large, |window| {
-            window.get_by_label_contains("SG00_01").click();
+            let is_file = |node: &AccessKitNode<'_>| {
+                node.role() == Role::Button && node.label().is_some_and(|label| label.contains("SG00_01"))
+            };
+            window.get_by(is_file).click();
         }),
         scene("studio-search-fr", French, large, |window| {
             let studio = window.state_mut().studio.as_mut().unwrap();
@@ -505,7 +671,7 @@ fn pictures_of_the_studio() {
         scene("studio-agent-fr", French, large, |window| {
             open_the_menu(window);
             window.run_steps(3);
-            window.get_by_label("Traduire avec un agent…").click();
+            window.get_by_label("Traduire avec un agent IA…").click();
         }),
         scene("new-fr", French, USUAL, ask_for_a_new_translation),
         scene("new-languages-fr", French, USUAL, |window| {
@@ -546,7 +712,7 @@ fn ask_for_a_new_translation(window: &mut Harness<'_, App>) {
 
 /// Opens what concerns the whole translation.
 fn open_the_menu(window: &mut Harness<'_, App>) {
-    window.get_by_label_contains("traduit · Enregistré").click();
+    window.get_by_label_contains(" % · Enregistré").click();
 }
 
 /// Shows a text of a file.

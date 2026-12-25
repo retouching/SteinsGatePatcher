@@ -27,7 +27,6 @@ pub enum Action {
     Review,
     Forget(PathBuf),
     Open(PathBuf),
-    Copy(String),
     Speak(Language),
     /// Closes the message.
     Dismiss,
@@ -71,6 +70,10 @@ pub struct App {
     pub dialog: Option<Dialog>,
     /// What had the keyboard before the dialog.
     opener: Option<Id>,
+    /// Something had the keyboard in the last picture.
+    had_the_keyboard: bool,
+    /// What had the keyboard left the window. The main button takes it, once it can be used.
+    is_keyboard_lost: bool,
     /// What the checks said.
     pub reports: HashMap<Location, Result<Report, Error>>,
     /// The translation whose report is up to date.
@@ -105,6 +108,8 @@ impl App {
             notice: None,
             dialog: None,
             opener: None,
+            had_the_keyboard: false,
+            is_keyboard_lost: false,
             reports: HashMap::new(),
             checked: None,
             added: None,
@@ -133,11 +138,6 @@ impl App {
 
     pub fn report(&self, translation: &Location) -> Option<&Result<Report, Error>> {
         self.reports.get(translation)
-    }
-
-    /// Whether the player added this translation, and can remove it from the list.
-    pub fn is_added(&self, path: &Path) -> bool {
-        self.config.translations.iter().any(|added| path.starts_with(added))
     }
 
     /// The work the player waits for, and how far it is.
@@ -190,12 +190,12 @@ impl App {
                 self.chosen(choice, path);
             }
         }
-        let (dropped, back, close) = ctx.input(|input| {
+        let (dropped, is_back, close) = ctx.input(|input| {
             let dropped: Vec<_> = input.raw.dropped_files.iter().map(|file| file.path().to_owned()).collect();
-            let back = input.events.contains(&Event::WindowFocused(true)) || input.key_pressed(Key::F5);
-            (dropped, back, input.viewport().close_requested())
+            let is_back = input.events.contains(&Event::WindowFocused(true)) || input.key_pressed(Key::F5);
+            (dropped, is_back, input.viewport().close_requested())
         });
-        self.stale |= back;
+        self.stale |= is_back;
         for path in dropped {
             match self.open_studio() {
                 None => self.drop_file(path),
@@ -318,7 +318,7 @@ impl App {
         self.selected = added
             .and_then(|path| first(&|location, _| location.path.starts_with(&path)))
             .or_else(|| self.selected.take().filter(is_listed))
-            .or_else(|| first(&|_, info| info.zip(installed).is_some_and(|(info, installed)| is_same(info, installed))))
+            .or_else(|| first(&|_, info| info.zip(installed).is_some_and(|(info, other)| is_same(info, other))))
             .or_else(|| first(&|_, _| true));
         self.reports.retain(|location, _| is_listed(location));
         self.checked = None;
@@ -400,7 +400,6 @@ impl App {
                 self.stale = true;
             }
             Action::Open(path) => system::open_folder(&path),
-            Action::Copy(text) => ctx.copy_text(text),
             Action::Speak(language) => {
                 self.language = language;
                 self.config.change(|config| config.language = Some(language));
@@ -468,7 +467,23 @@ impl App {
         }
     }
 
-    /// Goes back to the translations, unless some texts could not be saved.
+    /// The keyboard never stays on something that left the window: the main button takes it.
+    pub fn catch_the_keyboard(&mut self, ctx: &Context) {
+        let has_it = ctx.memory(Memory::focused).is_some();
+        let is_left = ctx.input(|input| input.pointer.any_pressed() || input.key_pressed(Key::Escape));
+        self.is_keyboard_lost = !has_it && !is_left && (self.is_keyboard_lost || self.had_the_keyboard);
+        self.had_the_keyboard = has_it;
+        if !self.is_keyboard_lost || self.dialog.is_some() {
+            return;
+        }
+        if let Some(studio) = self.open_studio() {
+            studio.takes_focus = true;
+        } else if let Some(button) = ctx.data(|data| data.get_temp::<Id>(main_button())) {
+            ctx.memory_mut(|memory| memory.request_focus(button));
+        }
+    }
+
+    /// Goes back to the translations, unless some texts could not be saved: the studio says why.
     fn leave(&mut self) {
         if let Some(studio) = self.open_studio() {
             studio.save();
@@ -498,6 +513,11 @@ impl App {
             self.chooser = Some(Chooser::open(choice, self.language.choice(choice), &file, ctx, window));
         }
     }
+}
+
+/// Where the main button of the page leaves its id.
+pub fn main_button() -> Id {
+    Id::unique("main button")
 }
 
 /// A folder that does not exist yet, for a new translation.

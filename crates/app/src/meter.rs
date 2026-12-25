@@ -18,6 +18,7 @@ use crate::theme;
 const TUBES: usize = 8;
 /// Distance between two tubes, in widths of the glass.
 const PITCH: f32 = 1.3;
+const SMALLEST: f32 = 24.0;
 const LARGEST: f32 = 140.0;
 /// Room above the tubes, and on both sides.
 const ABOVE: f32 = 8.0;
@@ -101,7 +102,7 @@ impl Meter {
     pub fn glass(width: f32, height: f32) -> f32 {
         let across = (width - 2.0 * SIDES) / (PITCH * (TUBES - 1) as f32 + 1.0);
         let high = (height - ABOVE) / (nixie::HEIGHT + Self::STAND);
-        across.min(high).clamp(40.0, LARGEST)
+        across.min(high).clamp(SMALLEST, LARGEST)
     }
 
     /// Height of the meter: the tubes and the top of the case.

@@ -39,7 +39,7 @@ fn main() -> eframe::Result {
         .with_app_id("steins-gate-patcher")
         .with_icon(eframe::icon_data::from_png_bytes(ICON).unwrap_or_default())
         .with_inner_size([980.0, 720.0])
-        .with_min_inner_size([760.0, 560.0]);
+        .with_min_inner_size(view::SMALLEST);
     let options = eframe::NativeOptions { viewport, system_font_fallback: false, ..Default::default() };
     eframe::run_native(
         "SteinsGatePatcher",
@@ -74,6 +74,7 @@ impl Window {
 
 impl eframe::App for Window {
     fn logic(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        system::fit_a_small_screen(ctx);
         match self {
             Self::App(app, _) => app.update(ctx),
             Self::Second(_) if ctx.input(|input| input.events.contains(&Event::WindowFocused(true))) => {

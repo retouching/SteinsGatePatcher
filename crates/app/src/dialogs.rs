@@ -10,8 +10,9 @@ use sgp_engine::{Info, Problem};
 
 use crate::app::Action;
 use crate::language::{self, COMMON, Language};
+use crate::studio::Studio;
 use crate::theme::{self, Kind};
-use crate::widgets::{self, Icon, dialog, field, line_edit, within};
+use crate::widgets::{self, Icon, dialog, field, line_edit};
 
 /// Problems shown in each group. The copied list has them all.
 const MOST_PROBLEMS: usize = 200;
@@ -79,19 +80,20 @@ pub fn show(
     t: Language,
     dialog: &mut Dialog,
     problems: &[Problem],
-    folder: Option<&Path>,
+    studio: Option<&Studio>,
     actions: &mut Vec<Action>,
 ) -> bool {
-    match dialog {
-        Dialog::Problems => show_problems(ui, t, problems, actions),
-        Dialog::New(form) => show_form(ui, t, form, true, actions),
-        Dialog::Details(form) => show_form(ui, t, form, false, actions),
-        Dialog::Notes(notes) => show_notes(ui, t, notes, actions),
-        Dialog::Agent => folder.is_some_and(|folder| show_agent(ui, t, folder, actions)),
+    match (dialog, studio) {
+        (Dialog::Problems, _) => show_problems(ui, t, problems),
+        (Dialog::New(form), _) => show_form(ui, t, form, true, actions),
+        (Dialog::Details(form), _) => show_form(ui, t, form, false, actions),
+        (Dialog::Notes(notes), _) => show_notes(ui, t, notes, actions),
+        (Dialog::Agent, Some(studio)) => show_agent(ui, t, studio.folder()),
+        (Dialog::Agent, None) => false,
     }
 }
 
-fn show_problems(ui: &Ui, t: Language, problems: &[Problem], actions: &mut Vec<Action>) -> bool {
+fn show_problems(ui: &Ui, t: Language, problems: &[Problem]) -> bool {
     let content = |ui: &mut Ui| {
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = 0.0;
@@ -100,11 +102,12 @@ fn show_problems(ui: &Ui, t: Language, problems: &[Problem], actions: &mut Vec<A
             if group.is_empty() {
                 continue;
             }
-            ui.add_space(10.0);
-            ui.add(Label::new(theme::strong(title)).wrap());
+            ui.add_space(14.0);
+            let shown = ui.add(Label::new(theme::strong(title)).wrap());
+            widgets::is_a_title(&shown, title);
             for problem in group.iter().take(MOST_PROBLEMS) {
                 ui.add_space(8.0);
-                ui.add(Label::new(RichText::new(t.problem(&problem.kind)).color(theme::TEXT)).wrap());
+                ui.add(Label::new(theme::body(t.problem(&problem.kind)).color(theme::TEXT)).wrap());
                 ui.add(Label::new(theme::small(language::place(problem))).wrap());
             }
             if group.len() > MOST_PROBLEMS {
@@ -116,10 +119,12 @@ fn show_problems(ui: &Ui, t: Language, problems: &[Problem], actions: &mut Vec<A
     };
     let mut is_closed = false;
     let buttons = |ui: &mut Ui| {
-        is_closed = theme::button(ui, Kind::Secondary, t.close()).clicked();
-        if theme::button(ui, Kind::Quiet, t.copy_list()).clicked() {
-            actions.push(Action::Copy(t.problem_list(problems)));
+        let close = theme::button(ui, Kind::Secondary, t.close());
+        is_closed = close.clicked();
+        if widgets::copy_button(ui, Kind::Quiet, [t.copy_list(), t.list_copied()], "") {
+            ui.ctx().copy_text(t.problem_list(problems));
         }
+        Some(close)
     };
     let is_left = dialog(ui, &t.problems(problems.len()), 560.0, content, buttons);
     !is_left && !is_closed
@@ -132,29 +137,31 @@ fn show_form(ui: &Ui, t: Language, form: &mut Form, is_new: bool, actions: &mut 
     let content = |ui: &mut Ui| {
         ui.set_width(ui.available_width());
         ui.add_space(6.0);
-        let first = field(ui, t.name_of_it(), line_edit(&mut form.name, t.name_hint()));
+        let first = field(ui, t.name_of_it(), None, line_edit(&mut form.name, t.name_hint()));
         ui.horizontal_top(|ui| {
             let half = (ui.available_width() - 12.0) / 2.0;
             ui.vertical(|ui| {
                 ui.set_width(half);
-                language_field(ui, t, &mut form.language);
+                let edit = line_edit(&mut form.language, "fr, de, pt-BR");
+                let area = field(ui, t.language_of_it(), None, edit).rect;
+                own_name_of_the_language(ui, t, area, &mut form.language);
             });
             ui.add_space(4.0);
             ui.vertical(|ui| {
                 ui.set_width(half);
                 if is_new {
-                    field(ui, t.authors(), line_edit(&mut form.authors, "Okabe, Daru"));
+                    field(ui, t.authors(), None, line_edit(&mut form.authors, "Okabe, Daru"));
                 } else {
-                    field(ui, t.version_of_it(), line_edit(&mut form.version, "0.1"));
+                    field(ui, t.version_of_it(), None, line_edit(&mut form.version, "0.1"));
                 }
             });
         });
         // Each of the two columns ends with the space that separates two fields.
         ui.add_space(-ui.spacing().item_spacing.y);
         if !is_new {
-            field(ui, t.authors(), line_edit(&mut form.authors, "Okabe, Daru"));
-            field(ui, t.website(), line_edit(&mut form.website, "https://"));
-            text_area(ui, t.description(), &mut form.description, 92.0);
+            field(ui, t.authors(), None, line_edit(&mut form.authors, "Okabe, Daru"));
+            field(ui, t.website(), None, line_edit(&mut form.website, "https://"));
+            text_area(ui, theme::small(t.description()), &mut form.description, 92.0);
         }
         if is_new {
             ui.add_space(6.0);
@@ -164,15 +171,15 @@ fn show_form(ui: &Ui, t: Language, form: &mut Form, is_new: bool, actions: &mut 
     };
     let mut answer = None;
     let buttons = |ui: &mut Ui| {
-        ui.add_enabled_ui(is_ready, |ui| {
-            let label = if is_new { t.choose_place() } else { t.save() };
-            if theme::button(ui, Kind::Primary, label).clicked() {
-                answer = Some(true);
-            }
-        });
+        let label = if is_new { t.choose_place() } else { t.save() };
+        let accept = theme::button_if(ui, is_ready, Kind::Primary, label, vec2(0.0, 36.0));
+        if accept.clicked() {
+            answer = Some(true);
+        }
         if theme::button(ui, Kind::Quiet, t.cancel()).clicked() {
             answer = Some(false);
         }
+        Some(accept)
     };
     let is_left = dialog(ui, title, 520.0, content, buttons);
     if let (Some(true), Some(info)) = (answer, form.info()) {
@@ -181,20 +188,20 @@ fn show_form(ui: &Ui, t: Language, form: &mut Form, is_new: bool, actions: &mut 
     answer.is_none() && !is_left
 }
 
-/// The code of a language, its name at the right, and the common ones to pick from.
-fn language_field(ui: &mut Ui, t: Language, code: &mut String) {
-    let area = field(ui, t.language_of_it(), line_edit(code, "fr, de, pt-BR")).rect;
-    let (field, button) = area.split_left_right_at_x(area.right() - 36.0);
+/// The name of a language in the field of its code, at the right, and the common ones to pick from.
+fn own_name_of_the_language(ui: &mut Ui, t: Language, area: eframe::egui::Rect, code: &mut String) {
+    let field = area.with_max_x(area.right() - 36.0);
     let name = language::own_name(code);
     if name != code.as_str() {
         let width = |text: &str| ui.painter().layout_no_wrap(text.to_owned(), FontId::proportional(15.0), theme::TEXT);
         let room = field.width() - width(code).size().x - 30.0;
         let left = field.right() - (width(name).size().x + 1.0).min(room);
-        widgets::line_of(ui, theme::body(name).color(theme::FAINT), pos2(left, field.center().y), room);
+        widgets::line_of(ui, RichText::new(name).color(theme::FAINT), pos2(left, field.center().y), room);
     }
-    let button = within(ui, button, |ui| widgets::icon_button(ui, Icon::Down, t.common_languages()));
+    let button = widgets::icon_in_a_field(ui, area, Icon::Down, t.common_languages());
     widgets::menu_under(area, &button, |ui| {
-        ScrollArea::vertical().auto_shrink([false, true]).max_height(220.0).show(ui, |ui| {
+        // Half a line at the end shows that the list goes on.
+        ScrollArea::vertical().auto_shrink([false, true]).max_height(242.0).show(ui, |ui| {
             for (known, name) in COMMON {
                 if widgets::menu_item(ui, name).clicked() {
                     *code = known.to_owned();
@@ -205,21 +212,26 @@ fn language_field(ui: &mut Ui, t: Language, code: &mut String) {
 }
 
 /// A hollow where a longer text is written, under its name.
-fn text_area(ui: &mut Ui, name: &str, text: &mut String, height: f32) -> Response {
-    let name = ui.label(theme::small(name));
+fn text_area(ui: &mut Ui, name: RichText, text: &mut String, height: f32) -> Response {
+    let name = ui.add(Label::new(name).wrap());
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     let edit = TextEdit::multiline(text).text_color(theme::TEXT);
     let margin = Margin::symmetric(12, 9);
-    widgets::hollow(ui, rect, |ui| widgets::write_text(ui, name.id, margin, edit)).labelled_by(name.id)
+    widgets::hollow(ui, rect, false, |ui| widgets::write_text(ui, name.id, margin, edit)).labelled_by(name.id)
 }
 
 fn show_notes(ui: &Ui, t: Language, notes: &mut String, actions: &mut Vec<Action>) -> bool {
     let mut is_closed = false;
     let content = |ui: &mut Ui| {
         ui.set_width(ui.available_width());
-        Some(text_area(ui, t.notes_help(), notes, 300.0))
+        let height = (ui.ctx().content_rect().height() - 260.0).clamp(80.0, 300.0);
+        Some(text_area(ui, theme::body(t.notes_help()), notes, height))
     };
-    let buttons = |ui: &mut Ui| is_closed = theme::button(ui, Kind::Secondary, t.close()).clicked();
+    let buttons = |ui: &mut Ui| {
+        let close = theme::button(ui, Kind::Secondary, t.close());
+        is_closed = close.clicked();
+        Some(close)
+    };
     let is_left = dialog(ui, t.notes_title(), 620.0, content, buttons);
     if is_closed || is_left {
         actions.push(Action::SetNotes(notes.clone()));
@@ -228,7 +240,7 @@ fn show_notes(ui: &Ui, t: Language, notes: &mut String, actions: &mut Vec<Action
 }
 
 /// How to give the studio to an agent.
-fn show_agent(ui: &Ui, t: Language, folder: &Path, actions: &mut Vec<Action>) -> bool {
+fn show_agent(ui: &Ui, t: Language, folder: &Path) -> bool {
     let program = std::env::current_exe().unwrap_or_else(|_| "SteinsGatePatcher".into());
     let (program, folder) = (program.display().to_string(), folder.display().to_string());
     let command = format!("claude mcp add steins-gate -- \"{program}\" mcp \"{folder}\"");
@@ -238,7 +250,6 @@ fn show_agent(ui: &Ui, t: Language, folder: &Path, actions: &mut Vec<Action>) ->
         quoted(&folder)
     );
     let mut is_closed = false;
-    let mut copied = None;
     let content = |ui: &mut Ui| {
         ui.set_width(ui.available_width());
         ui.add(Label::new(theme::body(t.agent_help())).wrap());
@@ -246,8 +257,8 @@ fn show_agent(ui: &Ui, t: Language, folder: &Path, actions: &mut Vec<Action>) ->
         for (name, text) in [(t.for_claude_code(), &command), (t.for_other_agents(), &settings)] {
             let line = vec2(ui.available_width(), 36.0);
             ui.allocate_ui_with_layout(line, Layout::right_to_left(Align::Center), |ui| {
-                if theme::button(ui, Kind::Secondary, t.copy()).clicked() {
-                    copied = Some(text.clone());
+                if widgets::copy_button(ui, Kind::Secondary, [t.copy(), t.copied()], name) {
+                    ui.ctx().copy_text(text.clone());
                 }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     ui.add(Label::new(theme::strong(name)).truncate());
@@ -263,9 +274,12 @@ fn show_agent(ui: &Ui, t: Language, folder: &Path, actions: &mut Vec<Action>) ->
         }
         None
     };
-    let buttons = |ui: &mut Ui| is_closed = theme::button(ui, Kind::Secondary, t.close()).clicked();
+    let buttons = |ui: &mut Ui| {
+        let close = theme::button(ui, Kind::Secondary, t.close());
+        is_closed = close.clicked();
+        Some(close)
+    };
     let is_left = dialog(ui, t.agent_title(), 620.0, content, buttons);
-    actions.extend(copied.map(Action::Copy));
     !is_closed && !is_left
 }
 

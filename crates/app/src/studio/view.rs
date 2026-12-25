@@ -1,19 +1,22 @@
 //! What the studio shows: a bar with the tubes, a list, the screen of the game, and what to write under it.
 
+use std::sync::Arc;
+
 use eframe::egui::emath::GuiRounding;
+use eframe::egui::text::LayoutJob;
 use eframe::egui::{
-    Align, Color32, CursorIcon, FontId, Id, Key, KeyboardShortcut, Label, Layout, Modifiers, Rect, RectAlign, RichText,
-    Role, ScrollArea, Sense, Shadow, Shape, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
+    Align, Color32, CursorIcon, FontId, Galley, Id, Key, KeyboardShortcut, Label, Layout, Modifiers, Rect, RectAlign,
+    RichText, Role, ScrollArea, Sense, Shadow, Shape, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
 use eframe::epaint::RectShape;
 
-use super::{Message, Studio, Tab};
+use super::{Message, Studio, Tab, texts};
 use crate::app::Action;
 use crate::language::Language;
 use crate::meter::Meter;
 use crate::system::Choice;
 use crate::theme::{self, Kind};
-use crate::widgets::{self, Icon, caption, choice, icon_button, within};
+use crate::widgets::{self, Icon, caption, choice, icon_button, within, within_color};
 
 /// Height of the bar at the top of the window, and width of the tubes that stand there.
 pub const BAR: f32 = 66.0;
@@ -24,8 +27,9 @@ pub(super) const GAP: f32 = 12.0;
 /// Room for the texts under the screen, and the least they can do with.
 const EDITOR: f32 = 212.0;
 const SMALLEST_EDITOR: f32 = 186.0;
-/// Edge of the simulated screen.
+/// Edge of the simulated screen, and the most light that it gives to the case.
 const BEZEL: f32 = 7.0;
+const BRIGHTEST: f32 = 90.0;
 /// Height of a text alone, when its place on the screen is not known.
 const BAND: f32 = 120.0;
 /// Width of the list: a share of the window, and more when the screen has all it can use.
@@ -33,8 +37,9 @@ const LIST: f32 = 0.29;
 const LISTS: [f32; 3] = [240.0, 350.0, 560.0];
 /// Width that lets someone write under the screen. Without it, the list takes nothing more than its share.
 const WRITABLE: f32 = 690.0;
-/// Size of the texts to read and to write.
+/// Size of the texts to read and to write, and height of their lines.
 const WRITING: f32 = 16.0;
+const LINE: f32 = 24.0;
 
 const NEXT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::ArrowDown);
 const PREVIOUS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::ArrowUp);
@@ -44,16 +49,28 @@ const SAVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::S)
 pub struct View<'a> {
     pub studio: &'a mut Studio,
     pub t: Language,
-    /// The window has settled: the screen will keep its size.
-    pub is_settled: bool,
+    /// How far the studio is open, from 0 to 1: the screen keeps its size once it is.
+    pub way: f32,
     /// A menu or a dialog is open in front.
     pub is_behind: bool,
     pub actions: Vec<Action>,
 }
 
 impl View<'_> {
-    /// What stands on both sides of the tubes.
+    fn is_settled(&self) -> bool {
+        self.way == 1.0
+    }
+
+    /// What stands on both sides of the tubes. They take all the width while the studio opens: nothing shows
+    /// over them.
     pub fn bar(&mut self, ui: &mut Ui, area: Rect) {
+        within(ui, area, |ui| {
+            ui.multiply_opacity(((self.way - 0.96) / 0.04).clamp(0.0, 1.0));
+            self.around_the_tubes(ui, area);
+        });
+    }
+
+    fn around_the_tubes(&mut self, ui: &mut Ui, area: Rect) {
         let t = self.t;
         let line = area.with_max_y(area.bottom() - Meter::STAND * GLASS);
         let room = (area.width() - Meter::width(GLASS)) / 2.0 - SIDE - GAP;
@@ -73,13 +90,20 @@ impl View<'_> {
                     if theme::button(ui, Kind::Secondary, t.reduce()).clicked() {
                         self.reduce();
                     }
+                    if self.studio.tab == Tab::Texts {
+                        let help = theme::small(t.large_help()).color(theme::SOFT);
+                        ui.add_space(6.0);
+                        ui.add(Label::new(help).truncate());
+                    }
                     return;
                 }
-                ui.add_enabled_ui(self.studio.has_content(), |ui| {
-                    if theme::button(ui, Kind::Secondary, t.install()).clicked() {
-                        self.actions.push(Action::InstallProject);
-                    }
-                });
+                let is_ready = self.studio.has_content();
+                let install = theme::button_if(ui, is_ready, Kind::Secondary, t.install(), vec2(0.0, 36.0));
+                if install.clicked() {
+                    self.actions.push(Action::InstallProject);
+                } else if !is_ready {
+                    widgets::explain(install, t.nothing_translated());
+                }
                 if theme::button(ui, Kind::Quiet, t.export()).clicked() {
                     self.actions.push(Action::Choose(Choice::Export));
                 }
@@ -92,7 +116,7 @@ impl View<'_> {
         let t = self.t;
         let state = if self.studio.is_saved() { t.saved() } else { t.saving() };
         let state = format!("{} · {state}", t.translated(self.studio.share()));
-        let heading = widgets::heading(ui, area, &self.studio.project.info().name, &state);
+        let heading = widgets::heading(ui, area, &self.studio.project.info().name, (&state, theme::FAINT));
         widgets::menu(&heading, RectAlign::BOTTOM_START, |ui| {
             self.menu_item(ui, t.details(), Action::Details);
             self.menu_item(ui, t.notes(), Action::Notes);
@@ -118,7 +142,7 @@ impl View<'_> {
         } else {
             let (list, rest) = area.split_left_right_at_x((area.left() + width_of_the_list(area)).round());
             theme::well(ui.painter(), list);
-            within(ui, list, |ui| self.browser(ui));
+            within_color(ui, list, theme::WELL, |ui| self.browser(ui));
             self.workspace(ui, rest.with_min_x(rest.left() + GAP))
         };
         if self.studio.message.is_some() {
@@ -129,13 +153,19 @@ impl View<'_> {
     /// How the last action went, over the top of the screen: nothing moves when it comes or leaves.
     fn message(&mut self, ui: &mut Ui, area: Rect) {
         let t = self.t;
-        let ([title, help], folder) = match &self.studio.message {
-            Some(Message::Failed(error)) => (t.failure_in_the_studio(error), None),
-            Some(Message::NotExported(error)) => (t.export_failure(error), None),
-            Some(Message::Refused(problem)) => ([t.problem(problem), String::new()], None),
-            Some(Message::Written(path)) => ([t.written(path), String::new()], path.parent()),
-            None => return,
+        let alone = |title: &str| [title.to_owned(), String::new()];
+        let Some(message) = &self.studio.message else { return };
+        let is_bad = !matches!(message, Message::Written(_));
+        let ([title, help], folder) = match message {
+            Message::Failed(error) => (t.failure_in_the_studio(error), None),
+            Message::NotExported(error) => (t.export_failure(error), None),
+            Message::Refused(problem) => (alone(&t.problem(problem)), None),
+            Message::Written(path) => {
+                let folder = path.parent().unwrap_or(path).to_owned();
+                (alone(&t.written(path, self.studio.folder())), Some(folder))
+            }
         };
+        widgets::announce(ui, "message", &format!("{title} {help}"), is_bad);
         let background = ui.painter().add(Shape::Noop);
         let mut is_closed = !self.is_behind && ui.input(|input| input.key_pressed(Key::Escape));
         let content = Rect::from_min_max(area.min + vec2(14.0, 5.0), pos2(area.right() - 6.0, area.bottom()));
@@ -143,9 +173,9 @@ impl View<'_> {
             ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                 is_closed |= icon_button(ui, Icon::Cross, t.close()).clicked();
                 if let Some(folder) = folder
-                    && theme::button(ui, Kind::Quiet, t.open_folder()).clicked()
+                    && theme::button(ui, Kind::Secondary, t.open_folder()).clicked()
                 {
-                    self.actions.push(Action::Open(folder.to_owned()));
+                    self.actions.push(Action::Open(folder));
                     is_closed = true;
                 }
                 ui.with_layout(Layout::top_down(Align::Min), |ui| {
@@ -160,9 +190,9 @@ impl View<'_> {
             ui.min_rect().bottom()
         });
         let rect = area.with_max_y(bottom + 5.0);
-        let (fill, edge) = match folder {
-            Some(_) => (theme::CASE_TOP, theme::CASE_EDGE),
-            None => (theme::BAD_BACK, theme::BAD.gamma_multiply(0.45)),
+        let (fill, edge) = match is_bad {
+            false => (theme::CASE_TOP, theme::CASE_EDGE),
+            true => (theme::BAD_BACK, theme::BAD.gamma_multiply(0.45)),
         };
         let shadow = ui.visuals().popup_shadow.as_shape(rect, 11);
         let front = RectShape::new(rect, 11, fill, Stroke::new(1.0, edge), StrokeKind::Inside);
@@ -195,13 +225,19 @@ impl View<'_> {
             self.studio.save();
         }
         if pressed(&SEARCH) {
+            // The list is not on the large screen.
+            self.studio.is_large = false;
             self.studio.is_choosing = false;
+            self.studio.takes_focus = false;
             ui.memory_mut(|memory| memory.request_focus(search_id()));
         }
         // The message leaves first.
-        let is_reduced = self.studio.is_large && self.studio.message.is_none();
-        if is_reduced && ui.input(|input| input.key_pressed(Key::Escape)) {
-            self.reduce();
+        if self.studio.message.is_none() && ui.input(|input| input.key_pressed(Key::Escape)) {
+            if self.studio.is_large {
+                self.reduce();
+            } else if std::mem::take(&mut self.studio.is_choosing) {
+                ui.memory_mut(|memory| memory.request_focus(texts::file_id()));
+            }
         }
     }
 
@@ -210,8 +246,11 @@ impl View<'_> {
         let area = ui.max_rect().shrink(8.0);
         let (tabs, rest) = area.split_top_bottom_at_y(area.top() + 36.0);
         let names = [(Tab::Texts, self.t.texts()), (Tab::Pictures, self.t.pictures())];
-        if let Some(tab) = within(ui, tabs, |ui| choice(ui, tabs, self.studio.tab, &names)) {
+        let about = (Role::TabList, self.t.studio());
+        if let Some(tab) = within(ui, tabs, |ui| choice(ui, tabs, about, self.studio.tab, &names)) {
             self.studio.open_tab(tab);
+            // The arrows leave the keyboard on the tabs.
+            self.studio.takes_focus = ui.input(|input| input.pointer.any_click());
         }
         let rest = rest.with_min_y(rest.top() + 8.0);
         match self.studio.tab {
@@ -256,7 +295,7 @@ impl View<'_> {
     /// The font of the game on a dark band: the glossary and the mails have a screen that is not known.
     fn band(&mut self, ui: &mut Ui, area: Rect) -> Rect {
         let pixels = ui.pixels_per_point();
-        if self.is_settled {
+        if self.is_settled() {
             let side = |length: f32| (length * pixels).round().max(1.0) as usize;
             self.studio.show_on_screen((side(area.width()), side(area.height())));
         }
@@ -265,12 +304,15 @@ impl View<'_> {
         if let Some(picture) = stage.picture.as_ref().filter(|picture| picture.is_page) {
             let size = picture.texture.resolution_vec2() / pixels;
             let list = ScrollArea::vertical().auto_shrink(false).id_salt(("band", self.studio.current));
-            list.show(ui, |ui| {
-                let room = vec2(ui.available_width(), size.y.max(area.height()));
-                let (room, _) = ui.allocate_exact_size(room, Sense::hover());
-                let start = pos2(room.left(), room.center().y - size.y / 2.0).round_to_pixels(pixels);
-                let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-                ui.painter().image(picture.texture.id(), Rect::from_min_size(start, size), uv, Color32::WHITE);
+            let list = list.scroll_bar_rect(area.shrink2(vec2(0.0, 9.0)));
+            within_color(ui, area, theme::WALL_TOP, |ui| {
+                list.show(ui, |ui| {
+                    let room = vec2(ui.available_width(), size.y.max(area.height()));
+                    let (room, _) = ui.allocate_exact_size(room, Sense::hover());
+                    let start = pos2(room.left(), room.center().y - size.y / 2.0).round_to_pixels(pixels);
+                    let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+                    ui.painter().image(picture.texture.id(), Rect::from_min_size(start, size), uv, Color32::WHITE);
+                })
             });
         }
         self.failure(ui, area);
@@ -292,7 +334,7 @@ impl View<'_> {
         let inner = Rect::from_center_size(area.center(), vec2(width, width * 9.0 / 16.0));
         let rect = inner.expand(BEZEL);
         let pixels = ui.pixels_per_point();
-        if self.is_settled {
+        if self.is_settled() {
             let side = |length: f32| (length * pixels).round().max(1.0) as usize;
             self.studio.show_on_screen((side(inner.width()), side(inner.height())));
         }
@@ -301,8 +343,10 @@ impl View<'_> {
         response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
         let picture = self.studio.stage.picture.as_ref().filter(|picture| !picture.is_page);
         if let Some(picture) = picture {
-            // The screen lights the case around it.
-            let glow = Shadow { offset: [0, 4], blur: 70, spread: 2, color: picture.light.gamma_multiply(0.45) };
+            // The screen lights the case around it. A white picture must not drown the texts that are there.
+            let [red, green, blue, _] = picture.light.to_array();
+            let strength = 0.45 * (BRIGHTEST / f32::from(red.max(green).max(blue)).max(1.0)).min(1.0);
+            let glow = Shadow { offset: [0, 4], blur: 70, spread: 2, color: picture.light.gamma_multiply(strength) };
             ui.painter().add(glow.as_shape(rect, 20));
         }
         ui.painter().rect_filled(rect, 13, theme::WALL_TOP);
@@ -313,7 +357,9 @@ impl View<'_> {
             let scale = (inner.width() / size.x).min(inner.height() / size.y);
             let place = Rect::from_center_size(inner.center(), size * scale);
             let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-            ui.painter().add(RectShape::filled(place, 7, Color32::WHITE).with_texture(texture.id(), uv));
+            // A picture of another shape keeps its corners.
+            let radius = if place.contains_rect(inner.shrink(1.0)) { 7 } else { 0 };
+            ui.painter().add(RectShape::filled(place, radius, Color32::WHITE).with_texture(texture.id(), uv));
         }
         self.failure(ui, inner);
         theme::focus_ring(ui, &response, 13);
@@ -334,16 +380,19 @@ impl View<'_> {
         const NAME: f32 = 300.0;
         let area = Rect::from_min_max(pos2(line.right() - WIDTH, line.top()), line.max);
         let choices = [(false, self.t.official()), (true, self.t.translation())];
-        let chosen = within(ui, area, |ui| choice(ui, area, self.studio.is_translated, &choices));
-        self.studio.is_translated = chosen.unwrap_or(self.studio.is_translated);
         let name = if self.has_screen() { self.t.on_screen() } else { self.t.game_font() };
+        let about = (Role::RadioGroup, name);
+        let chosen = within(ui, area, |ui| choice(ui, area, about, self.studio.is_translated, &choices));
+        self.studio.is_translated = chosen.unwrap_or(self.studio.is_translated);
         let font = FontId::proportional(13.0);
         let width = ui.painter().layout_no_wrap(name.into(), font, theme::FAINT).size().x.ceil() + 1.0;
         let rest = line.with_max_x(area.left() - GAP);
         if rest.width() - width < NAME {
             return rest;
         }
-        caption(ui, theme::small(name), pos2(rest.right() - width, line.center().y), width);
+        // The light of the screen falls there: a faint text would not be read.
+        let name = theme::small(name).color(theme::SOFT);
+        caption(ui, name, pos2(rest.right() - width, line.center().y), width);
         rest.with_max_x(rest.right() - width - GAP)
     }
 }
@@ -358,13 +407,20 @@ fn width_of_the_list(area: Rect) -> f32 {
     if screen < WRITABLE { share } else { (area.width() - GAP - screen).clamp(share, largest) }
 }
 
-/// A text to read or to write.
+/// A text to read.
 pub(super) fn writing(text: &str) -> RichText {
-    RichText::new(text).font(writing_font()).color(theme::TEXT)
+    RichText::new(text).font(writing_font()).line_height(Some(LINE)).color(theme::TEXT)
 }
 
 pub(super) fn writing_font() -> FontId {
     FontId::proportional(WRITING)
+}
+
+/// A text to write, on the same lines as those to read.
+pub(super) fn written(ui: &Ui, text: &str, width: f32) -> Arc<Galley> {
+    let mut job = LayoutJob::simple(text.to_owned(), writing_font(), theme::TEXT, width);
+    job.sections.iter_mut().for_each(|section| section.format.line_height = Some(LINE));
+    ui.painter().layout_job(job)
 }
 
 pub(super) fn search_id() -> Id {

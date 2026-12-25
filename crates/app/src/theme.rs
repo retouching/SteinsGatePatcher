@@ -2,12 +2,13 @@
 
 use std::sync::{Arc, OnceLock};
 
-use eframe::egui::style::ScrollAnimation;
+use eframe::egui::accesskit::Node;
+use eframe::egui::style::{ScrollAnimation, ScrollStyle};
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{
-    self, Button, Color32, Context, CornerRadius, CursorIcon, FallbackRequest, FocusDirection, FontData,
-    FontDefinitions, FontFamily, FontId, FontProvider, Id, Painter, Pos2, Rect, Response, RichText, Shape, Stroke,
-    TextStyle, Ui, Vec2, pos2, vec2,
+    self, Button, Color32, Context, CornerRadius, CursorIcon, Event, FallbackRequest, FontData, FontDefinitions,
+    FontFamily, FontId, FontProvider, Id, Painter, Pos2, Rect, Response, RichText, Sense, Shape, Stroke, TextStyle, Ui,
+    Vec2, pos2, vec2,
 };
 use egui_system_font_provider::SystemFontProvider;
 
@@ -25,8 +26,12 @@ pub const CASE: Color32 = Color32::from_rgb(27, 21, 17);
 /// Hollows in the case, where the lists are.
 pub const WELL: Color32 = Color32::from_rgb(18, 14, 11);
 pub const HOVERED: Color32 = Color32::from_rgb(30, 24, 19);
+/// Under what is pressed.
+pub const PRESSED: Color32 = Color32::from_rgb(38, 30, 24);
 pub const SELECTED: Color32 = Color32::from_rgb(46, 36, 29);
 pub const LINE: Color32 = Color32::from_rgb(56, 45, 37);
+/// Around what has to be found at first sight: a field to write in, the current line of a list.
+pub const EDGE: Color32 = Color32::from_rgb(124, 100, 82);
 
 pub const TEXT: Color32 = Color32::from_rgb(244, 234, 224);
 pub const SOFT: Color32 = Color32::from_rgb(190, 174, 160);
@@ -44,9 +49,10 @@ const HOT_HOVERED: Color32 = Color32::from_rgb(255, 146, 66);
 const HOT_PRESSED: Color32 = Color32::from_rgb(226, 100, 14);
 const ON_HOT: Color32 = Color32::from_rgb(27, 13, 3);
 
-/// Roundness of the controls, and of the panels.
+/// Roundness of the controls, of the panels, and of the lines that are 8 points inside of a panel.
 pub const RADIUS: u8 = 9;
 pub const PANEL: u8 = 14;
+pub const INSIDE: u8 = PANEL - 8;
 
 pub fn install(ctx: &Context) {
     ctx.set_fonts(fonts());
@@ -72,7 +78,17 @@ pub fn install(ctx: &Context) {
         style.spacing.interact_size.y = 36.0;
         style.spacing.icon_width = 18.0;
         style.spacing.icon_spacing = 9.0;
-        style.spacing.scroll = egui::style::ScrollStyle::thin();
+        // The handle is all that tells that a list goes on. It stands in the margin, and moves nothing.
+        style.spacing.scroll = ScrollStyle {
+            foreground_color: true,
+            floating_width: 3.0,
+            floating_allocated_width: 0.0,
+            bar_outer_margin: -4.0,
+            dormant_handle_opacity: 0.4,
+            active_handle_opacity: 0.4,
+            interact_handle_opacity: 0.7,
+            ..ScrollStyle::thin()
+        };
         style.interaction.selectable_labels = false;
         style.animation_time = 0.12;
 
@@ -91,14 +107,18 @@ pub fn install(ctx: &Context) {
         visuals.extreme_bg_color = WELL;
         visuals.hyperlink_color = TEXT;
         visuals.selection.bg_fill = Color32::from_rgb(122, 58, 14);
-        visuals.selection.stroke = Stroke::new(1.5, HOT);
+        visuals.selection.stroke = Stroke::new(1.5, TEXT);
+        visuals.text_cursor.stroke = Stroke::new(2.0, CORE);
+        // Under the letters that are not chosen yet, in Japanese for example.
+        visuals.ime_composition.active_underline_stroke = Stroke::new(2.0, CORE);
+        visuals.ime_composition.inactive_underline_stroke = Stroke::new(2.0, FAINT);
         visuals.interact_cursor = Some(CursorIcon::PointingHand);
         visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, SOFT);
         visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, LINE);
         for (widget, fill, line) in [
             (&mut visuals.widgets.inactive, SELECTED, LINE),
             (&mut visuals.widgets.hovered, Color32::from_rgb(60, 48, 39), CASE_EDGE),
-            (&mut visuals.widgets.active, Color32::from_rgb(38, 30, 24), CASE_EDGE),
+            (&mut visuals.widgets.active, PRESSED, CASE_EDGE),
             (&mut visuals.widgets.open, Color32::from_rgb(60, 48, 39), CASE_EDGE),
         ] {
             widget.weak_bg_fill = fill;
@@ -188,35 +208,61 @@ pub const MAIN: Vec2 = vec2(140.0, 44.0);
 
 /// A button that takes at least some room.
 pub fn sized_button(ui: &mut Ui, kind: Kind, label: impl Into<RichText>, size: Vec2) -> Response {
+    button_if(ui, true, kind, label, size)
+}
+
+/// A button that does nothing until it is ready. The keyboard can still come on it, to learn what it waits for.
+pub fn button_if(ui: &mut Ui, is_ready: bool, kind: Kind, label: impl Into<RichText>, size: Vec2) -> Response {
     // A faded orange would be hard to read, and would still call for a click.
-    let kind = if kind == Kind::Primary && !ui.is_enabled() { Kind::Secondary } else { kind };
+    let kind = if kind == Kind::Primary && !(is_ready && ui.is_enabled()) { Kind::Secondary } else { kind };
     let response = ui
         .scope(|ui| {
             let widgets = &mut ui.visuals_mut().widgets;
-            let color = match kind {
-                Kind::Primary => ON_HOT,
-                Kind::Secondary => TEXT,
-                Kind::Quiet => SOFT,
+            let fills = match kind {
+                Kind::Primary => Some([HOT, HOT_HOVERED, HOT_PRESSED]),
+                Kind::Secondary => None,
+                Kind::Quiet => Some([Color32::TRANSPARENT, SELECTED, PRESSED]),
             };
-            if kind != Kind::Secondary {
-                let fills = match kind {
-                    Kind::Primary => [HOT, HOT_HOVERED, HOT_PRESSED],
-                    _ => [Color32::TRANSPARENT, SELECTED, WELL],
-                };
-                for (widget, fill) in
-                    [&mut widgets.inactive, &mut widgets.hovered, &mut widgets.active].into_iter().zip(fills)
-                {
-                    widget.weak_bg_fill = fill;
-                    widget.bg_stroke = Stroke::NONE;
+            let states = [&mut widgets.inactive, &mut widgets.hovered, &mut widgets.active];
+            for (state, fill) in states.into_iter().zip(fills.into_iter().flatten()) {
+                state.weak_bg_fill = fill;
+                state.bg_stroke = Stroke::NONE;
+                if kind == Kind::Primary {
+                    state.fg_stroke.color = ON_HOT;
                 }
             }
+            if kind == Kind::Quiet {
+                widgets.inactive.fg_stroke.color = SOFT;
+            }
+            color_the_next_button(ui);
             // egui would write it like a text.
-            let label = label.into().color(color).fallback_text_style(TextStyle::Button);
-            ui.add(Button::new(label).min_size(size))
+            let label = label.into().fallback_text_style(TextStyle::Button);
+            let button = Button::new(label).min_size(size);
+            if is_ready {
+                return ui.add(button);
+            }
+            ui.visuals_mut().interact_cursor = None;
+            ui.multiply_opacity(ui.visuals().disabled_alpha());
+            let response = ui.add(button.sense(Sense::focusable_noninteractive()));
+            ui.ctx().accesskit_node_builder(response.id, Node::set_disabled);
+            response
         })
         .inner;
     focus_ring(ui, &response, RADIUS);
     response
+}
+
+/// To call before adding a button of egui. It would draw the one that has the keyboard as if it was pressed, when
+/// the outline is enough, and in colors of its own the one that was out of use the instant before.
+pub fn color_the_next_button(ui: &mut Ui) {
+    let last = ui.read_response(ui.next_auto_id());
+    let is_pressed = last.as_ref().is_some_and(Response::is_pointer_button_down_on);
+    let is_hovered = last.is_some_and(|last| last.hovered());
+    let widgets = &mut ui.visuals_mut().widgets;
+    widgets.noninteractive = widgets.inactive;
+    if !is_pressed {
+        widgets.active = if is_hovered { widgets.hovered } else { widgets.inactive };
+    }
 }
 
 /// Width that a button takes.
@@ -225,53 +271,130 @@ pub fn button_width(ui: &Ui, label: &str) -> f32 {
     ui.painter().layout_no_wrap(label.to_owned(), font, TEXT).size().x + 2.0 * ui.spacing().button_padding.x
 }
 
+/// Background that the mouse gives to a control drawn by hand. The hand shows over it, like over the buttons.
+pub fn touched(ui: &Ui, response: &Response, hovered: Color32) -> Option<Color32> {
+    let is_pressed = response.is_pointer_button_down_on();
+    if !ui.is_enabled() || !is_pressed && !response.hovered() {
+        return None;
+    }
+    if let Some(cursor) = ui.visuals().interact_cursor {
+        ui.ctx().set_cursor_icon(cursor);
+    }
+    Some(if is_pressed { PRESSED } else { hovered })
+}
+
 /// Outline of the control that the keyboard is on.
 pub fn focus_ring(ui: &Ui, response: &Response, radius: u8) {
     if has_keyboard(response) {
         let rect = response.rect.expand(2.0);
         ui.painter().rect_stroke(rect, radius + 2, Stroke::new(2.0, HOT), egui::StrokeKind::Outside);
+        follow_the_keyboard(ui, response.id, rect);
     }
 }
 
 /// The same for a line of a list, which has no room around it.
 pub fn focus_ring_inside(ui: &Ui, response: &Response, radius: u8) {
     if has_keyboard(response) {
-        ui.painter().rect_stroke(response.rect, radius, Stroke::new(2.0, HOT), egui::StrokeKind::Inside);
+        ring_inside(ui, response.rect, radius);
+        follow_the_keyboard(ui, response.id, response.rect);
     }
 }
 
-/// A click gives the focus too, and needs no outline.
-fn has_keyboard(response: &Response) -> bool {
-    response.focused_via().is_some_and(|direction| direction != FocusDirection::None)
+pub fn ring_inside(ui: &Ui, rect: Rect, radius: u8) {
+    ui.painter().rect_stroke(rect, radius, Stroke::new(2.0, HOT), egui::StrokeKind::Inside);
+}
+
+/// Whether the player uses the keyboard, and is on this control.
+pub fn has_keyboard(response: &Response) -> bool {
+    response.has_focus() && response.ctx.data(|data| data.get_temp(keyboard())).unwrap_or(false)
+}
+
+/// Brings into view what the keyboard has just come on: egui leaves it where it is.
+pub fn follow_the_keyboard(ui: &Ui, id: Id, area: Rect) {
+    if ui.data(|data| data.get_temp(place_of_the_keyboard())) != Some(id) {
+        ui.data_mut(|data| data.insert_temp(place_of_the_keyboard(), id));
+        ui.scroll_to_rect(area, None);
+    }
+}
+
+/// Remembers whether the keyboard was used last. A click gives the focus to a control too, and needs no outline.
+pub fn notice_the_keyboard(ctx: &Context) {
+    let is_used = ctx.input(|input| {
+        let is_key =
+            |event: &Event| matches!(event, Event::Key { pressed: true, .. } | Event::AccessKitActionRequest(_));
+        let is_typing = input.events.iter().any(is_key);
+        (is_typing || input.pointer.any_pressed()).then_some(is_typing)
+    });
+    if let Some(is_used) = is_used {
+        ctx.data_mut(|data| {
+            data.insert_temp(keyboard(), is_used);
+            if !is_used {
+                data.remove::<Id>(place_of_the_keyboard());
+            }
+        });
+    }
+}
+
+fn keyboard() -> Id {
+    Id::unique("keyboard")
+}
+
+/// Where the last control that the keyboard came on leaves its id.
+fn place_of_the_keyboard() -> Id {
+    Id::unique("place of the keyboard")
 }
 
 pub fn title(text: impl Into<String>, size: f32) -> RichText {
     RichText::new(text).font(FontId::new(size, display())).color(TEXT)
 }
 
-/// The title of the window. Large letters look too far apart, but the words must not touch each other.
-pub fn headline(text: &str, size: f32, color: Color32) -> LayoutJob {
-    let (letters, words) =
-        if size < 30.0 { (0.0, 0.0) } else { ((-0.03 * size).round(), (-0.03 * size).round() + 2.0) };
-    let format = |extra_letter_spacing| TextFormat {
-        extra_letter_spacing,
-        ..TextFormat::simple(FontId::new(size, display()), color)
-    };
+/// The title of the window. Large letters look too far apart, but the words must not touch each other. A number
+/// that `runs` keeps its digits in their places.
+pub fn headline(ui: &Ui, text: &str, size: f32, color: Color32, runs: bool) -> LayoutJob {
+    let spacing = if size < 30.0 { [0.0, 0.0] } else { [(-0.03 * size).round(), (-0.03 * size).round() + 2.0] };
+    figures(ui, text, &FontId::new(size, display()), color, spacing, runs)
+}
+
+/// A text whose letters and words can be closer than usual. Its digits can all have the width of a zero: the
+/// numbers stay in line, and nothing moves while they change.
+fn figures(
+    ui: &Ui,
+    text: &str,
+    font: &FontId,
+    color: Color32,
+    [letters, words]: [f32; 2],
+    are_aligned: bool,
+) -> LayoutJob {
+    let width = |c: char| ui.ctx().fonts_mut(|fonts| fonts.glyph_width(font, c));
+    let (zero, mut before) = (width('0'), 0.0);
     let mut job = LayoutJob::default();
-    for part in text.split_inclusive(char::is_whitespace) {
-        let word = part.trim_end();
-        job.append(word, 0.0, format(letters));
-        job.append(&part[word.len()..], 0.0, format(words));
+    let is_figure = |c: char| are_aligned && c.is_ascii_digit();
+    let letters_of: Vec<_> = text.char_indices().map(|(at, c)| (at, c, c.is_whitespace())).collect();
+    for part in letters_of.chunk_by(|a, b| !is_figure(a.1) && !is_figure(b.1) && a.2 == b.2) {
+        let (start, first, is_space) = part[0];
+        let end = part.last().map_or(start, |&(at, c, _)| at + c.len_utf8());
+        // What a digit does not take of its room is shared between its two sides.
+        let side = if is_figure(first) { (zero - width(first)) / 2.0 } else { 0.0 };
+        let extra_letter_spacing = if is_space { words } else { letters };
+        let format = TextFormat { extra_letter_spacing, ..TextFormat::simple(font.clone(), color) };
+        job.append(&text[start..end], before + side, format);
+        before = side;
     }
     job
+}
+
+/// A small number, or a small text with numbers.
+pub fn small_figures(ui: &Ui, text: &str, color: Color32) -> LayoutJob {
+    figures(ui, text, &FontId::proportional(13.0), color, [0.0, 0.0], true)
 }
 
 pub fn strong(text: impl Into<String>) -> RichText {
     RichText::new(text).font(FontId::new(15.0, medium())).color(TEXT)
 }
 
+/// A text to read, on lines far enough from each other.
 pub fn body(text: impl Into<String>) -> RichText {
-    RichText::new(text).color(SOFT)
+    RichText::new(text).line_height(Some(22.0)).color(SOFT)
 }
 
 pub fn small(text: impl Into<String>) -> RichText {
@@ -298,12 +421,10 @@ pub fn well(painter: &Painter, rect: Rect) {
     painter.hline(edge, rect.bottom() + 0.5, (1.0, Color32::from_rgb(50, 40, 33)));
 }
 
-/// A line of lit gas.
+/// A line of lit gas. The width of its glow is an even number: the edges are then as sharp above as below.
 pub fn neon(painter: &Painter, start: Pos2, end: Pos2, glow: f32) {
     for (width, color) in [(glow, GLOW.gamma_multiply(0.22)), (glow * 0.5, GLOW.gamma_multiply(0.55)), (2.0, CORE)] {
-        painter.line_segment([start, end], Stroke::new(width, color));
-        painter.circle_filled(start, width / 2.0, color);
-        painter.circle_filled(end, width / 2.0, color);
+        painter.rect_filled(Rect::from_two_pos(start, end).expand(width / 2.0), width / 2.0, color);
     }
 }
 

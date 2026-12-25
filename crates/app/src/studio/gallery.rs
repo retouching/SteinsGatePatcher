@@ -121,14 +121,14 @@ impl Gallery {
         self.selected = self.rows.get(next).copied().unwrap_or(self.selected);
     }
 
-    /// How many texts a picture has, and how many of them are translated.
+    /// How many texts a picture has, and how many of them the game takes.
     pub fn count(&mut self, project: &Project, number: usize) -> (usize, usize) {
         let name = &self.pictures[number].name;
         if !self.words.contains_key(name) {
             self.words.insert(name.clone(), project.words_in(name));
         }
         let places = &self.words[name];
-        (places.len(), places.iter().filter(|&&place| !project.line(place).translation.is_empty()).count())
+        (places.len(), places.iter().filter(|&&place| project.line(place).is_done()).count())
     }
 
     /// The thumbnail of a picture, once it is drawn.

@@ -1,21 +1,25 @@
 //! What the window shows.
 
+use std::time::Duration;
+
+use eframe::egui::emath::easing;
+use eframe::egui::text::LayoutJob;
 use eframe::egui::{
-    Align, Align2, Color32, FontId, Frame, Id, Key, Label, LayerId, Layout, Order, Popup, Rect, RectAlign, Response,
-    RichText, Role, ScrollArea, Sense, Stroke, StrokeKind, TextStyle, TextWrapMode, Ui, WidgetInfo, WidgetText, lerp,
-    pos2, vec2,
+    Align, Align2, Color32, FontId, Frame, Id, Key, Label, LayerId, Layout, Margin, Order, Popup, Rect, RectAlign,
+    Response, RichText, Role, ScrollArea, Sense, Stroke, StrokeKind, TextStyle, TextWrapMode, Ui, Vec2, WidgetInfo,
+    WidgetText, lerp, pos2, vec2,
 };
 use sgp_engine::{Error, Info, Location, Report, State};
 
-use crate::app::{Action, App, Notice, is_same};
+use crate::app::{self, Action, App, Notice, is_same};
 use crate::dialogs;
 use crate::language::{self, Language};
 use crate::meter::Meter;
-use crate::studio::{self, Studio};
+use crate::studio;
 use crate::system::{self, Choice};
 use crate::task::{Found, Job};
 use crate::theme::{self, Kind};
-use crate::widgets::{self, INSET, Icon, case_front, lamp, page, within};
+use crate::widgets::{self, Choices, INSET, Icon, case_front, lamp, page, within, within_color};
 
 /// Room on the sides of the window.
 const SIDE: f32 = 24.0;
@@ -33,20 +37,44 @@ const ROW_GAP: f32 = 2.0;
 const CROSS: f32 = 48.0;
 /// Height that is enough for a translation. What the window has left goes to the tubes.
 const ENOUGH: f32 = 384.0;
+/// The least that the tubes leave: the title of the list, and three lines.
+const LEAST: f32 = HEADER + 3.0 * (ROW + ROW_GAP) + 8.0;
+/// Width of the texts to read: the eye loses its place in longer lines.
+const READABLE: f32 = 520.0;
+/// Under this size, the content scrolls: nothing would be left of it otherwise.
+pub const SMALLEST: Vec2 = vec2(640.0, 420.0);
 const LATEST_VERSION: &str = "https://github.com/retouching/SteinsGatePatcher/releases/latest";
 
 impl App {
     pub fn show(&mut self, ui: &mut Ui) {
+        theme::notice_the_keyboard(ui.ctx());
+        let window = ui.max_rect().size();
+        if window == window.max(SMALLEST) {
+            return self.show_all(ui);
+        }
+        // The bars of the lists stand outside of them, and there is nothing outside of the window.
+        let usual = ui.spacing().scroll;
+        ui.spacing_mut().scroll.bar_outer_margin = 2.0;
+        ScrollArea::both().auto_shrink(false).id_salt("window").show(ui, |ui| {
+            ui.spacing_mut().scroll = usual;
+            let (area, _) = ui.allocate_exact_size(window.max(SMALLEST), Sense::hover());
+            within(ui, area, |ui| self.show_all(ui));
+        });
+    }
+
+    fn show_all(&mut self, ui: &mut Ui) {
         let window = ui.max_rect();
-        // Between the two, the front of the case rises or goes down, and the tubes with it.
+        // Between the two, the front of the case rises or goes down, and the tubes with it. It leaves at once, and
+        // slows down when it arrives.
         let is_in_studio = self.is_in_studio && self.studio.is_some();
         let way = ui.ctx().animate_bool_with_time_and_easing(
             Id::unique("studio"),
             is_in_studio,
             theme::time(ui.ctx(), 0.3),
-            eframe::emath::easing::cubic_in_out,
+            if is_in_studio { easing::cubic_out } else { easing::cubic_in },
         );
-        let glass = Meter::glass(content(window).width(), window.height() * 0.36);
+        let room = window.height() - Status::of(content(window)).height - LEAST - FOOTER;
+        let glass = Meter::glass(content(window).width(), room.min(window.height() * 0.36));
         let height = (window.height() - self.height_of_the_case(content(window))).max(Meter::height(glass));
         let height = lerp(height..=studio::BAR, way);
         let glass = lerp(glass..=studio::GLASS, way);
@@ -58,16 +86,20 @@ impl App {
         let reading = self.reading();
         self.meter.show(ui.painter(), wall, glass, reading, is_weak);
         self.meter.light_the_case(ui.painter(), case, glass);
-        if let Some((_, share)) = self.work().filter(|(_, share)| *share > 0.0) {
-            // The light runs along the edge of the case as the work goes on.
-            theme::neon(ui.painter(), case.left_top(), pos2(case.left() + case.width() * share, case.top()), 7.0);
+        if let Some((_, share)) = self.work() {
+            if share > 0.0 {
+                // The light runs along the edge of the case as the work goes on.
+                theme::neon(ui.painter(), case.left_top(), pos2(case.left() + case.width() * share, case.top()), 8.0);
+            }
+            ui.ctx().request_repaint_after(Duration::from_millis(33));
         }
 
         let t = self.language;
+        ui.data_mut(|data| data.remove::<Id>(app::main_button()));
         // Escape closes what is in front, one thing at a time.
         let is_behind = self.dialog.is_some() || Popup::is_any_open(ui.ctx());
         let mut actions = if let Some(studio) = self.open_studio() {
-            let mut view = studio::View { studio, t, is_settled: way == 1.0, is_behind, actions: Vec::new() };
+            let mut view = studio::View { studio, t, way, is_behind, actions: Vec::new() };
             view.bar(ui, wall);
             view.case(ui, case);
             view.actions
@@ -80,16 +112,16 @@ impl App {
             self.give_back_the_keyboard(ui.ctx());
         }
         if let Some(mut dialog) = self.dialog.take() {
-            let report = self.selected.as_ref().and_then(|selected| self.report(selected));
+            let report = self.selected.as_ref().and_then(|selected| self.reports.get(selected));
             let problems = report.and_then(|report| report.as_ref().ok()).map_or(&[][..], |report| &report.problems);
-            let folder = self.studio.as_ref().map(Studio::folder);
-            if dialogs::show(ui, t, &mut dialog, problems, folder, &mut actions) {
+            if dialogs::show(ui, t, &mut dialog, problems, self.studio.as_ref(), &mut actions) {
                 self.dialog = Some(dialog);
             }
         }
         if !is_in_studio && ui.input(|input| !input.raw.hovered_files.is_empty()) {
             drop_here(ui, t);
         }
+        self.catch_the_keyboard(ui.ctx());
         for action in actions {
             self.act(ui.ctx(), action);
             // The result shows in the next picture.
@@ -100,7 +132,7 @@ impl App {
     /// Height of what is under the tubes, if the window has it.
     fn height_of_the_case(&self, area: Rect) -> f32 {
         let list = HEADER + self.translations().len() as f32 * (ROW + ROW_GAP) + 8.0;
-        Status::of(area).height + list.max(ENOUGH) + FOOTER
+        Status::of(area).height + list.max(ENOUGH).max(area.height() * 0.45) + FOOTER
     }
 }
 
@@ -156,57 +188,74 @@ impl View<'_> {
     }
 
     fn panel(&mut self, ui: &mut Ui, above: Rect, found: &Found) {
-        let failure = self.app.notice.as_ref().and_then(|notice| failure(self.t, notice));
-        let has_status = found.game.is_some() || failure.is_some();
+        let message = self.app.notice.as_ref().and_then(|notice| Message::of(self.t, notice));
+        let has_status = found.game.is_some() || message.is_some();
         // In its own part: the button of a message must not take the keyboard away from what is under it.
-        let status = if has_status { within(ui, above, |ui| self.status(ui, above, failure)) } else { 20.0 };
+        let status = if has_status { within(ui, above, |ui| self.status(ui, above, message)) } else { 20.0 };
+        if !has_status {
+            widgets::announce(ui, "game", self.t.where_is_the_game(), false);
+        }
         let panel = above.with_min_y(above.top() + status);
         theme::well(ui.painter(), panel);
         self.app.meter.light_a_panel(ui.painter(), panel, self.window, self.glass);
         if found.game.is_none() {
-            self.no_game(ui, panel);
+            self.no_game(ui, panel, found.translations.len());
         } else if found.translations.is_empty() {
             self.no_translation(ui, panel);
         } else {
             let (list, details) = panel.split_left_right_at_x((panel.left() + LIST.min(panel.width() * 0.36)).round());
-            within(ui, list, |ui| self.list(ui));
-            within(ui, details, |ui| self.details(ui));
+            within_color(ui, list, theme::WELL, |ui| self.list(ui));
+            within_color(ui, details, theme::WELL, |ui| self.details(ui));
             ui.painter().vline(list.right() + 0.5, panel.y_range().shrink(1.0), (1.0, theme::LINE));
         }
     }
 
-    /// What is in the game, the work in progress or what went wrong. Returns the height it takes.
-    fn status(&mut self, ui: &mut Ui, area: Rect, failure: Option<[String; 2]>) -> f32 {
+    /// What is in the game, the work in progress or what was done last. Returns the height it takes.
+    fn status(&mut self, ui: &mut Ui, area: Rect, message: Option<Message>) -> f32 {
         let (app, t) = (self.app, self.t);
         let place = Status::of(area);
         let line = area.with_max_y(area.top() + place.height);
-        let has_failed = failure.is_some();
         let left = within(ui, line, |ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                match (app.work(), app.state()) {
-                    (Some((Job::Install(..), _)), _) => self.button(ui, Kind::Secondary, t.cancel(), Action::Cancel),
-                    (Some(_), _) | (None, State::Original) => {}
-                    (None, _) => self.button(ui, Kind::Secondary, t.restore(), Action::Restore),
+                match (app.work(), app.state(), &app.notice) {
+                    (Some((Job::Install(..), _)), ..) => self.button(ui, Kind::Secondary, t.cancel(), Action::Cancel),
+                    (Some(_), ..) => {}
+                    (None, State::Original, _) => {}
+                    (None, ..) => self.button(ui, Kind::Secondary, t.restore(), Action::Restore),
                 }
                 ui.min_rect().left()
             })
             .inner
         });
         let room = (if left < area.right() { left - 20.0 } else { area.right() }) - area.left();
-        let [title, detail] = failure.unwrap_or_else(|| self.state_of_the_game());
-        let color = if has_failed || app.is_incomplete() { theme::BAD } else { theme::TEXT };
-        let title_room = if has_failed { room - CROSS } else { room };
-        let title = theme::headline(&title, largest(ui, &title, place.size, title_room), color);
+        let is_a_message = message.is_some();
+        let is_bad = message.as_ref().map_or(app.is_incomplete(), |message| message.is_bad);
+        let [title, detail] = message.map_or_else(|| self.state_of_the_game(), |message| message.words);
+        widgets::announce(ui, "game", &self.announcement(&title, &detail), is_bad);
+        let color = if is_bad { theme::BAD } else { theme::TEXT };
+        let title_room = if is_a_message { room - CROSS } else { room };
+        let letters = largest(ui, &title, (place.size, title_room), color, app.work().is_some());
         let middle = area.left_top() + vec2(0.0, place.title);
-        let width = widgets::caption(ui, title, middle, title_room);
-        if has_failed {
-            let cross = Rect::from_center_size(middle + vec2(width + CROSS / 2.0, 0.0), vec2(36.0, 36.0));
+        let shown = widgets::caption(ui, letters, middle, title_room);
+        match app.work() {
+            Some((_, share)) => widgets::is_progress(&shown, &title, share),
+            None => widgets::is_a_title(&shown, &title),
+        }
+        if is_a_message {
+            let cross = middle + vec2(shown.rect.width() + CROSS / 2.0, 0.0);
+            let cross = Rect::from_center_size(cross, vec2(36.0, 36.0));
             let is_left = !self.is_behind && ui.input(|input| input.key_pressed(Key::Escape));
             if within(ui, cross, |ui| widgets::icon_button(ui, Icon::Cross, t.close())).clicked() || is_left {
                 self.actions.push(Action::Dismiss);
             }
         }
-        let detail = widgets::lines_of(ui, theme::body(detail), room, 3);
+        let detail = theme::body(detail);
+        let mut lines = widgets::lines_of(ui, detail.clone(), room.min(READABLE), 3);
+        if lines.elided {
+            // Long lines, rather than a text without its end.
+            lines = widgets::lines_of(ui, detail, room, 3);
+        }
+        let detail = lines;
         let height = detail.size().y;
         let one_line = height / detail.rows.len().max(1) as f32;
         let below = Rect::from_min_size(area.left_top() + vec2(0.0, place.detail), vec2(room, height));
@@ -234,10 +283,27 @@ impl View<'_> {
         }
     }
 
-    fn no_game(&mut self, ui: &mut Ui, area: Rect) {
+    /// The state in words, without the numbers that change all the time.
+    fn announcement(&self, title: &str, detail: &str) -> String {
+        match self.app.work() {
+            Some((Job::Install(_, _, info), _)) => format!("{}. {}", self.t.installing(), info.name),
+            Some((Job::Create(..) | Job::Edit(..), _)) => self.t.opening().to_owned(),
+            _ => format!("{title}. {detail}"),
+        }
+    }
+
+    /// `count` translations were added before the game was found.
+    fn no_game(&mut self, ui: &mut Ui, area: Rect, count: usize) {
         let t = self.t;
-        page(ui, area, t.where_is_the_game(), t.where_help(), |ui| {
-            self.button(ui, Kind::Primary, t.choose_game(), Action::Choose(Choice::Game));
+        let help = t.where_help();
+        let help = match count {
+            0 => help.to_owned(),
+            _ => format!("{help}\n{}", t.already_listed(count)),
+        };
+        page(ui, area, t.where_is_the_game(), &help, |ui| {
+            widgets::line_of_buttons(ui, "game", |ui| {
+                self.button(ui, Kind::Primary, t.choose_game(), Action::Choose(Choice::Game));
+            });
         });
     }
 
@@ -246,9 +312,13 @@ impl View<'_> {
         let help = if system::can_drop_files() { t.add_help_drop() } else { t.add_help() };
         ui.add_enabled_ui(self.app.work().is_none(), |ui| {
             page(ui, area, t.add_first(), help, |ui| {
-                self.button(ui, Kind::Primary, t.choose_zip(), Action::Choose(Choice::TranslationZip));
-                self.button(ui, Kind::Secondary, t.choose_folder(), Action::Choose(Choice::TranslationFolder));
-                self.button(ui, Kind::Quiet, t.new_translation(), Action::New);
+                widgets::line_of_buttons(ui, "add", |ui| {
+                    self.button(ui, Kind::Primary, t.choose_zip(), Action::Choose(Choice::TranslationZip));
+                    self.button(ui, Kind::Secondary, t.choose_folder(), Action::Choose(Choice::TranslationFolder));
+                });
+                widgets::line_of_buttons(ui, "start", |ui| {
+                    self.button(ui, Kind::Quiet, t.new_translation(), Action::New);
+                });
             });
         });
     }
@@ -256,10 +326,14 @@ impl View<'_> {
     fn list(&mut self, ui: &mut Ui) {
         let (app, t) = (self.app, self.t);
         let (header, rows) = ui.max_rect().split_top_bottom_at_y(ui.max_rect().top() + HEADER);
-        let header = Rect::from_min_max(header.min + vec2(INSET, 0.0), header.max - vec2(10.0, 0.0));
+        let header = Rect::from_min_max(header.min + vec2(INSET, 0.0), header.max - vec2(8.0, 0.0));
         within(ui, header, |ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let add = theme::button(ui, Kind::Secondary, t.add());
+                let is_free = app.work().is_none();
+                let mut add = theme::button_if(ui, is_free, Kind::Secondary, t.add(), vec2(0.0, 36.0));
+                if !is_free {
+                    add = widgets::explain(add, t.wait());
+                }
                 widgets::menu(&add, RectAlign::BOTTOM_END, |ui| {
                     self.menu_item(ui, t.choose_zip(), Action::Choose(Choice::TranslationZip));
                     self.menu_item(ui, t.choose_folder(), Action::Choose(Choice::TranslationFolder));
@@ -267,17 +341,28 @@ impl View<'_> {
                     self.menu_item(ui, t.new_translation(), Action::New);
                 });
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    ui.add(Label::new(theme::strong(t.translations())).truncate());
+                    let title = ui.add(Label::new(theme::strong(t.translations())).truncate());
+                    widgets::is_a_title(&title, t.translations());
                 });
             });
         });
-        within(ui, rows.shrink2(vec2(8.0, 0.0)).with_max_y(rows.bottom() - 8.0), |ui| {
+        let area = rows.shrink2(vec2(8.0, 0.0)).with_max_y(rows.bottom() - 8.0);
+        let list = app.translations();
+        let selected = list.iter().position(|(location, _)| app.selected.as_ref() == Some(location));
+        Choices::show(ui, (Id::unique("translations"), area), (Role::ListBox, t.translations()), |ui, group| {
+            let moved = group.moved(ui, selected, list.len(), true);
             ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = ROW_GAP;
-                for (location, info) in app.translations() {
+                for (number, (location, info)) in list.iter().enumerate() {
                     let name = info.as_ref().map_or_else(|_| location.name(), |info| info.name.clone());
-                    let is_selected = app.selected.as_ref() == Some(location);
-                    if row(ui, &name, &self.line_about(info), is_selected).clicked() {
+                    let row = row(ui, &name, &self.line_about(info), selected == Some(number));
+                    if selected == Some(number) {
+                        group.mark(ui, &row, theme::INSIDE);
+                    }
+                    if moved == Some(number) {
+                        row.scroll_to_me(None);
+                    }
+                    if row.clicked() || moved == Some(number) {
                         self.actions.push(Action::Select(location.clone()));
                     }
                 }
@@ -318,18 +403,26 @@ impl View<'_> {
         };
         let area = ui.max_rect();
         let (text, bar) = area.split_top_bottom_at_y(area.bottom() - 68.0);
+        let list = ScrollArea::vertical().auto_shrink(false).id_salt(location);
+        // Away from the round corner.
+        let list = list.scroll_bar_rect(text.shrink2(vec2(0.0, 9.0)));
         within(ui, text.shrink2(vec2(6.0, 0.0)), |ui| {
-            ScrollArea::vertical().auto_shrink(false).id_salt(location).show(ui, |ui| {
-                Frame::new().inner_margin(vec2(INSET - 6.0, INSET - 4.0)).show(ui, |ui| match info {
+            list.show(ui, |ui| {
+                let margin = Margin { left: 14, right: 14, top: 16, bottom: 10 };
+                Frame::new().inner_margin(margin).show(ui, |ui| match info {
                     Ok(info) => self.about(ui, location, info),
                     Err(error) => {
-                        ui.add(Label::new(theme::title(location.name(), 17.0)).wrap());
-                        ui.add(Label::new(theme::body(self.t.error(error)).color(theme::BAD)).wrap());
+                        let title = ui.add(Label::new(theme::title(location.name(), 17.0)).wrap());
+                        widgets::is_a_title(&title, &location.name());
+                        readable(ui, theme::body(self.t.error(error)).color(theme::BAD));
                         if matches!(error, Error::NewerFormat(_)) {
                             widgets::link(ui, self.t.get_the_latest(), LATEST_VERSION);
                         }
                     }
                 });
+                if !self.is_behind {
+                    widgets::scroll_by_page(ui);
+                }
             });
         });
         ui.painter().hline(bar.x_range().shrink(1.0), bar.top(), (1.0, theme::LINE));
@@ -348,13 +441,14 @@ impl View<'_> {
                 self.button(ui, Kind::Secondary, &t.problems(problems.len()), Action::Review);
             }
             ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                ui.add(Label::new(theme::title(&info.name, 17.0)).wrap());
+                let title = ui.add(Label::new(theme::title(&info.name, 17.0)).wrap());
+                widgets::is_a_title(&title, &info.name);
                 ui.add(Label::new(theme::body(facts.join(" · "))).wrap());
             });
         });
         if !info.description.is_empty() {
             ui.add_space(4.0);
-            ui.add(Label::new(RichText::new(info.description.trim()).color(theme::TEXT)).wrap());
+            readable(ui, theme::body(info.description.trim()).color(theme::TEXT));
         }
         if let Some(address) = info.website.as_deref().filter(|address| is_web_address(address)) {
             widgets::link(ui, address, address);
@@ -364,9 +458,7 @@ impl View<'_> {
             None => {
                 ui.label(theme::body(t.checking()));
             }
-            Some(Err(error)) => {
-                ui.add(Label::new(theme::body(t.error(error)).color(theme::BAD)).wrap());
-            }
+            Some(Err(error)) => readable(ui, theme::body(t.error(error)).color(theme::BAD)),
             Some(Ok(report)) if is_empty(report) && report.problems.is_empty() => {
                 ui.add(Label::new(theme::body(t.nothing_translated())).wrap());
             }
@@ -390,23 +482,15 @@ impl View<'_> {
         let is_free = app.work().is_none();
         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
             if let Some(info) = info {
-                let has_failed = matches!(app.notice, Some(Notice::Failed(_) | Notice::Crashed));
-                let (kind, label) = match (app.state(), installed(app).filter(|other| is_same(info, other))) {
-                    (_, Some(other)) if other.version != info.version => (Kind::Primary, t.update()),
-                    (State::Translated(_), Some(_)) if !has_failed => (Kind::Secondary, t.install_again()),
-                    (_, Some(_)) => (Kind::Primary, t.install_again()),
-                    (_, None) => (Kind::Primary, t.install()),
-                };
+                let (kind, label) = self.what_to_install(info);
                 let has_content = matches!(app.report(location), Some(Ok(report)) if !is_empty(report));
-                ui.add_enabled_ui(is_free && has_content, |ui| {
-                    if theme::sized_button(ui, kind, label, theme::MAIN).clicked() {
-                        self.actions.push(Action::Install);
-                    }
-                });
+                if main_button(ui, is_free && has_content, kind, label).clicked() {
+                    self.actions.push(Action::Install);
+                }
             }
-            let mut quiet = vec![(t.open_folder(), Action::Open(location.path.clone()))];
-            if app.is_added(&location.path) {
-                quiet.push((t.forget(), Action::Forget(location.path.clone())));
+            let mut quiet = vec![(t.open_folder().to_owned(), Action::Open(location.path.clone()))];
+            if app.config.translations.iter().any(|added| location.path.starts_with(added)) {
+                quiet.push((t.forget().to_owned(), Action::Forget(location.path.clone())));
             }
             let gap = ui.spacing().item_spacing.x;
             let edit = info.map_or(0.0, |_| theme::button_width(ui, t.edit()) + gap);
@@ -418,27 +502,49 @@ impl View<'_> {
             let width = edit + if has_room { others } else { 36.0 };
             ui.add_space((ui.available_width() - width + margin).max(0.0));
             if info.is_some() {
-                ui.add_enabled_ui(is_free && location.is_folder(), |ui| {
-                    let edit = theme::button(ui, Kind::Secondary, t.edit()).on_disabled_hover_text(t.edit_help());
-                    if edit.clicked() {
-                        self.actions.push(Action::Edit(location.path.clone()));
-                    }
-                });
+                let is_ready = is_free && location.is_folder();
+                let edit = theme::button_if(ui, is_ready, Kind::Secondary, t.edit(), vec2(0.0, 36.0));
+                if edit.clicked() {
+                    self.actions.push(Action::Edit(location.path.clone()));
+                } else if !location.is_folder() {
+                    widgets::explain(edit, t.edit_help());
+                } else if !is_free {
+                    widgets::explain(edit, t.wait());
+                }
             }
             if has_room {
                 for (label, action) in quiet {
-                    let is_enabled = is_free || matches!(action, Action::Open(_));
-                    ui.add_enabled_ui(is_enabled, |ui| self.button(ui, Kind::Quiet, label, action));
+                    let is_ready = self.can(&action);
+                    let button = theme::button_if(ui, is_ready, Kind::Quiet, label, vec2(0.0, 36.0));
+                    if button.clicked() {
+                        self.actions.push(action);
+                    } else if !is_ready {
+                        widgets::explain(button, t.wait());
+                    }
                 }
             } else {
                 let more = widgets::icon_button(ui, Icon::More, t.more());
                 widgets::menu(&more, RectAlign::TOP_END, |ui| {
                     for (label, action) in quiet {
-                        self.menu_item(ui, label, action);
+                        self.menu_item(ui, &label, action);
                     }
                 });
             }
         });
+    }
+
+    /// The main button for a translation: how much it calls for a click, and what it does.
+    fn what_to_install(&self, info: &Info) -> (Kind, &'static str) {
+        let (app, t) = (self.app, self.t);
+        let Some(other) = installed(app).filter(|other| is_same(info, other)) else {
+            return (Kind::Primary, t.install());
+        };
+        let has_failed = matches!(app.notice, Some(Notice::Failed(_) | Notice::Crashed));
+        if info.version != other.version {
+            return (Kind::Primary, t.update());
+        }
+        let is_fine = matches!(app.state(), State::Translated(_)) && !has_failed;
+        (if is_fine { Kind::Secondary } else { Kind::Primary }, t.install_again())
     }
 
     /// The folder of the game, and the language of the window.
@@ -454,32 +560,43 @@ impl View<'_> {
                     ui.label(theme::small(t.game()));
                     ui.scope(|ui| {
                         ui.set_max_width(ui.available_width() - 110.0);
-                        ui.add(Label::new(theme::small(language::short(game.root())).color(theme::SOFT)).truncate());
+                        let folder = language::short(game.root());
+                        ui.add(Label::new(theme::small(folder).color(theme::SOFT)).truncate());
                     });
-                    ui.add_enabled_ui(app.work().is_none(), |ui| {
-                        let label = RichText::new(t.change()).small();
-                        if theme::button(ui, Kind::Quiet, label).clicked() {
-                            self.actions.push(Action::Choose(Choice::Game));
-                        }
-                    });
+                    let is_ready = app.work().is_none();
+                    let label = RichText::new(t.change()).small();
+                    let change = theme::button_if(ui, is_ready, Kind::Quiet, label, vec2(0.0, 36.0));
+                    let change = change.accessible_name(t.change_game());
+                    if change.clicked() {
+                        self.actions.push(Action::Choose(Choice::Game));
+                    } else if !is_ready {
+                        widgets::explain(change, t.wait());
+                    }
                 });
             });
         }
-        within(ui, right, |ui| {
-            ui.with_layout(line, |ui| {
-                ui.spacing_mut().item_spacing.x = 0.0;
-                for language in Language::ALL {
-                    if language_button(ui, LANGUAGES / 2.0, language, language == t).clicked() {
-                        self.actions.push(Action::Speak(language));
-                    }
+        let area = Rect::from_center_size(right.center(), vec2(LANGUAGES, 30.0));
+        let current = Language::ALL.iter().position(|&language| language == t);
+        let about = (Role::RadioGroup, t.window_language());
+        Choices::show(ui, (Id::unique("languages"), area), about, |ui, group| {
+            let moved = group.moved(ui, current, Language::ALL.len(), false);
+            for (number, language) in Language::ALL.into_iter().enumerate() {
+                let width = LANGUAGES / Language::ALL.len() as f32;
+                let place = Rect::from_min_size(area.min + vec2(width * number as f32, 0.0), vec2(width, 30.0));
+                let button = language_button(ui, place, language, language == t);
+                if language == t {
+                    group.mark(ui, &button, 8);
                 }
-            });
+                if button.clicked() || moved == Some(number) {
+                    self.actions.push(Action::Speak(language));
+                }
+            }
         });
     }
 
     fn button(&mut self, ui: &mut Ui, kind: Kind, label: &str, action: Action) {
         let response = match kind {
-            Kind::Primary => theme::sized_button(ui, kind, label, theme::MAIN),
+            Kind::Primary => main_button(ui, ui.is_enabled(), kind, label),
             _ => theme::button(ui, kind, label),
         };
         if response.clicked() {
@@ -487,12 +604,35 @@ impl View<'_> {
         }
     }
 
+    /// Whether nothing is in the way of an action: the work in progress leaves little to do.
+    fn can(&self, action: &Action) -> bool {
+        self.app.work().is_none() || matches!(action, Action::Open(_))
+    }
+
     fn menu_item(&mut self, ui: &mut Ui, label: &str, action: Action) {
-        let is_free = self.app.work().is_none();
-        if ui.add_enabled_ui(is_free, |ui| widgets::menu_item(ui, label)).inner.clicked() {
+        let item = ui.add_enabled_ui(self.can(&action), |ui| widgets::menu_item(ui, label)).inner;
+        if item.on_disabled_hover_text(self.t.wait()).clicked() {
             self.actions.push(action);
         }
     }
+}
+
+/// The button that does what the page is for. The keyboard goes there when it has no other place, and stays there
+/// during the work.
+fn main_button(ui: &mut Ui, is_ready: bool, kind: Kind, label: &str) -> Response {
+    let button = theme::button_if(ui, is_ready, kind, label, theme::MAIN);
+    if is_ready {
+        ui.data_mut(|data| data.insert_temp(app::main_button(), button.id));
+    }
+    button
+}
+
+/// A text to read, on lines that are not too long.
+fn readable(ui: &mut Ui, text: RichText) {
+    ui.scope(|ui| {
+        ui.set_max_width(READABLE.min(ui.available_width()));
+        ui.add(Label::new(text).wrap());
+    });
 }
 
 /// What the list says of a translation under its name, and its lamp if it has one.
@@ -504,25 +644,22 @@ struct Line {
 
 /// One line of the list of translations.
 fn row(ui: &mut Ui, name: &str, line: &Line, is_selected: bool) -> Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
-    response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_selected, format!("{name}, {}", line.text)));
-    let fill = match (is_selected, response.hovered()) {
-        (true, _) => theme::SELECTED,
-        (false, true) => theme::HOVERED,
-        (false, false) => theme::WELL,
-    };
-    ui.painter().rect_filled(rect, 10, fill);
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::CLICK);
+    let words = format!("{name}, {}", line.text);
+    widgets::is_an_option(&response, Role::ListBoxOption, &words, is_selected);
+    widgets::line_back(ui, &response, is_selected);
     let mut room = rect.width() - 24.0;
     if let Some(is_on) = line.lamp {
         room -= 24.0;
         lamp(ui, pos2(rect.right() - 20.0, rect.center().y), is_on);
     }
+    let mut is_cut = false;
     for (text, y) in [(theme::strong(name), 18.0), (theme::small(&line.text).color(line.color), 37.0)] {
         let text = WidgetText::from(text).into_galley(ui, Some(TextWrapMode::Truncate), room, TextStyle::Body);
+        is_cut |= text.elided;
         ui.painter().galley(rect.min + vec2(12.0, y - text.size().y / 2.0), text, theme::TEXT);
     }
-    theme::focus_ring_inside(ui, &response, 10);
-    response.on_hover_text(name)
+    if is_cut { response.on_hover_ui(|ui| _ = ui.label(format!("{name}\n{}", line.text))) } else { response }
 }
 
 /// What a translation is, in a few words.
@@ -530,39 +667,39 @@ fn about(info: &Info) -> String {
     format!("{} · {}", language::own_name(&info.language), info.version)
 }
 
-/// The largest size that lets a title fit in its room.
-fn largest(ui: &Ui, title: &str, usual: f32, room: f32) -> f32 {
-    let width = |size: f32| {
-        ui.painter().layout_no_wrap(title.to_owned(), FontId::new(size, theme::display()), theme::TEXT).size().x
-    };
-    [usual, 40.0, 32.0, 26.0].into_iter().find(|&size| size <= usual && width(size) <= room).unwrap_or(21.0)
+/// A title as large as its room lets it be.
+fn largest(ui: &Ui, title: &str, (usual, room): (f32, f32), color: Color32, runs: bool) -> LayoutJob {
+    let sizes = [usual, 40.0, 32.0, 26.0].into_iter().filter(|&size| size <= usual);
+    let mut titles = sizes.map(|size| theme::headline(ui, title, size, color, runs));
+    let fitting = titles.find(|title| ui.painter().layout_job(title.clone()).size().x <= room);
+    fitting.unwrap_or_else(|| theme::headline(ui, title, 21.0, color, runs))
 }
 
 /// A line of the report: a name, a gauge and a number.
 fn measure(ui: &mut Ui, name: &str, share: f32, value: &str) {
     const NAME: f32 = 92.0;
-    let line = vec2(ui.available_width(), 25.0);
+    let line = vec2(ui.available_width(), 24.0);
     ui.allocate_ui_with_layout(line, Layout::left_to_right(Align::Center), |ui| {
         let start = ui.cursor().left();
         ui.label(theme::body(name));
         ui.add_space((start + NAME - ui.cursor().left()).max(0.0));
-        theme::gauge(ui, vec2((ui.available_width() - 60.0).max(40.0), 9.0), share);
+        theme::gauge(ui, vec2((ui.available_width() - 60.0).max(40.0), 10.0), share);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(theme::strong(value)));
     });
 }
 
-fn language_button(ui: &mut Ui, width: f32, language: Language, is_current: bool) -> Response {
+fn language_button(ui: &mut Ui, rect: Rect, language: Language, is_current: bool) -> Response {
     let color = if is_current { theme::TEXT } else { theme::FAINT };
     let text = WidgetText::from(RichText::new(language.code()).small().color(color));
     let text = text.into_galley(ui, None, f32::INFINITY, TextStyle::Small);
-    let (rect, response) = ui.allocate_exact_size(vec2(width, 30.0), Sense::click());
-    response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_current, language.name()));
-    if is_current || response.hovered() {
-        ui.painter().rect_filled(rect, 8, if is_current { theme::SELECTED } else { theme::HOVERED });
+    let response = ui.interact(rect, Id::unique(("language", language.code())), Sense::CLICK);
+    response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, is_current, language.name()));
+    let touched = theme::touched(ui, &response, theme::HOVERED);
+    if let Some(fill) = if is_current { Some(theme::SELECTED) } else { touched } {
+        ui.painter().rect_filled(rect, 8, fill);
     }
     ui.painter().galley(rect.center() - text.size() / 2.0, text, color);
-    theme::focus_ring(ui, &response, 7);
-    response.on_hover_text(language.name())
+    response.on_hover_ui(|ui| _ = ui.label(language.name()))
 }
 
 /// Covers the window while a file is held above it.
@@ -592,12 +729,21 @@ fn is_empty(report: &Report) -> bool {
     report.coverage().translated == 0 && report.pictures == 0
 }
 
-/// What went wrong the last time, and what to do about it.
-fn failure(t: Language, notice: &Notice) -> Option<[String; 2]> {
-    match notice {
-        Notice::Installed => None,
-        Notice::Failed(error) => Some(t.failure(error)),
-        Notice::Crashed => Some([t.crashed(), t.crashed_help()].map(str::to_owned)),
+/// What is said of the last thing that was done, in the place of the state of the game.
+struct Message {
+    words: [String; 2],
+    is_bad: bool,
+}
+
+impl Message {
+    fn of(t: Language, notice: &Notice) -> Option<Self> {
+        let (words, is_bad) = match notice {
+            // The state of the game says it.
+            Notice::Installed => return None,
+            Notice::Failed(error) => (t.failure(error), true),
+            Notice::Crashed => ([t.crashed(), t.crashed_help()].map(str::to_owned), true),
+        };
+        Some(Self { words, is_bad })
     }
 }
 

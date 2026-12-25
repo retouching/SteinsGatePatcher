@@ -5,7 +5,7 @@ use std::pin::Pin;
 use std::process::Command;
 use std::sync::mpsc::{Receiver, channel};
 
-use eframe::egui::Context;
+use eframe::egui::{Context, Id, ViewportCommand};
 
 use crate::theme;
 
@@ -76,6 +76,21 @@ pub fn open_folder(path: &Path) {
     if let Ok(mut child) = Command::new(program).arg(folder).spawn() {
         // Wait for it, or it would stay as a zombie process.
         std::thread::spawn(move || child.wait());
+    }
+}
+
+/// The window takes all of a small screen when it opens: its bottom would go under the bar of the desktop.
+pub fn fit_a_small_screen(ctx: &Context) {
+    /// Height that the usual window needs, with its title and the bar of the desktop.
+    const ENOUGH: f32 = 820.0;
+    let known = Id::unique("screen");
+    // The size of the screen comes with the first pictures.
+    let Some(screen) = ctx.input(|input| input.viewport().monitor_size) else { return };
+    if ctx.data(|data| data.get_temp::<()>(known)).is_none() {
+        ctx.data_mut(|data| data.insert_temp(known, ()));
+        if screen.y < ENOUGH {
+            ctx.send_viewport_cmd(ViewportCommand::Maximized(true));
+        }
     }
 }
 
