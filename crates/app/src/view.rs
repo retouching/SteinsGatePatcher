@@ -72,7 +72,8 @@ impl App {
             Id::unique("studio"),
             is_in_studio,
             theme::time(ui.ctx(), 0.3),
-            if is_in_studio { easing::cubic_out } else { easing::cubic_in },
+            // egui turns the curve around on the way back.
+            easing::cubic_out,
         );
         let room = window.height() - Status::of(content(window)).height - LEAST - FOOTER;
         let glass = Meter::glass(content(window).width(), room.min(window.height() * 0.36));
@@ -97,7 +98,10 @@ impl App {
         }
 
         let t = self.language;
-        ui.data_mut(|data| data.remove::<Id>(app::main_button()));
+        ui.data_mut(|data| {
+            data.remove::<(Id, bool)>(app::main_button());
+            data.remove::<Id>(app::list_of_translations());
+        });
         // Escape closes what is in front, one thing at a time.
         let is_behind = self.dialog.is_some() || Popup::is_any_open(ui.ctx());
         let mut actions = if let Some(studio) = self.open_studio() {
@@ -214,7 +218,9 @@ impl View<'_> {
     }
 
     fn panel(&mut self, ui: &mut Ui, above: Rect, found: &Found) {
-        let message = self.app.notice.as_ref().and_then(|notice| Message::of(self.t, notice));
+        // A file dropped during the work can be refused: the message waits for its end.
+        let notice = self.app.notice.as_ref().filter(|_| self.app.work().is_none());
+        let message = notice.and_then(|notice| Message::of(self.t, notice));
         let has_status = found.game.is_some() || message.is_some();
         // In its own part: the button of a message must not take the keyboard away from what is under it.
         let status = if has_status { within(ui, above, |ui| self.status(ui, above, message)) } else { 20.0 };
@@ -295,7 +301,7 @@ impl View<'_> {
         let height = detail.size().y;
         let one_line = height / detail.rows.len().max(1) as f32;
         let below = Rect::from_min_size(area.left_top() + vec2(0.0, place.detail), vec2(room, height));
-        within(ui, below, |ui| ui.add(Label::new(detail)));
+        within(ui, below, |ui| ui.add(Label::new(detail).selectable(is_a_message)));
         place.height + (height - one_line).round()
     }
 
@@ -388,7 +394,12 @@ impl View<'_> {
         let area = rows.shrink2(vec2(8.0, 0.0)).with_max_y(rows.bottom() - 8.0);
         let list = app.translations();
         let selected = list.iter().position(|(location, _)| app.selected.as_ref() == Some(location));
+        // What was just added can be at the end of a long list.
+        let last = Id::unique("last selected");
+        let is_new = ui.data(|data| data.get_temp::<Option<Location>>(last)).as_ref() != Some(&app.selected);
+        ui.data_mut(|data| data.insert_temp(last, app.selected.clone()));
         Choices::show(ui, (Id::unique("translations"), area), (Role::ListBox, t.translations()), |ui, group| {
+            ui.data_mut(|data| data.insert_temp(app::list_of_translations(), group.id()));
             let moved = group.moved(ui, selected, list.len(), Way::Down);
             ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = ROW_GAP;
@@ -398,7 +409,7 @@ impl View<'_> {
                     if selected == Some(number) {
                         group.mark(ui, &row, theme::INSIDE);
                     }
-                    if moved == Some(number) {
+                    if moved == Some(number) || is_new && selected == Some(number) {
                         row.scroll_to_me(None);
                     }
                     if row.clicked() || moved == Some(number) {
@@ -412,18 +423,22 @@ impl View<'_> {
     /// What the list says of a translation.
     fn line_about(&self, location: &Location, info: &Result<Info, Error>) -> Line {
         let (app, t) = (self.app, self.t);
-        let about = |info: &Info| {
-            let facts = format!("{} · {}", language::own_name(&info.language), info.version);
-            if location.is_folder() { format!("{facts} · {}", t.a_draft()) } else { facts }
+        let about = |info: &Info| format!("{} · {}", language::own_name(&info.language), info.version);
+        let line = |text: &str, color, lamp| {
+            let mut words = vec![text.to_owned()];
+            words.extend(location.is_folder().then(|| t.a_draft().to_owned()));
+            let mut others = app.translations().iter().filter_map(|(place, info)| Some((place, info.as_ref().ok()?)));
+            let has_a_twin = |info| others.any(|other| are_twins((location, info), other));
+            words.extend(info.as_ref().ok().is_some_and(has_a_twin).then(|| location.name()));
+            Line { text: words.join(" · "), color, lamp }
         };
-        let line = |text: &str, color, lamp| Line { text: text.to_owned(), color, lamp };
         let info = match info {
             Ok(info) => info,
             Err(Error::NewerFormat(_)) => return line(t.too_recent(), theme::BAD, None),
             Err(_) => return line(t.unreadable(), theme::BAD, None),
         };
         match (app.work(), app.state()) {
-            (Some((Job::Install(_, _, new), _)), _) if is_same(info, new) => {
+            (Some((Job::Install(_, _, new), _)), _) if is_same_version(info, new) => {
                 line(t.is_installing(), theme::FAINT, Some(false))
             }
             // Nothing is whole in the game while it changes.
@@ -559,7 +574,7 @@ impl View<'_> {
             ui.add_space((ui.available_width() - width + margin).max(0.0));
             if info.is_some() {
                 let edit = theme::button_if(ui, is_free, Kind::Secondary, t.edit(), vec2(0.0, 36.0));
-                if edit.clicked() {
+                if is_one_click(&edit) {
                     self.actions.push(Action::Edit(location.clone()));
                 } else if !is_free {
                     widgets::explain(edit, t.wait());
@@ -569,7 +584,7 @@ impl View<'_> {
                 for (label, action) in quiet {
                     let is_ready = self.can(&action);
                     let button = theme::button_if(ui, is_ready, Kind::Quiet, label, vec2(0.0, 36.0));
-                    if button.clicked() {
+                    if is_one_click(&button) {
                         self.actions.push(action);
                     } else if !is_ready {
                         widgets::explain(button, t.wait());
@@ -658,9 +673,10 @@ impl View<'_> {
     fn button(&mut self, ui: &mut Ui, kind: Kind, label: &str, action: Action) {
         let response = match kind {
             Kind::Primary => main_button(ui, ui.is_enabled(), kind, label),
-            _ => theme::button(ui, kind, label),
+            // A button that takes the place of another one does not take its keyboard.
+            _ => ui.push_id(label, |ui| theme::button(ui, kind, label)).inner,
         };
-        if response.clicked() {
+        if is_one_click(&response) {
             self.actions.push(action);
         }
     }
@@ -685,17 +701,21 @@ impl View<'_> {
 /// during the work.
 fn main_button(ui: &mut Ui, is_ready: bool, kind: Kind, label: &str) -> Response {
     let button = theme::button_if(ui, is_ready, kind, label, theme::MAIN);
-    if is_ready {
-        ui.data_mut(|data| data.insert_temp(app::main_button(), button.id));
-    }
+    ui.data_mut(|data| data.insert_temp(app::main_button(), (button.id, is_ready)));
     button
+}
+
+/// The second click of a double-click can fall on what has just come there.
+pub fn is_one_click(button: &Response) -> bool {
+    button.clicked() && !button.double_clicked() && !button.triple_clicked()
 }
 
 /// A text to read, on lines that are not too long.
 fn readable(ui: &mut Ui, text: RichText) {
     ui.scope(|ui| {
         ui.set_max_width(READABLE.min(ui.available_width()));
-        ui.add(Label::new(text).wrap());
+        // An error can be sent to the author.
+        ui.add(Label::new(text).wrap().selectable(true));
     });
 }
 
@@ -724,6 +744,12 @@ fn row(ui: &mut Ui, name: &str, line: &Line, is_selected: bool) -> Response {
         ui.painter().galley(rect.min + vec2(12.0, y - text.size().y / 2.0), text, theme::TEXT);
     }
     if is_cut { response.on_hover_ui(|ui| _ = ui.label(format!("{name}\n{}", line.text))) } else { response }
+}
+
+/// Whether two translations of the list are the same version of the same one, and both files or both drafts: only
+/// their names in the folders tell them apart.
+fn are_twins((place, info): (&Location, &Info), (other, theirs): (&Location, &Info)) -> bool {
+    place != other && place.is_folder() == other.is_folder() && is_same_version(info, theirs)
 }
 
 /// A title as large as its room lets it be.
@@ -811,6 +837,7 @@ impl Message {
             Notice::Installed => return None,
             Notice::Failed(error) | Notice::Unread(error) => (t.failure(error), true),
             Notice::Crashed => ([t.crashed(), t.crashed_help()].map(str::to_owned), true),
+            Notice::NoChooser => ([t.no_chooser(), t.no_chooser_help()].map(str::to_owned), true),
             Notice::Forgotten { places, count } => (t.forgotten(*count, places), false),
         };
         Some(Self { words, is_bad })

@@ -1,0 +1,138 @@
+//! What the page of the translations does with quick hands, unexpected files and bad luck.
+
+use super::*;
+use crate::app::Action;
+
+/// Clicks twice on a place, as someone who opens a file does.
+fn double_click(window: &mut Harness<'_, App>, place: Pos2) {
+    window.hover_at(place);
+    window.run_steps(3);
+    for pressed in [true, false, true, false] {
+        let (button, modifiers) = (PointerButton::Primary, Modifiers::NONE);
+        window.event(Event::PointerButton { pos: place, button, pressed, modifiers });
+        window.run_steps(6);
+    }
+    window.run_steps(10);
+}
+
+/// The second click falls on the button that has just come there, and must do nothing.
+#[test]
+fn a_double_click_is_one_answer() {
+    let bench = Bench::new();
+    let names = ["Esperanto", "Lojban"];
+    let translations = names.map(|name| testing::translation(&bench.folder, name, SCENE).path);
+    // Real hands and a real clock: a picture of the window lasts 20 ms.
+    let mut window = open_at(bench.app(Language::English, translations.to_vec()), USUAL, true, 0.02);
+    settle(&mut window);
+    click(&mut window, "Install");
+    settle(&mut window);
+    window.get_by_label_contains("Lojban, ").click();
+    settle(&mut window);
+    click(&mut window, "Remove from the list");
+    settle(&mut window);
+    let is_installed = |window: &Harness<'_, App>| matches!(window.state().state(), State::Translated(_));
+    let place = window.get_by_label("Put it back").rect().center();
+    double_click(&mut window, place);
+    settle(&mut window);
+    assert_eq!(window.state().translations().len(), 2);
+    assert!(is_installed(&window), "the original came back with the second click");
+
+    click(&mut window, "Edit the texts");
+    wait_for_the_studio(&mut window);
+    click(&mut window, "Enlarge the screen");
+    // The button, before the screen that says the same.
+    let place = window.query_all_by_label("Reduce (Esc)").next().unwrap().rect().center();
+    double_click(&mut window, place);
+    assert!(window.state().is_in_studio && !studio(&window).is_large);
+}
+
+#[test]
+fn every_translation_that_left_the_list_can_come_back() {
+    let bench = Bench::new();
+    let names = ["Esperanto", "Lojban", "Volapük"];
+    let translations = names.map(|name| testing::translation(&bench.folder, name, SCENE).path);
+    let mut window = open(bench.app(Language::English, translations.to_vec()), USUAL, true);
+    settle(&mut window);
+    for _ in 0..2 {
+        click(&mut window, "Remove from the list");
+        settle(&mut window);
+    }
+    click(&mut window, "Put them back");
+    settle(&mut window);
+    assert_eq!(window.state().translations().len(), 3);
+}
+
+#[test]
+fn what_is_dropped_during_the_work_waits_for_its_end() {
+    let bench = Bench::new();
+    let [first, second] = ["Esperanto", "Lojban"].map(|name| testing::translation(&bench.folder, name, SCENE).path);
+    let mut window = open(bench.app(Language::English, vec![first]), USUAL, true);
+    settle(&mut window);
+    let ctx = window.ctx.clone();
+    window.state_mut().act(&ctx, Action::Install);
+    window.step();
+    // One of the two is not a translation. The other one still comes in the list.
+    let wrong = bench.folder.path.join("picture.jpg");
+    std::fs::write(&wrong, "hello").unwrap();
+    for path in [wrong, second] {
+        window.input_mut().dropped_files.push(Arc::new(Dropped(path)));
+    }
+    window.step();
+    settle(&mut window);
+    assert!(matches!(window.state().state(), State::Translated(_)));
+    assert_eq!(window.state().selected.as_ref().unwrap().name(), "Lojban");
+    window.get_by_label("This is not a translation");
+}
+
+/// The folder of the game is asked for, and there can be a translation in it.
+#[test]
+fn takes_the_folder_of_the_game() {
+    let bench = Bench::new();
+    let root = bench.game.root().to_owned();
+    let inside = root.join("Esperanto");
+    copy_folder(&testing::translation(&bench.folder, "Esperanto", SCENE).path, &inside);
+    let mut config = Config::default();
+    config.language = Some(Language::English);
+    let mut window = open(App::new(config), USUAL, true);
+    settle(&mut window);
+    if window.state().game().is_some() {
+        // The computer that runs this test has the real one.
+        return;
+    }
+    let nothing = bench.folder.path.join("nothing");
+    std::fs::create_dir(&nothing).unwrap();
+    drop_on(&mut window, &nothing);
+    window.get_by_label("The game was not found here");
+    drop_on(&mut window, &root);
+    settle(&mut window);
+    assert_eq!(window.state().game().unwrap().root(), root);
+    assert_eq!(window.state().translations().len(), 1);
+}
+
+/// The list of problems follows the files, down to the last one.
+#[test]
+fn the_list_of_problems_closes_with_the_last_one() {
+    let bench = Bench::new();
+    let wrong = SCENE.replace("“Qui est là ?”", "“Qui {em}est là ?”");
+    let translation = testing::translation(&bench.folder, "Esperanto", &wrong);
+    let mut window = open(bench.app(Language::English, vec![translation.path]), USUAL, true);
+    settle(&mut window);
+    click(&mut window, "1 problem");
+    assert!(matches!(window.state().dialog, Some(Dialog::Problems)));
+    bench.folder.write("Esperanto/text/story/SG00_01.po", SCENE);
+    window.event(Event::WindowFocused(true));
+    settle(&mut window);
+    assert!(window.state().dialog.is_none());
+}
+
+#[test]
+fn asks_about_the_details_before_it_closes() {
+    let bench = Bench::new();
+    let mut window = open_the_studio(&bench, SCENE, USUAL);
+    choose_in_the_menu(&mut window, "Details…");
+    window.get_by_label("Authors").focus();
+    window.run_steps(2);
+    write(&mut window, "Okabe");
+    assert!(is_kept_open(&mut window));
+    assert!(tells(&window, "Save the changes?"));
+}

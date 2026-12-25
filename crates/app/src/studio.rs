@@ -103,6 +103,8 @@ pub enum Message {
     Refused(ProblemKind),
     /// Several pictures cannot take the place of one.
     TooManyPictures,
+    /// This desktop has no file chooser.
+    NoChooser,
     /// A file was written.
     Written(PathBuf),
     /// The picture of the game is back, or another one came, in the place of this one.

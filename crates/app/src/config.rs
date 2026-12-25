@@ -31,6 +31,9 @@ pub struct Config {
     /// Where the studio keeps its drafts. A translation is written there, and only goes in a file to be shared.
     #[serde(skip)]
     pub drafts: PathBuf,
+    /// The last change could not be saved: the file is older than this.
+    #[serde(skip)]
+    is_ahead: bool,
 }
 
 impl Config {
@@ -42,10 +45,12 @@ impl Config {
         config
     }
 
-    /// Reads the settings again: an agent may have changed them. They stay as they are if the file cannot be read.
+    /// Reads the settings again: an agent may have changed them. They stay as they are if the file cannot be read, or
+    /// if it is older than them.
     pub fn renew(&mut self) {
-        let Some(text) = self.file.as_ref().and_then(|file| fs::read_to_string(file).ok()) else { return };
-        let read = toml::from_str(&text).unwrap_or_default();
+        let Some(file) = self.file.as_ref().filter(|_| !self.is_ahead) else { return };
+        let text = fs::read_to_string(file).unwrap_or_default();
+        let Some(read) = toml::from_str::<Self>(&text).ok().filter(|_| !text.is_empty()) else { return };
         *self = Self { file: self.file.take(), drafts: std::mem::take(&mut self.drafts), ..read };
     }
 
@@ -57,13 +62,12 @@ impl Config {
         self.save();
     }
 
-    /// Losing the settings is no reason to disturb the player: errors are left aside.
-    fn save(&self) {
-        let (Some(file), Ok(text)) = (&self.file, toml::to_string(self)) else { return };
+    /// Losing the settings is no reason to disturb the player: they then last as long as the window.
+    fn save(&mut self) {
+        let Some(file) = &self.file else { return };
         let draft = file.with_extension("tmp");
-        if fs::write(&draft, text).is_ok() {
-            let _ = fs::rename(draft, file);
-        }
+        let write = |text| fs::write(&draft, text).and_then(|()| fs::rename(&draft, file)).is_ok();
+        self.is_ahead = !toml::to_string(self).is_ok_and(write);
     }
 
     /// The game that the player chose, or the one of the Steam libraries.
@@ -231,6 +235,28 @@ mod tests {
         assert_eq!(read, config);
         assert_eq!(read.last(Path::new("/home/me/fr")), Some(("tips", 12)));
         assert_eq!(toml::from_str::<Config>("translations = []").unwrap(), Config::default());
+    }
+
+    /// Nobody is told that the settings cannot be saved: they must at least last as long as the window.
+    #[test]
+    fn keeps_what_the_disk_refuses() {
+        let folder = Folder::temporary();
+        let file = folder.path.join("config.toml");
+        let mut config = Config { file: Some(file.clone()), ..Config::default() };
+        // A folder is in the way of the file.
+        fs::create_dir(&file).unwrap();
+        config.add(Path::new("/home/me/one.sgpatch"));
+        config.renew();
+        assert_eq!(config.translations.len(), 1);
+        fs::remove_dir(&file).unwrap();
+        config.add(Path::new("/home/me/two.sgpatch"));
+        config.renew();
+        assert_eq!(config.translations.len(), 2);
+        assert!(fs::read_to_string(&file).unwrap().contains("one.sgpatch"));
+        // A file that someone broke by hand says nothing.
+        fs::write(&file, "translations = [").unwrap();
+        config.renew();
+        assert_eq!(config.translations.len(), 2);
     }
 
     #[test]

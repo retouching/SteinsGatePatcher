@@ -53,7 +53,8 @@ pub fn show_name(response: Response, name: &str) -> Response {
 
 /// egui only shows these words to the mouse.
 fn show_to_the_keyboard(response: &Response, words: &str) {
-    if theme::has_keyboard(response) && !response.hovered() && !Popup::is_any_open(&response.ctx) {
+    let is_free = !response.hovered() && !response.clicked() && !Popup::is_any_open(&response.ctx);
+    if theme::has_keyboard(response) && is_free {
         // Not the id that egui gives to it: the menu of the same button would have it too.
         let id = response.id.with("words for the keyboard");
         Popup::from_response(response).id(id).kind(PopupKind::Tooltip).show(|ui| {
@@ -150,6 +151,10 @@ impl Choices {
         self.group.has_focus()
     }
 
+    pub fn id(&self) -> Id {
+        self.group.id
+    }
+
     /// The new choice among `count`, if a key asks for one. The keys go along the choices.
     pub fn moved(&self, ui: &Ui, current: Option<usize>, count: usize, way: Way) -> Option<usize> {
         /// Lines that a whole page goes over.
@@ -228,7 +233,7 @@ pub fn case_front(ui: &Ui, rect: Rect) {
 /// Both give what takes the keyboard first, if they have it. Returns whether the player leaves the dialog.
 pub fn dialog(
     ui: &Ui,
-    title: &str,
+    (about, title): (&str, &str),
     width: f32,
     content: impl FnOnce(&mut Ui) -> Option<Response>,
     buttons: impl FnOnce(&mut Ui) -> Option<Response>,
@@ -240,7 +245,7 @@ pub fn dialog(
         .corner_radius(18)
         .inner_margin(24.0)
         .shadow(ui.visuals().window_shadow);
-    let id = Id::unique(title);
+    let id = Id::unique(("dialog", about));
     let modal = Modal::new(id).area(Modal::default_area(id).accessible_name(title));
     let modal = modal.frame(frame).backdrop_color(theme::SHADE);
     let response = modal.show(ui.ctx(), |ui| {
@@ -264,11 +269,19 @@ pub fn dialog(
     remember(ui, response.response.id.with("height"), response.response.rect.height());
     let was_there = ui.memory(|memory| memory.areas().visible_last_frame(&response.response.layer_id));
     // The keyboard never leaves the dialog: Escape can take it away from a field without closing anything.
+    // It goes back to where it was, unless something else comes first now.
+    let now_on = ui.memory(Memory::focused);
     // On the way from the last control to the first one, nothing has it either.
     let is_on_its_way = ui.input(|input| input.key_pressed(Key::Tab));
-    let is_lost = ui.memory(|memory| memory.focused().is_none()) && !is_on_its_way && !Popup::is_any_open(ui.ctx());
-    if let Some(first) = response.inner.as_ref().filter(|_| !was_there || is_lost) {
-        first.request_focus();
+    let is_lost = now_on.is_none() && !is_on_its_way && !Popup::is_any_open(ui.ctx());
+    let kept = response.response.id.with("keyboard");
+    if let Some(first) = response.inner.as_ref() {
+        let (last_first, last_on) = ui.data(|data| data.get_temp::<(Id, Id)>(kept)).unwrap_or((first.id, first.id));
+        let wanted = if was_there && last_first == first.id { last_on } else { first.id };
+        if !was_there || is_lost {
+            ui.memory_mut(|memory| memory.request_focus(wanted));
+        }
+        ui.data_mut(|data| data.insert_temp(kept, (first.id, now_on.filter(|_| was_there).unwrap_or(wanted))));
     }
     response.should_close()
 }
@@ -876,9 +889,12 @@ pub fn field(ui: &mut Ui, name: &str, wrong: Option<&str>, edit: TextEdit<'_>) -
     if let Some(wrong) = wrong {
         above.append(&format!(" {wrong}"), 4.0, format(theme::BAD));
     }
-    let name = ui.label(above);
+    let name = ui.add(Label::new(above).sense(Sense::CLICK));
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::hover());
     let response = write_line(ui, rect, (12, 12), wrong.is_some(), edit).labelled_by(name.id);
+    if name.clicked() {
+        response.request_focus();
+    }
     ui.add_space(4.0);
     response
 }

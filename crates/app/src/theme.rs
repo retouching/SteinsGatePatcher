@@ -66,7 +66,13 @@ pub fn install(ctx: &Context) {
     }));
     ctx.set_theme(egui::Theme::Dark);
     // A notch of the wheel moves the list of texts by two whole lines.
-    ctx.options_mut(|options| options.input_options.line_scroll_speed = 60.0);
+    ctx.options_mut(|options| {
+        options.input_options.line_scroll_speed = 60.0;
+        // That of Windows.
+        options.input_options.max_double_click_delay = 0.5;
+        // A slow press is a click too, as in the other programs.
+        options.input_options.max_click_duration = f64::INFINITY;
+    });
     ctx.all_styles_mut(|style| {
         style.text_styles = [
             (TextStyle::Heading, FontId::new(21.0, display())),

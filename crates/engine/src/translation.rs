@@ -3,7 +3,7 @@
 
 use std::cell::RefCell;
 use std::fs::{self, File};
-use std::io::{BufReader, Cursor, Read, Write};
+use std::io::{BufRead, BufReader, Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -291,8 +291,18 @@ fn is_hidden(path: &Path) -> bool {
 }
 
 fn open_zip(path: &Path) -> Result<ZipArchive<BufReader<File>>> {
-    let file = BufReader::new(File::open(path).at(path)?);
-    ZipArchive::new(file).map_err(|_| Error::NotATranslation(path.to_owned()))
+    /// First bytes of every zip file.
+    const SIGNATURE: &[u8] = b"PK";
+    let mut file = BufReader::new(File::open(path).at(path)?);
+    let is_zip = file.fill_buf().is_ok_and(|start| start.starts_with(SIGNATURE));
+    ZipArchive::new(file).map_err(|error| {
+        // Most often a download that was cut short.
+        if is_zip {
+            Error::BadTranslation { file: path.display().to_string(), reason: error.to_string() }
+        } else {
+            Error::NotATranslation(path.to_owned())
+        }
+    })
 }
 
 /// Path of a zip entry. Some Windows tools write it with `\`.
@@ -397,6 +407,10 @@ mod tests {
 
         folder.write("not.sgpatch", "hello");
         assert!(matches!(find(&folder.path.join("not.sgpatch")), Err(Error::NotATranslation(_))));
+        // A download that was cut short.
+        let whole = folder.read("fr.sgpatch");
+        folder.write("cut.sgpatch", &whole[..whole.len() * 9 / 10]);
+        assert!(matches!(find(&folder.path.join("cut.sgpatch")), Err(Error::BadTranslation { .. })));
     }
 
     #[test]

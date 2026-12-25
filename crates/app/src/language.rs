@@ -43,10 +43,10 @@ texts! {
     restore: "Restore the original", "Remettre la version originale";
 
     where_is_the_game: "Where is STEINS;GATE?", "Où est STEINS;GATE ?";
-    where_help: "It is not in your Steam libraries. Choose the folder that contains Game.exe.",
-        "Il n’est pas dans vos bibliothèques Steam. Choisissez le dossier qui contient Game.exe.";
-    where_help_drop: "It is not in your Steam libraries. Choose the folder that contains Game.exe, or drop it here.",
-        "Il n’est pas dans vos bibliothèques Steam. Choisissez le dossier qui contient Game.exe, ou déposez-le ici.";
+    where_help: "It was not found in your Steam libraries. Choose the folder that contains Game.exe.",
+        "Il n’a pas été trouvé dans vos bibliothèques Steam. Choisissez le dossier qui contient Game.exe.";
+    where_help_drop: "It was not found in your Steam libraries. Choose the folder that contains Game.exe, or drop it here.",
+        "Il n’a pas été trouvé dans vos bibliothèques Steam. Choisissez le dossier qui contient Game.exe, ou déposez-le ici.";
     drop_the_game: "Drop the folder of the game here", "Déposez le dossier du jeu ici";
     drop_the_game_help: "The one that contains Game.exe.", "Celui qui contient Game.exe.";
     game: "Game", "Jeu";
@@ -88,6 +88,9 @@ texts! {
     crashed: "SteinsGatePatcher ran into a bug", "SteinsGatePatcher a rencontré un bug";
     crashed_help: "The operation stopped. Press F5 to look at the game again.",
         "L’opération s’est arrêtée. Appuyez sur F5 pour examiner le jeu à nouveau.";
+    no_chooser: "The file chooser does not open", "Le sélecteur de fichiers ne s’ouvre pas";
+    no_chooser_help: "This desktop has none. Install zenity or xdg-desktop-portal-gtk, then try again.",
+        "Ce bureau n’en a pas. Installez zenity ou xdg-desktop-portal-gtk, puis réessayez.";
     already_open: "SteinsGatePatcher is already open", "SteinsGatePatcher est déjà ouvert";
     already_open_help: "Use the other window. Once it is closed, this one takes over.",
         "Utilisez l’autre fenêtre. Une fois qu’elle est fermée, celle-ci prend le relais.";

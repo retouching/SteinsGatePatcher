@@ -184,10 +184,12 @@ fn scripts_of_the_phone() -> [(&'static str, Vec<u8>); 3] {
     let mails = [mail(1, 1254, [109, 110, 111]), mail(0, 1301, [108, 112, 113])].concat();
     let mails = script(&[(90, mails)], &numbered(114, &texts, fixed));
 
-    let texts =
-        [(6, "No Data"), (32, "Science"), (33, "IBN 5100"), (34, "An old computer."), (35, "SERN"), (36, "They know.")];
+    let texts = [(6, "No Data"), (32, "Science"), (33, "IBN 5100"), (34, "An old computer."), (35, "SERN")];
     let words = vec![1, 32, 33, 33, 33, 34, 1, 32, 35, 35, 35, 36, 255];
-    let words = script(&[(3, words)], &numbered(37, &texts, p));
+    let mut strings = numbered(37, &texts, p);
+    let colored = [&[4, 0x82, 0, 0][..], &letters("know", p), &[4, 0x80, 0, 0]].concat();
+    strings[36] = [letters("They ", p), colored, plain(".", p)].concat();
+    let words = script(&[(3, words)], &strings);
 
     // Only the first page has lines.
     let texts = [(0, "294 JOHN TITOR"), (2, "  I came from"), (3, "  the year 2036."), (6, "295 Anonymous")];

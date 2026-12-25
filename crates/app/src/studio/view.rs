@@ -18,6 +18,7 @@ use crate::language::Language;
 use crate::meter::Meter;
 use crate::system::Choice;
 use crate::theme::{self, Kind};
+use crate::view::is_one_click;
 use crate::widgets::{self, Icon, caption, choice, icon_alone, icon_button, within, within_color};
 
 /// Height of the bar at the top of the window, and width of the tubes that stand there.
@@ -118,7 +119,7 @@ impl View<'_> {
                 }
                 let is_ready = self.studio.has_content();
                 let install = theme::button_if(ui, is_ready, Kind::Secondary, t.install(), vec2(0.0, 36.0));
-                if install.clicked() {
+                if is_one_click(&install) {
                     self.actions.push(Action::InstallProject);
                 } else if !is_ready {
                     widgets::explain(install, t.nothing_translated());
@@ -190,6 +191,7 @@ impl View<'_> {
             Message::NotExported(error) => (t.export_failure(error), None),
             Message::Refused(problem) => (alone(&t.problem(problem)), None),
             Message::TooManyPictures => (alone(t.one_picture()), None),
+            Message::NoChooser => ([t.no_chooser(), t.no_chooser_help()].map(str::to_owned), None),
             Message::Written(path) => {
                 let folder = path.parent().unwrap_or(path).to_owned();
                 (alone(&t.written(path, self.studio.folder())), Some((t.open_folder(), Answer::Open(folder))))

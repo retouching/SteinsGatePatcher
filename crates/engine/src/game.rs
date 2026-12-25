@@ -24,11 +24,11 @@ impl Game {
     pub fn open(path: &Path) -> Result<Self> {
         let around = path.ancestors().take(3).map(Path::to_owned);
         let below = ["STEINS;GATE", "common/STEINS;GATE", "steamapps/common/STEINS;GATE"].map(|below| path.join(below));
-        around
-            .chain(below)
-            .find(|root| is_game(root))
-            .map(|root| Self { root })
-            .ok_or_else(|| Error::NotAGame(path.to_owned()))
+        let places: Vec<_> = around.chain(below).collect();
+        if let Some(root) = places.iter().find(|root| is_game(root)) {
+            return Ok(Self { root: root.clone() });
+        }
+        Err(places.iter().find_map(|root| damage(root)).unwrap_or_else(|| Error::NotAGame(path.to_owned())))
     }
 
     pub fn root(&self) -> &Path {
@@ -50,6 +50,17 @@ fn is_game(root: &Path) -> bool {
     let game = Game { root: root.to_owned() };
     game.archive("system").is_file()
         && Archive::open(&game.archive("script")).is_ok_and(|scripts| scripts.find(SCENE).is_some())
+}
+
+/// What is wrong in the right folder, when Steam has to repair the game.
+fn damage(root: &Path) -> Option<Error> {
+    let game = Game { root: root.to_owned() };
+    match Archive::open(&game.archive("script")) {
+        // Only the other archive is missing.
+        Ok(scripts) => scripts.find(SCENE).map(|_| Error::game_file("system.mpk", "missing")),
+        Err(error @ Error::BadGameFile { .. }) => root.join("Game.exe").is_file().then_some(error),
+        Err(_) => None,
+    }
 }
 
 /// Wine keeps the Windows path of the program, so the process is recognised by its folder.
@@ -82,4 +93,31 @@ fn is_running(game: &Game) -> bool {
 #[cfg(not(any(windows, target_os = "linux")))]
 fn is_running(_: &Game) -> bool {
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+    use crate::testing::{self, Folder};
+
+    #[test]
+    fn says_what_steam_has_to_repair() {
+        let folder = Folder::temporary();
+        let game = testing::game(&folder);
+        folder.write("STEINS;GATE/Game.exe", "");
+        for place in [game.root().to_owned(), game.root().join("USRDIR"), folder.path.clone()] {
+            assert_eq!(Game::open(&place).unwrap(), game);
+        }
+        let scripts = game.archive("script");
+        let whole = fs::read(&scripts).unwrap();
+        fs::write(&scripts, &whole[..20]).unwrap();
+        assert!(matches!(Game::open(game.root()), Err(Error::BadGameFile { .. })));
+        fs::write(&scripts, whole).unwrap();
+        fs::remove_file(game.archive("system")).unwrap();
+        assert!(matches!(Game::open(game.root()), Err(Error::BadGameFile { .. })));
+        folder.write("another game/Game.exe", "");
+        assert!(matches!(Game::open(&folder.path.join("another game")), Err(Error::NotAGame(_))));
+    }
 }

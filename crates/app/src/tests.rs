@@ -1,13 +1,16 @@
 //! The window, used and looked at without a screen.
 
+mod keyboard;
+mod page;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use eframe::egui::layers::PaintList;
 use eframe::egui::{
-    DroppedFile, Event, Key, LayerId, Modifiers, PointerButton, Pos2, Rect, Role, UiBuilder, Vec2, ViewportEvent,
-    ViewportId, vec2,
+    DroppedFile, Event, Key, LayerId, Modifiers, PointerButton, Pos2, Rect, Role, UiBuilder, Vec2, ViewportCommand,
+    ViewportEvent, ViewportId, vec2,
 };
 use egui_kittest::kittest::{AccessKitNode, NodeT, Queryable};
 use egui_kittest::wgpu::WgpuTestRenderer;
@@ -54,11 +57,16 @@ impl Bench {
 
 /// A window that follows its work as the real one does, or that only shows the state it is given.
 fn open(app: App, size: Vec2, is_live: bool) -> Harness<'static, App> {
+    open_at(app, size, is_live, 0.25)
+}
+
+/// The same, for what depends on the pace of someone's hands: how long each picture of the window lasts.
+fn open_at(app: App, size: Vec2, is_live: bool, pace: f32) -> Harness<'static, App> {
     // Rendered like the real window: the gradients need the dithering.
     let renderer = LazyRenderer::new(|| WgpuTestRenderer::with_render_options(Default::default()));
     // Windows often enlarges everything on the small screens.
     let scale = std::env::var("SGP_SCALE").map_or(1.0, |scale| scale.parse().unwrap());
-    let builder = Harness::builder().with_size(size).with_pixels_per_point(scale).renderer(renderer);
+    let builder = Harness::builder().with_size(size).with_pixels_per_point(scale).with_step_dt(pace).renderer(renderer);
     let show = move |ui: &mut eframe::egui::Ui, app: &mut App| {
         if is_live {
             app.update(ui.ctx());
@@ -456,7 +464,7 @@ fn the_keyboard_is_never_lost() {
     window.get_by_label("Restore the original").focus();
     press(&mut window, &[Key::Enter]);
     settle(&mut window);
-    assert_eq!(focused(&window), "Install");
+    assert!(focused(&window).starts_with("Lojban, "), "{}", focused(&window));
 
     // In the studio, looking for something then leaving it does not lose it either.
     window.get_by_label("Edit the texts").focus();
@@ -738,12 +746,7 @@ fn does_not_close_over_texts_that_cannot_be_saved() {
     // A file takes the place of the folder of the texts.
     std::fs::rename(&texts, &aside).unwrap();
     std::fs::write(&texts, "").unwrap();
-    let close = |window: &mut Harness<'_, App>| {
-        let viewport = window.input_mut().viewports.entry(ViewportId::ROOT).or_default();
-        viewport.events.push(ViewportEvent::Close);
-        window.run_steps(3);
-    };
-    close(&mut window);
+    assert!(is_kept_open(&mut window));
     window.get_by_label("If you quit now, 1 text is lost.");
     std::fs::remove_file(&texts).unwrap();
     std::fs::rename(&aside, &texts).unwrap();
@@ -902,6 +905,16 @@ fn a_tiny_window_can_still_be_used() {
     }
 }
 
+/// Closes the window, unless something keeps it open.
+fn is_kept_open(window: &mut Harness<'_, App>) -> bool {
+    let viewport = window.input_mut().viewports.entry(ViewportId::ROOT).or_default();
+    viewport.events.push(ViewportEvent::Close);
+    window.step();
+    let is_kept = window.output().viewport_output[&ViewportId::ROOT].commands.contains(&ViewportCommand::CancelClose);
+    window.run_steps(3);
+    is_kept
+}
+
 /// The name of what has the keyboard, for a screen reader.
 fn focused(window: &Harness<'_, App>) -> String {
     window.get_by(|node| node.is_focused() && !node.is_hidden()).accesskit_node().label().unwrap_or_default()
@@ -938,9 +951,7 @@ fn closes_without_losing_a_text() {
     wait_for_the_studio(&mut window);
     window.event(Event::Text("J’ouvre.".into()));
     window.step();
-    let viewport = window.input_mut().viewports.entry(ViewportId::ROOT).or_default();
-    viewport.events.push(ViewportEvent::Close);
-    window.step();
+    assert!(!is_kept_open(&mut window));
     let scene = String::from_utf8(bench.folder.read("Esperanto/text/story/SG00_01.po")).unwrap();
     assert!(scene.contains("msgstr \"J’ouvre.\""));
 }

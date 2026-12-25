@@ -1,0 +1,157 @@
+//! What someone does without a mouse, or with one hand on the keyboard.
+
+use super::*;
+
+/// What Tab comes on, from the control that has the keyboard and back to it. Shift goes the other way.
+#[track_caller]
+fn stops(window: &mut Harness<'_, App>) -> Vec<String> {
+    let start = focused(window);
+    let mut round = |modifiers| {
+        let mut stops = vec![start.clone()];
+        loop {
+            press_with(window, modifiers, Key::Tab);
+            match focused(window) {
+                stop if stop == start => return stops,
+                stop => stops.push(stop),
+            }
+            assert!(stops.len() < 40, "the keyboard never comes back to {start}: {stops:?}");
+        }
+    };
+    let (there, mut back) = (round(Modifiers::NONE), round(Modifiers::SHIFT));
+    back[1..].reverse();
+    assert_eq!(there, back, "the same stops both ways");
+    there
+}
+
+#[test]
+fn tab_goes_round_every_control() {
+    let bench = Bench::new();
+    let translation = testing::translation(&bench.folder, "Esperanto", SCENE);
+    let mut window = open(bench.app(Language::English, vec![translation.path]), USUAL, true);
+    settle(&mut window);
+    window.get_by_label("Add").focus();
+    window.run_steps(2);
+    let page = ["Add", "Esperanto, Français · 1 · draft", "Install", "Edit the texts", "Open the folder"];
+    let rest = ["Remove from the list", "Change the folder of the game…", "English"];
+    assert_eq!(stops(&mut window), [&page[..], &rest].concat());
+
+    click(&mut window, "Add");
+    click(&mut window, "Start a translation…");
+    assert_eq!(stops(&mut window), ["Name", "Language", "Common languages", "Authors", "Start", "Cancel"]);
+    press(&mut window, &[Key::Escape]);
+
+    click(&mut window, "Edit the texts");
+    wait_for_the_studio(&mut window);
+    let bar = ["Back to the translations", "Esperanto, 2% translated · Saved", "Install", "Export…", "Dialogue"];
+    let list = ["Search the whole game", "All the chapters", "All", "2, To do, I open the door.", "Enlarge the screen"];
+    let text = ["Translation", "Next", "To review", "Start from the original"];
+    assert_eq!(stops(&mut window), [&text[..], &bar, &list].concat());
+    choose_in_the_menu(&mut window, "Notes…");
+    assert_eq!(stops(&mut window).len(), 2, "the notes, and the button that closes them");
+}
+
+/// Enter does nothing on the list of the translations. On the main button, it would change the game.
+#[test]
+fn a_lost_keyboard_goes_to_the_list() {
+    let bench = Bench::new();
+    let names = ["Esperanto", "Lojban", "Volapük"];
+    let translations = names.map(|name| testing::translation(&bench.folder, name, SCENE).path);
+    let mut window = open(bench.app(Language::English, translations.to_vec()), USUAL, true);
+    settle(&mut window);
+    // The button leaves with the last translation that it was for.
+    window.get_by_label("Remove from the list").focus();
+    press(&mut window, &[Key::Enter]);
+    window.state_mut().notice = Some(Notice::Failed(Error::GameRunning));
+    window.run_steps(2);
+    window.get_by_label("Close").focus();
+    press(&mut window, &[Key::Enter]);
+    settle(&mut window);
+    assert!(focused(&window).starts_with("Lojban, "), "{}", focused(&window));
+
+    // Whoever clicks next to everything does not look for the keyboard.
+    window.get_by_label("Add").focus();
+    window.run_steps(2);
+    click_at(&mut window, Pos2::new(500.0, 40.0));
+    press(&mut window, &[Key::Enter]);
+    settle(&mut window);
+    assert_eq!(*window.state().state(), State::Original);
+
+    // After a click on a line, the arrows go on from there.
+    window.get_by_label_contains("Volapük, ").click();
+    window.run_steps(4);
+    press(&mut window, &[Key::ArrowUp]);
+    assert_eq!(window.state().selected.as_ref().unwrap().name(), "Lojban");
+}
+
+/// In a form, the keyboard only leaves a field for another one.
+#[test]
+fn a_click_next_to_a_field_does_not_leave_it() {
+    let bench = Bench::new();
+    let mut window = open(bench.app(Language::English, vec![]), USUAL, true);
+    settle(&mut window);
+    click(&mut window, "Start a translation…");
+    write(&mut window, "STEINS;GATE in Esperanto");
+    // The name of a field stands for it.
+    let name = window.get_by_role_and_label(Role::Label, "Authors").rect().center();
+    click_at(&mut window, name);
+    write(&mut window, "Okabe");
+    click_at(&mut window, name - vec2(0.0, 12.0));
+    write(&mut window, ", Daru");
+    let Some(Dialog::New(form)) = &window.state().dialog else { panic!("the form is gone") };
+    assert_eq!([&*form.name, &*form.authors], ["STEINS;GATE in Esperanto", "Okabe, Daru"]);
+}
+
+#[test]
+fn a_menu_opens_on_its_first_line() {
+    let bench = Bench::new();
+    let translation = testing::translation(&bench.folder, "Esperanto", SCENE);
+    let mut window = open(bench.app(Language::English, vec![translation.path]), vec2(760.0, 560.0), true);
+    settle(&mut window);
+    // This button shows its name to the keyboard, in the same place as its menu.
+    window.get_by_label("More actions").focus();
+    window.run_steps(3);
+    press(&mut window, &[Key::Enter]);
+    assert_eq!(focused(&window), "Open the folder");
+    press(&mut window, &[Key::ArrowDown]);
+    assert_eq!(focused(&window), "Remove from the list");
+    press(&mut window, &[Key::Escape]);
+    assert_eq!(focused(&window), "More actions");
+}
+
+/// A field only follows what is typed in it. What a button wrote there is undone too.
+#[test]
+fn undoes_what_a_button_wrote() {
+    let (_folder, mut window) = open_the_studio_with_a_phone();
+    let project = &studio(&window).project;
+    let texts = |file: usize| (0..project.documents()[file].lines.len()).map(move |line| Place { file, line });
+    let mut places = (0..project.documents().len()).flat_map(texts);
+    let place = places.find(|&place| project.original(place).text.contains("{tip}")).unwrap();
+    let original = project.original(place).text.to_owned();
+    let written = |window: &Harness<'_, App>| studio(window).project.line(place).translation.clone();
+    for (button, expected) in [("Start from the original", original.as_str()), ("{tip}…{/tip}", "{tip}")] {
+        let studio = window.state_mut().studio.as_mut().unwrap();
+        studio.write(place, "J’ouvre la porte.", false);
+        studio.open_set(Set::File(place.file));
+        studio.browse(place);
+        window.run_steps(3);
+        // The keyboard has not been in the field yet.
+        window.get_by_role(Role::ListBox).focus();
+        window.run_steps(3);
+        click(&mut window, button);
+        assert!(written(&window).contains(expected), "{button}: {}", written(&window));
+        press_with(&mut window, Modifiers::COMMAND, Key::Z);
+        assert_eq!(written(&window), "J’ouvre la porte.", "{button}");
+    }
+}
+
+#[test]
+fn escape_gives_the_keyboard_back_to_the_text() {
+    let bench = Bench::new();
+    let mut window = open_the_studio(&bench, SCENE, USUAL);
+    press(&mut window, &[Key::Escape]);
+    assert_eq!(focused(&window), "Translation");
+    press_with(&mut window, Modifiers::COMMAND, Key::F);
+    press(&mut window, &[Key::Escape]);
+    write(&mut window, "J’ouvre.");
+    assert_eq!(studio(&window).project.line(studio(&window).current).translation, "J’ouvre.");
+}

@@ -12,7 +12,7 @@ use crate::dialogs::{Dialog, Form};
 use crate::language::Language;
 use crate::meter::{Meter, Reading};
 use crate::studio::{Message, Part, Studio};
-use crate::system::{self, Choice, Chooser};
+use crate::system::{self, Answer, Choice, Chooser};
 use crate::task::{Found, Job, Outcome, Task};
 
 /// What a button asks for.
@@ -62,6 +62,8 @@ pub enum Notice {
     /// The game could not be looked at. This leaves by itself once it can.
     Unread(Error),
     Crashed,
+    /// This desktop has no file chooser.
+    NoChooser,
     /// Some translations left the list. They are still in these places.
     Forgotten {
         places: Vec<PathBuf>,
@@ -84,9 +86,11 @@ pub struct App {
     pub dialog: Option<Dialog>,
     /// What had the keyboard before the dialog.
     opener: Option<Id>,
+    /// What had the keyboard last.
+    last_on: Option<Id>,
     /// Something had the keyboard in the last picture.
     had_the_keyboard: bool,
-    /// What had the keyboard left the window. The main button takes it, once it can be used.
+    /// What had the keyboard left the window, and nothing has it yet.
     is_keyboard_lost: bool,
     /// A new translation that was not created: what was written comes back the next time.
     pub form: Option<Form>,
@@ -122,6 +126,7 @@ impl App {
             notice: None,
             dialog: None,
             opener: None,
+            last_on: None,
             had_the_keyboard: false,
             is_keyboard_lost: false,
             form: None,
@@ -204,12 +209,17 @@ impl App {
         if let Some(studio) = self.open_studio() {
             studio.update(ctx);
         }
-        if let Some((choice, path)) =
+        if let Some((choice, answer)) =
             self.chooser.as_ref().and_then(|chooser| Some((chooser.choice, chooser.answer()?)))
         {
             self.chooser = None;
-            if let Some(path) = path {
-                self.chosen(choice, path);
+            match answer {
+                Answer::Path(path) => self.chosen(choice, path),
+                Answer::Nothing => {}
+                Answer::NoChooser => match self.open_studio() {
+                    Some(studio) => studio.message = Some(Message::NoChooser),
+                    None => self.notice = Some(Notice::NoChooser),
+                },
             }
         }
         let (dropped, is_back, is_renewed, close) = ctx.input(|input| {
@@ -223,7 +233,7 @@ impl App {
             self.notice = None;
         }
         self.receive(dropped);
-        if close && !self.saves_everything(ctx) {
+        if close && (self.asks_about_the_details() || !self.saves_everything(ctx)) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
         } else if close && self.work().is_some() {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
@@ -236,6 +246,14 @@ impl App {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
         self.start_next(ctx);
+    }
+
+    /// The details that were changed are not lost without a word, and their dialog asks what to do.
+    fn asks_about_the_details(&mut self) -> bool {
+        match &mut self.dialog {
+            Some(Dialog::Details(form)) if !self.gives_up => form.asks(),
+            _ => false,
+        }
     }
 
     /// Saves the texts and the notes before the window closes, or asks what to do if they cannot be.
@@ -310,7 +328,8 @@ impl App {
             (_, Some(Err(error))) => self.notice = Some(Notice::Failed(error)),
             (Job::Install(_, translation, _), Some(Ok(report))) => {
                 self.reports.insert(translation, Ok(report));
-                self.notice = Some(Notice::Installed);
+                // A file can have been refused meanwhile.
+                self.notice.get_or_insert(Notice::Installed);
             }
             (Job::Create(_, folder, _), Some(Ok(_))) => {
                 self.form = None;
@@ -350,7 +369,9 @@ impl App {
             let mut list = found.translations.iter().map(|(location, info)| (location, info.as_ref().ok()));
             list.find(|(location, info)| wanted(location, *info)).map(|(location, _)| location.clone())
         };
-        let added = self.added.take();
+        // What came after this look began is for the next one.
+        let is_late = self.stale;
+        let added = self.added.take_if(|_| !is_late);
         self.selected = added
             .and_then(|path| first(&|location, _| location.path.starts_with(&path)))
             .or_else(|| self.selected.take().filter(is_listed))
@@ -369,7 +390,11 @@ impl App {
                 Ok(game) => self.set_game(&game),
                 Err(error) => self.notice = Some(Notice::Failed(error)),
             },
-            Choice::Translation | Choice::Folder => self.drop_file(path),
+            Choice::Translation | Choice::Folder => {
+                if let Err(error) = self.take(path) {
+                    self.notice = Some(Notice::Failed(error));
+                }
+            }
             Choice::Export | Choice::Picture => {
                 let Some(studio) = &mut self.studio else { return };
                 if choice == Choice::Export { studio.export(&path) } else { studio.replace_picture(&path) }
@@ -389,7 +414,19 @@ impl App {
                 if let Some(dialog) = self.dialog.take() {
                     self.keep_what_was_written(dialog);
                 }
-                dropped.into_iter().for_each(|path| self.drop_file(path));
+                let mut failure = None;
+                for path in dropped {
+                    if let Err(error) = self.take(path.clone()) {
+                        // Without a game, the page asks for its folder.
+                        let is_for_the_game = self.game().is_none() && path.is_dir();
+                        let about_the_game = is_for_the_game.then(|| Game::open(&path).err()).flatten();
+                        failure.get_or_insert(about_the_game.unwrap_or(error));
+                    }
+                }
+                // What is said last is what shows.
+                if let Some(error) = failure {
+                    self.notice = Some(Notice::Failed(error));
+                }
             }
             Some(studio) if studio.part == Part::Pictures && !is_behind => studio.drop_pictures(&dropped),
             Some(_) => {}
@@ -404,12 +441,20 @@ impl App {
     }
 
     /// A file or a folder that someone chose or dropped: a translation, or the game.
-    fn drop_file(&mut self, path: PathBuf) {
-        match (find_translations(&path), Game::open(&path)) {
-            (Ok(_), _) => self.add(path),
-            (Err(_), Ok(game)) => self.set_game(&game),
-            (Err(error), Err(_)) => self.notice = Some(Notice::Failed(error)),
+    fn take(&mut self, path: PathBuf) -> Result<(), Error> {
+        let (found, game) = (find_translations(&path), Game::open(&path));
+        // A translation can be inside the folder of a game: only this folder itself chooses the game.
+        if let Ok(game) = &game
+            && (found.is_err() || game.root().starts_with(&path))
+        {
+            self.set_game(game);
         }
+        match (found, game) {
+            (Ok(_), _) => self.add(path),
+            (Err(_), Ok(_)) => {}
+            (Err(error), Err(_)) => return Err(error),
+        }
+        Ok(())
     }
 
     fn set_game(&mut self, game: &Game) {
@@ -436,6 +481,10 @@ impl App {
             Action::Select(translation) => {
                 self.selected = Some(translation);
                 self.notice.take_if(|notice| matches!(notice, Notice::Forgotten { .. }));
+                // The arrows go on from there.
+                if let Some(list) = ctx.data(|data| data.get_temp::<Id>(list_of_translations())) {
+                    ctx.memory_mut(|memory| memory.request_focus(list));
+                }
             }
             Action::Install => {
                 let selection = self.selection().map(|(location, info)| (location.clone(), info.clone()));
@@ -457,9 +506,13 @@ impl App {
             Action::Choose(choice) => self.choice = Some(choice),
             Action::Review => self.open_dialog(ctx, Dialog::Problems),
             Action::Forget(path) => {
-                let (mut places, count) = (Vec::new(), self.leaving_with(&path));
+                let (mut places, mut count) = match self.notice.take() {
+                    Some(Notice::Forgotten { places, count }) => (places, count),
+                    _ => (Vec::new(), 0),
+                };
+                count += self.leaving_with(&path);
                 self.config.change(|config| {
-                    places = config.translations.extract_if(.., |added| path.starts_with(added)).collect();
+                    places.extend(config.translations.extract_if(.., |added| path.starts_with(added)));
                 });
                 self.notice = Some(Notice::Forgotten { places, count });
                 self.stale = true;
@@ -563,19 +616,35 @@ impl App {
         }
     }
 
-    /// The keyboard never stays on something that left the window: the main button takes it.
+    /// The keyboard never stays on something that left the window: the list takes it, where Enter does nothing.
     pub fn catch_the_keyboard(&mut self, ctx: &Context) {
-        let has_it = ctx.memory(Memory::focused).is_some();
-        let is_left = ctx.input(|input| input.pointer.any_pressed() || input.key_pressed(Key::Tab));
+        let now_on = ctx.memory(Memory::focused);
+        let has_it = now_on.is_some();
+        // egui takes it away when the mouse is released. In the studio, whoever clicks next to the text goes on writing.
+        let is_a_click = !self.is_in_studio && ctx.input(|input| input.pointer.any_click());
+        let is_left = is_a_click || ctx.input(|input| input.pointer.any_pressed() || input.key_pressed(Key::Tab));
         self.is_keyboard_lost = !has_it && !is_left && (self.is_keyboard_lost || self.had_the_keyboard);
         self.had_the_keyboard = has_it;
+        let last_on = self.last_on;
+        self.last_on = now_on.or(last_on);
         if !self.is_keyboard_lost || self.dialog.is_some() {
             return;
         }
         if let Some(studio) = self.open_studio() {
             studio.takes_focus = true;
-        } else if let Some(button) = ctx.data(|data| data.get_temp::<Id>(main_button())) {
-            ctx.memory_mut(|memory| memory.request_focus(button));
+            return;
+        }
+        let (button, list) =
+            ctx.data(|data| (data.get_temp::<(Id, bool)>(main_button()), data.get_temp::<Id>(list_of_translations())));
+        // The main button only takes back what it had, or what no list can take.
+        let place = match (button, list) {
+            (Some((button, is_ready)), _) if last_on == Some(button) => is_ready.then_some(button),
+            (_, Some(list)) => Some(list),
+            (Some((button, is_ready)), None) => is_ready.then_some(button),
+            (None, None) => None,
+        };
+        if let Some(place) = place {
+            ctx.memory_mut(|memory| memory.request_focus(place));
         }
     }
 
@@ -614,6 +683,11 @@ impl App {
 /// Where the main button of the page leaves its id.
 pub fn main_button() -> Id {
     Id::unique("main button")
+}
+
+/// Where the list of the translations leaves its id.
+pub fn list_of_translations() -> Id {
+    Id::unique("list of the translations")
 }
 
 /// Whether two translations are two versions of the same one.

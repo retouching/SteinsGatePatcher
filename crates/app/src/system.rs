@@ -27,7 +27,17 @@ pub enum Choice {
 /// An open file chooser. The window stays alive meanwhile.
 pub struct Chooser {
     pub choice: Choice,
-    answer: Receiver<Option<PathBuf>>,
+    answer: Receiver<Answer>,
+}
+
+/// What came out of a file chooser.
+#[derive(Debug)]
+pub enum Answer {
+    Path(PathBuf),
+    /// The player gave up.
+    Nothing,
+    /// This desktop has no file chooser.
+    NoChooser,
 }
 
 impl Chooser {
@@ -41,7 +51,12 @@ impl Chooser {
         let ctx = ctx.clone();
         // The chooser has to be created here, and may be waited for elsewhere.
         let answered = move |path: Option<rfd::FileHandle>| {
-            let _ = sender.send(path.map(|path| path.path().to_owned()));
+            let answer = match path {
+                Some(path) => Answer::Path(path.path().to_owned()),
+                None if has_a_chooser() => Answer::Nothing,
+                None => Answer::NoChooser,
+            };
+            let _ = sender.send(answer);
             ctx.request_repaint();
         };
         let path: Pin<Box<dyn Future<Output = Option<rfd::FileHandle>> + Send>> = match choice {
@@ -54,14 +69,32 @@ impl Chooser {
         Self { choice, answer }
     }
 
-    /// The answer, once there is one: a path, or nothing if the player gave up.
-    pub fn answer(&self) -> Option<Option<PathBuf>> {
+    /// The answer, once there is one.
+    pub fn answer(&self) -> Option<Answer> {
         match self.answer.try_recv() {
-            Ok(path) => Some(path),
+            Ok(answer) => Some(answer),
             Err(std::sync::mpsc::TryRecvError::Empty) => None,
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(None),
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(Answer::Nothing),
         }
     }
+}
+
+/// The library asks the portal of the desktop, then zenity. Without them, it answers as if the player gave up.
+#[cfg(target_os = "linux")]
+fn has_a_chooser() -> bool {
+    let has_portal = || {
+        let bus = zbus::blocking::Connection::session().ok()?;
+        let (portal, path) = ("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop");
+        let version = ("org.freedesktop.portal.FileChooser", "version");
+        bus.call_method(Some(portal), path, Some("org.freedesktop.DBus.Properties"), "Get", &version).ok()
+    };
+    let folders = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&folders).any(|folder| folder.join("zenity").is_file()) || has_portal().is_some()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn has_a_chooser() -> bool {
+    true
 }
 
 /// Shows a folder in the file manager.

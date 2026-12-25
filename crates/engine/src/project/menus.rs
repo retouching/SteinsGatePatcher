@@ -408,7 +408,7 @@ mod tests {
             texts(&project, &of(MenuKind::Mails).texts),
             ["Daru", "Trouble", "Where are you?", "Mayuri", "Tutturu!"]
         );
-        let words = ["Science", "IBN 5100", "An old computer.", "SERN", "They know."];
+        let words = ["Science", "IBN 5100", "An old computer.", "SERN", "They {tip}know{/tip}."];
         assert_eq!(texts(&project, &of(MenuKind::Words).texts), words);
         let board = of(MenuKind::Page(1));
         assert_eq!((board.section, board.screens()), (Section::Boards, 3));

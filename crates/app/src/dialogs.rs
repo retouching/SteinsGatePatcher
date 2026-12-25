@@ -114,6 +114,12 @@ impl Form {
         }
     }
 
+    /// Asks whether to save what was changed. Returns whether something was.
+    pub fn asks(&mut self) -> bool {
+        self.is_leaving = self.written() != self.opened;
+        self.is_leaving
+    }
+
     /// The details, once the needed ones are there.
     pub fn info(&self) -> Option<Info> {
         self.missing().is_none().then(|| self.written())
@@ -142,6 +148,9 @@ pub fn show(
 }
 
 fn show_problems(ui: &Ui, t: Language, problems: &[Problem]) -> bool {
+    if problems.is_empty() {
+        return false;
+    }
     let content = |ui: &mut Ui| {
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = 0.0;
@@ -175,7 +184,7 @@ fn show_problems(ui: &Ui, t: Language, problems: &[Problem]) -> bool {
         }
         Some(close)
     };
-    let is_left = dialog(ui, &t.problems(problems.len()), 560.0, content, buttons);
+    let is_left = dialog(ui, ("problems", &t.problems(problems.len())), 560.0, content, buttons);
     !is_left && !is_closed
 }
 
@@ -274,7 +283,7 @@ fn show_form(ui: &Ui, t: Language, form: &mut Form, studio: Option<&mut Studio>,
         }
         Some(accept)
     };
-    let is_left = dialog(ui, title, 520.0, content, buttons);
+    let is_left = dialog(ui, ("form", title), 520.0, content, buttons);
     if is_on_a_line && ui.input(|input| input.key_pressed(Key::Enter)) {
         answer = Some(Answer::Accept);
     }
@@ -337,11 +346,15 @@ fn own_name_of_the_language(ui: &mut Ui, t: Language, area: Rect, code: &mut Str
 
 /// A hollow where a longer text is written, under its name.
 fn text_area(ui: &mut Ui, name: RichText, text: &mut String, height: f32) -> Response {
-    let name = ui.add(Label::new(name).wrap());
+    let name = ui.add(Label::new(name).wrap().sense(Sense::CLICK));
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     let edit = TextEdit::multiline(text).text_color(theme::TEXT);
     let margin = Margin::symmetric(12, 9);
-    widgets::hollow(ui, rect, false, |ui| widgets::write_text(ui, name.id, margin, edit)).labelled_by(name.id)
+    let response = widgets::hollow(ui, rect, false, |ui| widgets::write_text(ui, name.id, margin, edit));
+    if name.clicked() {
+        response.request_focus();
+    }
+    response.labelled_by(name.id)
 }
 
 /// The notes are saved as they are typed, like the texts.
@@ -362,7 +375,7 @@ fn show_notes(ui: &Ui, t: Language, studio: &mut Studio) -> bool {
         ui.with_layout(Layout::left_to_right(Align::Center), |ui| ui.label(theme::small(state).color(color)));
         Some(close)
     };
-    let is_left = dialog(ui, t.notes_title(), 620.0, content, buttons);
+    let is_left = dialog(ui, ("notes", t.notes_title()), 620.0, content, buttons);
     if is_typed {
         studio.write_notes(notes);
     }
@@ -396,7 +409,7 @@ fn show_other_draft(
         }
         Some(start)
     };
-    let is_left = dialog(ui, t.other_draft(), 520.0, content, buttons);
+    let is_left = dialog(ui, ("other draft", t.other_draft()), 520.0, content, buttons);
     let is_answered = answer.is_some();
     actions.extend(answer);
     !is_left && !is_answered
@@ -409,7 +422,7 @@ fn show_unsaved(ui: &Ui, t: Language, studio: &mut Studio, actions: &mut Vec<Act
         actions.push(Action::Quit);
         return false;
     }
-    let reason = studio.unsaved.as_ref().map(|error| t.error(error)).unwrap_or_default();
+    let reason = studio.unsaved.as_ref().map(|error| t.error_in_the_studio(error)).unwrap_or_default();
     let content = |ui: &mut Ui| {
         ui.set_width(ui.available_width());
         ui.add(Label::new(theme::body(reason).color(theme::TEXT)).wrap());
@@ -429,7 +442,7 @@ fn show_unsaved(ui: &Ui, t: Language, studio: &mut Studio, actions: &mut Vec<Act
         }
         Some(again)
     };
-    let is_left = dialog(ui, t.not_saved_title(), 520.0, content, buttons) || is_back;
+    let is_left = dialog(ui, ("unsaved", t.not_saved_title()), 520.0, content, buttons) || is_back;
     if is_left {
         studio.message = Some(Message::NotSaved);
     }
@@ -478,7 +491,7 @@ fn show_agent(ui: &Ui, t: Language, folder: &Path) -> bool {
         is_closed = close.clicked();
         Some(close)
     };
-    let is_left = dialog(ui, t.agent_title(), 620.0, content, buttons);
+    let is_left = dialog(ui, ("agent", t.agent_title()), 620.0, content, buttons);
     !is_closed && !is_left
 }
 
