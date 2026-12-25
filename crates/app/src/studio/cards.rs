@@ -22,7 +22,7 @@ const COLUMNS: [f32; 2] = [2.0, 4.0];
 const GAP: f32 = 4.0;
 const MARGIN: f32 = 6.0;
 /// Under its picture: its name, then how far it is. A narrow card has a second line for its name.
-const WORDS: f32 = 46.0;
+const WORDS: f32 = 50.0;
 const LINE: f32 = 16.0;
 const NARROW: f32 = 130.0;
 const CORNER: u8 = 4;
