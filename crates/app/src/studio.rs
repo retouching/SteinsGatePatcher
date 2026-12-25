@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use eframe::egui::{Color32, Context, TextureHandle, TextureOptions};
-use sgp_engine::{Coverage, Error, Game, Info, Place, Preview, ProblemKind, Project, Result};
+use sgp_engine::{Coverage, Error, Game, Info, Kept, Place, Preview, ProblemKind, Project, Result};
 
 use self::gallery::{Gallery, Wanted as WantedPictures};
 pub use self::view::{BAR, GLASS, View, state};
@@ -58,6 +58,11 @@ pub enum Message {
     Refused(ProblemKind),
     /// A file was written.
     Written(PathBuf),
+    /// The picture of the game is back, or another one came, in the place of this one.
+    Removed(Kept),
+    Replaced(Kept),
+    /// This one could not come back. It is nowhere else.
+    NotPutBack(Kept, Error),
 }
 
 /// What the translators write for themselves, while it is on the screen or not saved yet.
@@ -425,23 +430,42 @@ impl Studio {
     /// Puts a PNG file in the place of the selected picture.
     pub fn replace_picture(&mut self, file: &Path) {
         self.save();
-        let Some(name) = self.gallery.current().map(|picture| picture.name.clone()) else { return };
-        let turn = self.turns.texts();
-        self.message = match self.project.import_picture(&name, file) {
-            Ok(Ok(())) => None,
-            Ok(Err(problem)) => Some(Message::Refused(problem)),
-            Err(error) => Some(Message::Failed(error)),
-        };
-        drop(turn);
-        self.gallery.forget(&name);
-        self.renew();
+        self.change_picture(|project, name| {
+            let kept = project.keep_picture(name)?;
+            Ok(match project.import_picture(name, file)? {
+                Ok(()) => kept.map(Message::Replaced),
+                Err(problem) => Some(Message::Refused(problem)),
+            })
+        });
     }
 
     /// Goes back to the picture of the game.
     pub fn remove_picture(&mut self) {
+        self.change_picture(|project, name| {
+            let kept = project.keep_picture(name)?;
+            project.remove_picture(name)?;
+            Ok(kept.map(Message::Removed))
+        });
+    }
+
+    /// Puts back the picture that has just left.
+    pub fn put_back(&mut self) {
+        let Some(Message::Removed(kept) | Message::Replaced(kept) | Message::NotPutBack(kept, _)) = self.message.take()
+        else {
+            return;
+        };
+        self.gallery.select_named(&kept.picture);
+        self.change_picture(|project, _| {
+            let result = project.put_back(&kept);
+            Ok(result.err().map(|error| Message::NotPutBack(kept, error)))
+        });
+    }
+
+    /// Changes what takes the place of the selected picture, then says how it went.
+    fn change_picture(&mut self, change: impl FnOnce(&mut Project, &str) -> Result<Option<Message>>) {
         let Some(name) = self.gallery.current().map(|picture| picture.name.clone()) else { return };
         let turn = self.turns.texts();
-        self.message = self.project.remove_picture(&name).err().map(Message::Failed);
+        self.message = change(&mut self.project, &name).unwrap_or_else(|error| Some(Message::Failed(error)));
         drop(turn);
         self.gallery.forget(&name);
         self.renew();

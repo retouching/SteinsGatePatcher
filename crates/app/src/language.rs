@@ -158,6 +158,11 @@ texts! {
     save_picture_help: "Goes in the “originals” folder of the translation, to draw over it.",
         "Va dans le dossier « originals » de la traduction, pour dessiner par-dessus.";
     restore_picture: "Back to the original", "Revenir à l’originale";
+    original_is_back: "The game shows the original again.", "Le jeu montre à nouveau l’originale.";
+    put_yours_back: "Put yours back", "Remettre la vôtre";
+    another_picture: "Another picture has taken the place of yours.", "Une autre image a pris la place de la vôtre.";
+    put_former_back: "Put the former one back", "Remettre l’ancienne";
+    not_put_back: "Your picture could not be put back", "Votre image n’a pas pu être remise";
 
     export_zip: "Export as a .zip…", "Exporter en .zip…";
     details: "Details…", "Fiche de la traduction…";

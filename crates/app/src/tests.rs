@@ -265,8 +265,13 @@ fn creates_a_translation_and_shares_it() {
     let found = sgp_engine::find_translations(&zip).unwrap();
     assert_eq!(found[0].1.as_ref().unwrap().name, "STEINS;GATE em português");
 
+    // The picture comes back as easily as it left.
     click(&mut window, "Back to the original");
     window.get_by_label("SIGN, 0 of 2 translated");
+    assert!(tells(&window, "The game shows the original again."));
+    click(&mut window, "Put yours back");
+    window.get_by_label("SIGN, Replaced");
+    click(&mut window, "Back to the original");
     click(&mut window, "Back to the translations");
     settle(&mut window);
     window.get_by_label("STEINS;GATE em português, Português (Brasil) · 0.1");

@@ -111,6 +111,15 @@ pub struct Picture {
     pub problem: Option<ProblemKind>,
 }
 
+/// What a translation had in the place of a picture.
+#[derive(Debug)]
+pub struct Kept {
+    /// Name of the picture.
+    pub picture: String,
+    files: Vec<(PathBuf, Vec<u8>)>,
+    fingerprint: Option<String>,
+}
+
 pub struct Project {
     game: Game,
     folder: PathBuf,
@@ -567,10 +576,14 @@ impl Project {
 
     /// Saves a picture in the folder of the translation, as a model to draw another one from.
     pub fn export_picture(&self, picture: &str, is_translated: bool) -> Result<PathBuf> {
-        let image = Screen::new(&self.game).picture(&self.preview_of(picture, is_translated))?;
-        let path = self.folder.join(format!("originals/{picture}.png"));
+        let png = Screen::new(&self.game).picture(&self.preview_of(picture, is_translated))?.to_png();
+        let names = std::iter::once(picture.to_owned()).chain((2..).map(|number| format!("{picture}-{number}")));
+        let mut paths = names.map(|name| self.folder.join(format!("originals/{name}.png")));
+        // Someone may be drawing over the model that was saved before.
+        let is_free = |path: &PathBuf| !path.exists() || fs::read(path).is_ok_and(|known| known == png);
+        let path = paths.find(is_free).expect("there is always a free name");
         create_parent(&path)?;
-        write_whole(image.to_png().as_slice(), &path)?;
+        write_whole(png.as_slice(), &path)?;
         Ok(path)
     }
 
@@ -587,10 +600,7 @@ impl Project {
         if let Err(problem) = checked {
             return Ok(Err(problem));
         }
-        self.forget_picture(picture)?;
-        let path = self.folder.join(format!("images/{picture}.png"));
-        create_parent(&path)?;
-        write_whole(png.as_slice(), &path)?;
+        self.put_files(picture, &[(self.folder.join(format!("images/{picture}.png")), png)])?;
         let mut fingerprints = Fingerprints::read(&self.files()?)?;
         fingerprints.0.insert(picture.to_owned(), captions::fingerprint(&archive.read(entry)?));
         fingerprints.write(&self.folder)?;
@@ -601,23 +611,57 @@ impl Project {
 
     /// Goes back to the picture of the game.
     pub fn remove_picture(&mut self, picture: &str) -> Result<()> {
-        self.forget_picture(picture)?;
         let mut fingerprints = Fingerprints::read(&self.files()?)?;
         if fingerprints.0.remove(picture).is_some() {
             fingerprints.write(&self.folder)?;
         }
+        self.put_files(picture, &[])?;
         self.read_others()?;
         self.look_for_problems()
     }
 
-    /// Deletes the files that take the place of a picture.
-    fn forget_picture(&self, picture: &str) -> Result<()> {
-        let files = self.files()?;
-        for path in files.list("images", &["png"]).filter(|path| is_png_of(&path["images/".len()..], picture)) {
-            let path = self.folder.join(path);
-            fs::remove_file(&path).at(&path)?;
+    /// Reads what takes the place of a picture, to put it back later. Nothing if it is the one of the game.
+    pub fn keep_picture(&self, picture: &str) -> Result<Option<Kept>> {
+        let read = |path: PathBuf| fs::read(&path).at(&path).map(|png| (path, png));
+        let files = self.files_of(picture)?.into_iter().map(read).collect::<Result<Vec<_>>>()?;
+        let fingerprint = Fingerprints::read(&self.files()?)?.0.remove(picture);
+        Ok((!files.is_empty()).then(|| Kept { picture: picture.to_owned(), files, fingerprint }))
+    }
+
+    /// Puts back what took the place of a picture.
+    pub fn put_back(&mut self, Kept { picture, files, fingerprint }: &Kept) -> Result<()> {
+        self.put_files(picture, files)?;
+        let mut fingerprints = Fingerprints::read(&self.files()?)?;
+        fingerprints.0.remove(picture);
+        fingerprints.0.extend(fingerprint.clone().map(|fingerprint| (picture.clone(), fingerprint)));
+        fingerprints.write(&self.folder)?;
+        self.read_others()?;
+        self.look_for_problems()
+    }
+
+    /// Writes the files that take the place of a picture, then deletes those that did before: they stay if the
+    /// new ones cannot be written.
+    fn put_files(&self, picture: &str, files: &[(PathBuf, Vec<u8>)]) -> Result<()> {
+        let mut written = Vec::new();
+        for (path, png) in files {
+            create_parent(path)?;
+            write_whole(png.as_slice(), path)?;
+            written.push(path.canonicalize().at(path)?);
+        }
+        for path in self.files_of(picture)? {
+            // Windows and macOS can give the same file with other capitals.
+            if !written.contains(&path.canonicalize().at(&path)?) {
+                fs::remove_file(&path).at(&path)?;
+            }
         }
         Ok(())
+    }
+
+    /// The files that take the place of a picture.
+    fn files_of(&self, picture: &str) -> Result<Vec<PathBuf>> {
+        let files = self.files()?;
+        let own = files.list("images", &["png"]).filter(|path| is_png_of(&path["images/".len()..], picture));
+        Ok(own.map(|path| self.folder.join(path)).collect())
     }
 
     fn files(&self) -> Result<Files> {
@@ -1065,6 +1109,10 @@ mod tests {
         project.write(words, "OUVERT", false).unwrap();
         let model = project.export_picture("system/SIGN", true).unwrap();
         assert!(model.ends_with("originals/system/SIGN.png"));
+        // What someone draws over a model stays, whatever is saved next.
+        let save = |project: &Project| project.export_picture("system/SIGN", false).unwrap();
+        assert!(save(&project).ends_with("originals/system/SIGN-2.png"));
+        assert!(save(&project).ends_with("originals/system/SIGN-2.png"), "it is the same one");
         let small = bench.folder.path.join("small.png");
         fs::write(&small, image::encode_png(4, 4, &[9; 64])).unwrap();
         let refused = project.import_picture("system/SIGN", &small).unwrap();
@@ -1081,6 +1129,21 @@ mod tests {
         assert!(project.refresh().unwrap());
         assert_eq!(picture(&project).problem, Some(ProblemKind::PictureChanged("system/SIGN".into())));
         project.import_picture("system/SIGN", &model).unwrap().unwrap();
+        assert_eq!(picture(&project).problem, None);
+
+        assert!(project.keep_picture("system/TITLE").unwrap().is_none());
+        let kept = project.keep_picture("system/SIGN").unwrap().unwrap();
+        let files = ["images/system/SIGN.png", "images/fingerprints.toml"].map(|path| format!("fr/{path}"));
+        let written = files.each_ref().map(|path| bench.folder.read(path));
+        // The disk refuses the new picture: the former one is still there.
+        let in_the_way = bench.folder.path.join("fr/images/system/SIGN.tmp");
+        fs::create_dir(&in_the_way).unwrap();
+        assert!(project.import_picture("system/SIGN", &save(&project)).is_err());
+        assert_eq!(files.each_ref().map(|path| bench.folder.read(path)), written);
+        fs::remove_dir(&in_the_way).unwrap();
+        project.remove_picture("system/SIGN").unwrap();
+        project.put_back(&kept).unwrap();
+        assert_eq!(files.each_ref().map(|path| bench.folder.read(path)), written);
         assert_eq!(picture(&project).problem, None);
 
         project.remove_picture("system/SIGN").unwrap();

@@ -110,6 +110,11 @@ impl Gallery {
         self.selected = number;
     }
 
+    pub fn select_named(&mut self, name: &str) {
+        let number = self.pictures.iter().position(|picture| picture.name == name);
+        self.selected = number.unwrap_or(self.selected);
+    }
+
     /// Goes to the next picture of the list, or to the previous one.
     pub fn step(&mut self, is_forward: bool) {
         let at = self.rows.iter().position(|&number| number == self.selected);

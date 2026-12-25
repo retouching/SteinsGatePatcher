@@ -60,6 +60,8 @@ pub struct View<'a> {
 /// What the button of a message does.
 enum Answer {
     Open(PathBuf),
+    /// Puts back the picture that has just left.
+    PutBack,
     Save,
 }
 
@@ -162,9 +164,13 @@ impl View<'_> {
         let t = self.t;
         let alone = |title: &str| [title.to_owned(), String::new()];
         let Some(message) = &self.studio.message else { return };
-        let is_bad = !matches!(message, Message::Written(_));
+        let is_bad = !matches!(message, Message::Written(_) | Message::Removed(_) | Message::Replaced(_));
         let ([title, help], answer) = match message {
             Message::Failed(error) => (t.failure_in_the_studio(error), None),
+            Message::NotPutBack(_, error) => {
+                let words = [t.not_put_back().to_owned(), t.error_in_the_studio(error)];
+                (words, Some((t.try_again(), Answer::PutBack)))
+            }
             Message::NotSaved => {
                 let reason = self.studio.unsaved.as_ref().map(|error| t.error_in_the_studio(error));
                 let reason = reason.unwrap_or_default();
@@ -176,6 +182,8 @@ impl View<'_> {
                 let folder = path.parent().unwrap_or(path).to_owned();
                 (alone(&t.written(path, self.studio.folder())), Some((t.open_folder(), Answer::Open(folder))))
             }
+            Message::Removed(_) => (alone(t.original_is_back()), Some((t.put_yours_back(), Answer::PutBack))),
+            Message::Replaced(_) => (alone(t.another_picture()), Some((t.put_former_back(), Answer::PutBack))),
         };
         widgets::announce(ui, "message", &format!("{title} {help}"), is_bad);
         let background = ui.painter().add(Shape::Noop);
@@ -213,6 +221,7 @@ impl View<'_> {
             return;
         }
         match wanted {
+            Some(Answer::PutBack) => self.studio.put_back(),
             Some(Answer::Save) => self.studio.save_and_tell(),
             Some(Answer::Open(folder)) => {
                 self.actions.push(Action::Open(folder));
