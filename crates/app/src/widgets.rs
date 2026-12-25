@@ -77,6 +77,15 @@ pub fn scroll_by_page(ui: &Ui) {
     }
 }
 
+/// How some choices stand next to each other.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Way {
+    Down,
+    Across,
+    /// On lines of a few choices each.
+    Grid(usize),
+}
+
 /// Several lines or words, one of which is chosen. Together they take the keyboard once, and the arrows change
 /// the choice.
 pub struct Choices {
@@ -120,27 +129,40 @@ impl Choices {
     }
 
     /// The new choice among `count`, if a key asks for one. The keys go along the choices.
-    pub fn moved(&self, ui: &Ui, current: Option<usize>, count: usize, is_vertical: bool) -> Option<usize> {
+    pub fn moved(&self, ui: &Ui, current: Option<usize>, count: usize, way: Way) -> Option<usize> {
         /// Lines that a whole page goes over.
         const PAGE: usize = 8;
         if !self.has_keyboard() || count == 0 {
             return None;
         }
-        let filter =
-            EventFilter { vertical_arrows: is_vertical, horizontal_arrows: !is_vertical, ..EventFilter::default() };
+        let filter = EventFilter {
+            vertical_arrows: way != Way::Across,
+            horizontal_arrows: way != Way::Down,
+            ..EventFilter::default()
+        };
         ui.memory_mut(|memory| memory.set_focus_lock_filter(self.group.id, filter));
         let last = count - 1;
         let at = current.unwrap_or(0);
-        let [back, forward] =
-            if is_vertical { [Key::ArrowUp, Key::ArrowDown] } else { [Key::ArrowLeft, Key::ArrowRight] };
-        let keys = [
-            (back, at.saturating_sub(1)),
-            (forward, current.map_or(0, |at| at + 1)),
-            (Key::PageUp, at.saturating_sub(PAGE)),
-            (Key::PageDown, at + PAGE),
+        let next = current.map_or(0, |at| at + 1);
+        let along = |[back, forward]: [Key; 2]| [(back, at.saturating_sub(1)), (forward, next)];
+        let (across, down) = ([Key::ArrowLeft, Key::ArrowRight], [Key::ArrowUp, Key::ArrowDown]);
+        let mut keys = match way {
+            Way::Down => along(down).to_vec(),
+            Way::Across => along(across).to_vec(),
+            // A line up or down stays in the same column. The last line may be shorter.
+            Way::Grid(columns) => {
+                let above = at.checked_sub(columns).unwrap_or(at);
+                let below = if at / columns < last / columns { at + columns } else { at };
+                [along(across), [(Key::ArrowUp, above), (Key::ArrowDown, below)]].concat()
+            }
+        };
+        let page = if let Way::Grid(columns) = way { 2 * columns } else { PAGE };
+        keys.extend([
+            (Key::PageUp, at.saturating_sub(page)),
+            (Key::PageDown, at + page),
             (Key::Home, 0),
             (Key::End, last),
-        ];
+        ]);
         let pressed = |key| ui.input_mut(|input| input.consume_key(Modifiers::NONE, key));
         let (_, wanted) = keys.into_iter().find(|&(key, _)| pressed(key))?;
         Some(wanted.min(last)).filter(|&wanted| Some(wanted) != current)
@@ -422,10 +444,20 @@ pub enum Icon {
     Down,
     /// Closes it.
     Up,
+    /// The one before, and the one after.
+    Left,
+    Right,
     /// Leaves the program.
     Out,
     /// Opens what had no room.
     More,
+    /// The parts of the studio.
+    Talk,
+    Menus,
+    Phone,
+    Book,
+    Boards,
+    Picture,
 }
 
 impl Icon {
@@ -458,6 +490,43 @@ impl Icon {
             }
             Self::Down => line(&[(-4.0, -2.0), (0.0, 2.0), (4.0, -2.0)]),
             Self::Up => line(&[(-4.0, 2.0), (0.0, -2.0), (4.0, 2.0)]),
+            Self::Left => line(&[(2.0, -4.5), (-2.5, 0.0), (2.0, 4.5)]),
+            Self::Right => line(&[(-2.0, -4.5), (2.5, 0.0), (-2.0, 4.5)]),
+            // Someone speaks.
+            Self::Talk => line(&[
+                (-1.5, 3.5),
+                (-5.0, 6.5),
+                (-5.0, 3.5),
+                (-6.5, 3.5),
+                (-6.5, -5.5),
+                (6.5, -5.5),
+                (6.5, 3.5),
+                (-1.5, 3.5),
+            ]),
+            // The lines of a menu, and the one that is chosen.
+            Self::Menus => {
+                line(&[(-3.0, -5.0), (6.5, -5.0)]);
+                line(&[(-3.0, 0.0), (6.5, 0.0)]);
+                line(&[(-3.0, 5.0), (6.5, 5.0)]);
+                line(&[(-6.5, -2.0), (-5.0, 0.0), (-6.5, 2.0)]);
+            }
+            Self::Phone => {
+                painter.rect_stroke(Rect::from_center_size(centre, vec2(9.0, 14.0)), 2, stroke, StrokeKind::Middle);
+                line(&[(-1.5, 4.5), (1.5, 4.5)]);
+            }
+            Self::Book => {
+                line(&[(0.0, -4.0), (-6.5, -5.5), (-6.5, 4.0), (0.0, 5.5), (6.5, 4.0), (6.5, -5.5), (0.0, -4.0)]);
+                line(&[(0.0, -4.0), (0.0, 5.5)]);
+            }
+            // Two people answer each other.
+            Self::Boards => {
+                line(&[(-3.5, 2.0), (-6.0, 4.5), (-6.5, -6.0), (2.5, -6.0), (2.5, -3.5)]);
+                line(&[(3.0, 4.5), (5.5, 7.0), (6.5, 4.5), (6.5, -1.0), (-1.0, -1.0), (-1.0, 4.5), (3.0, 4.5)]);
+            }
+            Self::Picture => {
+                painter.rect_stroke(Rect::from_center_size(centre, vec2(14.0, 11.0)), 2, stroke, StrokeKind::Middle);
+                line(&[(-5.5, 4.0), (-1.5, -0.5), (1.0, 2.0), (3.0, 0.0), (6.0, 3.0)]);
+            }
             Self::Out => {
                 line(&[(-3.5, 3.5), (3.5, -3.5)]);
                 line(&[(-2.0, -3.5), (3.5, -3.5), (3.5, 2.0)]);
@@ -522,6 +591,28 @@ pub fn icon_and_words(ui: &mut Ui, icon: Icon, name: &str) -> Response {
     let place = pos2(rect.left() + WORDS, rect.center().y - text.size().y / 2.0);
     ui.painter().galley_with_override_text_color(place, text, color);
     theme::focus_ring(ui, &response, theme::RADIUS);
+    response
+}
+
+/// Goes back to what a list comes from: an arrow and its name, in a few points.
+pub fn way_back(ui: &mut Ui, id: Id, area: Rect, name: &str) -> Response {
+    const ARROW: f32 = 24.0;
+    const SIDE: f32 = 8.0;
+    let room = area.width() - ARROW - SIDE;
+    let text =
+        WidgetText::from(theme::small(name)).into_galley(ui, Some(TextWrapMode::Truncate), room, TextStyle::Small);
+    let rect = area.with_max_x(area.left() + ARROW + text.size().x + SIDE);
+    let response = ui.interact(rect, id, Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
+    let fill = theme::touched(ui, &response, theme::SELECTED);
+    if let Some(fill) = fill {
+        ui.painter().rect_filled(rect, theme::INSIDE, fill);
+    }
+    let color = if fill.is_some() { theme::TEXT } else { theme::SOFT };
+    Icon::Back.paint(ui, rect.left_center() + vec2(12.0, 0.0), color);
+    let place = pos2(rect.left() + ARROW, rect.center().y - text.size().y / 2.0);
+    ui.painter().galley_with_override_text_color(place, text, color);
+    theme::focus_ring_inside(ui, &response, theme::INSIDE);
     response
 }
 
@@ -668,7 +759,7 @@ fn side_by_side<T: Copy + PartialEq>(
     let id = ui.scope_id().with(name);
     Choices::show(ui, (id, area), (role, name), |ui, group| {
         let at = choices.iter().position(|&(value, _)| value == current);
-        let mut chosen = group.moved(ui, at, choices.len(), false).map(|number| choices[number].0);
+        let mut chosen = group.moved(ui, at, choices.len(), Way::Across).map(|number| choices[number].0);
         let mut left = area.left();
         for &(value, label) in choices {
             let text = word(ui, label);

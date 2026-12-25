@@ -12,7 +12,7 @@ use super::view::{View, search_id};
 use crate::app::Action;
 use crate::system::Choice;
 use crate::theme::{self, Kind};
-use crate::widgets::{self, Choices, Search, caption, line_of, within, within_color};
+use crate::widgets::{self, Choices, Search, Way, caption, line_of, within, within_color};
 
 /// Height of a line of the list, size of its thumbnail, and roundness of its corners.
 const ROW: f32 = 62.0;
@@ -74,7 +74,7 @@ impl View<'_> {
         let (mut chosen, mut moved) = (None, None);
         Choices::show(ui, (id, area), (Role::ListBox, self.t.list_of_pictures()), |ui, group| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            moved = group.moved(ui, current, count, true);
+            moved = group.moved(ui, current, count, Way::Down);
             list.show_rows(ui, ROW, count, |ui, range| {
                 if let Some(row) = current.filter(|_| is_away) {
                     widgets::scroll_to_row(ui, ROW, row, range.start);
@@ -191,9 +191,6 @@ impl View<'_> {
         let list = list.scroll_bar_rect(panel.shrink2(vec2(0.0, 9.0)));
         within_color(ui, panel.shrink2(vec2(12.0, 8.0)), theme::WELL, |ui| {
             list.show(ui, |ui| {
-                if !self.is_behind {
-                    widgets::scroll_by_page(ui);
-                }
                 ui.spacing_mut().item_spacing.y = 4.0;
                 if picture.own.is_some() {
                     let (text, color) = match &picture.problem {
@@ -213,6 +210,9 @@ impl View<'_> {
                     }
                     ui.add_space(2.0);
                     ui.add(Label::new(theme::small(t.same_words())).wrap());
+                }
+                if !self.is_behind {
+                    widgets::scroll_by_page(ui);
                 }
             });
         });

@@ -1,0 +1,269 @@
+//! What the texts are listed by: the files of the story, and the menus of the game.
+
+use eframe::egui::{
+    Color32, FontId, Id, Pos2, Rect, Response, RichText, Role, ScrollArea, Sense, Stroke, TextStyle, TextWrapMode, Ui,
+    WidgetInfo, WidgetText, pos2, vec2,
+};
+
+use super::view::{View, is_low};
+use super::{Part, Progress, Set};
+use crate::language::{self, Language};
+use crate::theme;
+use crate::widgets::{self, Icon, caption, icon_alone, within};
+
+/// Height of a line of the list of files, and the space between two of them.
+const ENTRY: f32 = 34.0;
+const ENTRY_GAP: f32 = 2.0;
+/// Height of the way back, of the title, and of the line that tells how far the texts are.
+const BACK: f32 = 24.0;
+const TITLE: f32 = 26.0;
+const SHARE: f32 = 14.0;
+
+impl View<'_> {
+    /// The name of a file or of a menu.
+    pub(super) fn name_of(&self, set: Set) -> String {
+        match set {
+            Set::File(file) => self.t.file(&self.studio.project.documents()[file].name),
+            Set::Menu(menu) => self.t.menu(self.studio.project.menus()[menu].kind),
+        }
+    }
+
+    /// What the list of files or of menus is, all together.
+    pub(super) fn title_of_the_list(&self) -> &'static str {
+        match self.studio.part {
+            Part::Texts(section) => self.t.all_of(section),
+            Part::Pictures => self.t.pictures(),
+        }
+    }
+
+    pub(super) fn height_of_the_header(&self, ui: &Ui) -> f32 {
+        let has_a_way_back = !self.studio.is_choosing && !self.studio.is_searching() && !is_low(ui);
+        TITLE + SHARE + if has_a_way_back { BACK } else { 0.0 }
+    }
+
+    /// What is listed, and how far it is. A button goes back from the texts to the list that they come from.
+    pub(super) fn header(&mut self, ui: &mut Ui, area: Rect) {
+        let (t, set, is_choosing) = (self.t, self.studio.set, self.studio.is_choosing);
+        let mut line = area;
+        let is_back = if is_choosing {
+            false
+        } else if is_low(ui) {
+            // The arrow alone, in front of the title.
+            let place = Rect::from_center_size(line.left_top() + vec2(14.0, TITLE / 2.0), vec2(36.0, 36.0));
+            line.min.x += 26.0;
+            let back = within(ui, place, |ui| icon_alone(ui, Icon::Back, self.title_of_the_list()));
+            widgets::show_name(back, self.title_of_the_list()).clicked()
+        } else {
+            let place = line.with_max_y(line.top() + BACK);
+            line.min.y += BACK;
+            widgets::way_back(ui, way_back_id(), place, self.title_of_the_list()).clicked()
+        };
+        let line = line.shrink2(vec2(8.0, 0.0));
+        let (title, detail) = match set {
+            _ if is_choosing => (self.title_of_the_list().to_owned(), String::new()),
+            Set::File(_) => {
+                let folder = self.studio.chapter().and_then(|chapter| self.studio.chapters[chapter].folder.as_deref());
+                match folder {
+                    Some(folder) => (language::chapter(folder), self.name_of(set)),
+                    None => (self.name_of(set), String::new()),
+                }
+            }
+            Set::Menu(_) => (self.name_of(set), String::new()),
+        };
+        let middle = line.top() + TITLE / 2.0;
+        let width =
+            if detail.is_empty() { 0.0 } else { number(ui, &detail, pos2(line.right(), middle), theme::FAINT) + 10.0 };
+        let shown = caption(ui, theme::strong(&title), pos2(line.left(), middle), line.width() - width);
+        widgets::is_a_title(
+            &shown,
+            &[&title, &detail].into_iter().filter(|part| !part.is_empty()).cloned().collect::<Vec<_>>().join(", "),
+        );
+
+        let progress = match is_choosing {
+            true => self.studio.progress_of_part(self.studio.part).unwrap_or_default(),
+            false => self.studio.progress_of(set),
+        };
+        let share = progress.coverage.share();
+        let is_unreadable = matches!(set, Set::File(file) if !is_choosing && self.studio.is_unreadable(file));
+        let (state, color) =
+            if is_unreadable { (t.unreadable().to_owned(), theme::BAD) } else { (t.percent(share), theme::FAINT) };
+        let middle = line.top() + TITLE + SHARE / 2.0;
+        let place = Rect::from_x_y_ranges(line.x_range(), middle - 8.0..=middle + 8.0);
+        let width = within(ui, place, |ui| {
+            let text = theme::small_figures(ui, &state, color);
+            let width = ui.painter().layout_job(text.clone()).size().x;
+            let shown = caption(ui, text, pos2(line.right() - width, middle), width + 1.0);
+            if !is_unreadable {
+                widgets::is_progress(&shown, &title, share as f32);
+            }
+            width.max(percent_width(ui))
+        });
+        let rail = Rect::from_x_y_ranges(line.left()..=line.right() - width - 10.0, middle - 3.0..=middle + 3.0);
+        within(ui, rail, |ui| theme::gauge(ui, rail.size(), share as f32));
+        if is_back {
+            self.studio.choose();
+        }
+    }
+
+    /// The chapters, and the files of the one that is open.
+    pub(super) fn files(&mut self, ui: &mut Ui) {
+        let t = self.t;
+        let (mut chosen, mut toggled) = (None, None);
+        let is_waiting = std::mem::take(&mut self.studio.is_list_waiting);
+        let is_away = std::mem::take(&mut self.studio.is_away);
+        let area = widgets::whole_rows(ui.max_rect(), ENTRY + ENTRY_GAP);
+        within(ui, area, |ui| {
+            ScrollArea::vertical().auto_shrink(false).id_salt("files").show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = ENTRY_GAP;
+                let studio = &*self.studio;
+                let mut one = |ui: &mut Ui, file: usize, is_inside: bool| {
+                    let is_current = studio.set == Set::File(file);
+                    let state = (!studio.is_unreadable(file)).then(|| studio.progress_of(Set::File(file)));
+                    let name = t.file(&studio.project.documents()[file].name);
+                    let entry = Entry { name, state, is_inside, is_current, is_open: None }.show(ui, t);
+                    if is_current && is_waiting {
+                        entry.request_focus();
+                    }
+                    if is_current && (is_waiting || is_away) {
+                        entry.scroll_to_me(Some(eframe::egui::Align::Center));
+                    }
+                    if entry.clicked() {
+                        chosen = Some(Set::File(file));
+                    }
+                };
+                for (number, chapter) in studio.chapters.iter().enumerate() {
+                    let Some(folder) = &chapter.folder else {
+                        one(ui, chapter.files[0], false);
+                        continue;
+                    };
+                    let is_open = studio.open_chapter == Some(number);
+                    let entry = Entry {
+                        name: language::chapter(folder),
+                        state: Some(studio.progress_of_chapter(chapter)),
+                        is_inside: false,
+                        is_current: false,
+                        is_open: Some(is_open),
+                    };
+                    if entry.show(ui, t).clicked() {
+                        toggled = Some((!is_open).then_some(number));
+                    }
+                    chapter.files.iter().filter(|_| is_open).for_each(|&file| one(ui, file, true));
+                }
+            });
+        });
+        if let Some(open) = toggled {
+            self.studio.open_chapter = open;
+        }
+        if let Some(set) = chosen {
+            self.studio.open_set(set);
+        }
+    }
+}
+
+/// The button that goes back to the list of files or of menus.
+pub(super) fn way_back_id() -> Id {
+    Id::unique("way back")
+}
+
+/// How far something is, in a line as thin as a thread.
+pub(super) fn thread(ui: &Ui, place: Rect, share: f64) {
+    ui.painter().rect_filled(place, 1, theme::CASE_EDGE);
+    if share > 0.0 {
+        let end = place.left() + (place.width() * share as f32).max(2.0);
+        ui.painter().rect_filled(place.with_max_x(end), 1, theme::GLOW);
+    }
+}
+
+/// What is left to look at among some texts, against what is on the right. Returns the room it takes.
+pub(super) fn marks(ui: &Ui, t: Language, progress: Progress, right_centre: Pos2) -> f32 {
+    const GAP: f32 = 12.0;
+    let mut right = right_centre.x;
+    for (count, mark) in [(progress.to_review, ring as fn(&Ui, Pos2)), (progress.wrong, warning)] {
+        if count > 0 {
+            right -= number(ui, &t.number(count), pos2(right, right_centre.y), theme::SOFT) + 8.0;
+            mark(ui, pos2(right, right_centre.y));
+            right -= GAP;
+        }
+    }
+    right_centre.x - right
+}
+
+/// Something is wrong here.
+pub(super) fn warning(ui: &Ui, centre: Pos2) {
+    let mark = WidgetText::from(RichText::new("!").font(FontId::new(14.0, theme::display())).color(theme::BAD));
+    let mark = mark.into_galley(ui, None, f32::INFINITY, TextStyle::Small);
+    ui.painter().galley(centre - mark.size() / 2.0, mark, theme::BAD);
+}
+
+/// A translation that someone should look at again.
+pub(super) fn ring(ui: &Ui, centre: Pos2) {
+    ui.painter().circle_stroke(centre, 3.0, Stroke::new(1.6, theme::GLOW));
+}
+
+/// A number that ends at a place. Returns its width.
+pub(super) fn number(ui: &Ui, text: &str, right_centre: Pos2, color: Color32) -> f32 {
+    let text = ui.painter().layout_job(theme::small_figures(ui, text, color));
+    let size = text.size();
+    ui.painter().galley(right_centre - vec2(size.x, size.y / 2.0), text, color);
+    size.x
+}
+
+/// Width of the longest percentage.
+fn percent_width(ui: &Ui) -> f32 {
+    ui.painter().layout_no_wrap("100 %".into(), FontId::proportional(13.0), theme::SOFT).size().x
+}
+
+/// A file or a chapter of the list.
+struct Entry {
+    name: String,
+    /// Nothing for a file that cannot be read.
+    state: Option<Progress>,
+    /// The file is under the name of its chapter.
+    is_inside: bool,
+    is_current: bool,
+    /// Whether the files of a chapter show.
+    is_open: Option<bool>,
+}
+
+impl Entry {
+    /// The name on the left. On the right, what is left to look at, then the translated part.
+    fn show(self, ui: &mut Ui, t: Language) -> Response {
+        const GAP: f32 = 12.0;
+        let Self { name, state, is_inside, is_current, is_open } = self;
+        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ENTRY), Sense::click());
+        let progress = state.unwrap_or_default();
+        let share = state.map_or_else(|| t.unreadable().to_owned(), |_| t.percent(progress.coverage.share()));
+        let words = format!("{name}, {share}{}", t.left(progress.to_review, progress.wrong));
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &words));
+        ui.ctx().accesskit_node_builder(response.id, |node| match is_open {
+            Some(is_open) => node.set_expanded(is_open),
+            None => node.set_selected(is_current),
+        });
+        widgets::line_back(ui, &response, is_current);
+        let middle = rect.center().y;
+        let mut right = rect.right() - 26.0;
+        if state.is_some() {
+            number(ui, &share, pos2(right, middle), theme::FAINT);
+            right -= percent_width(ui) + GAP;
+        } else {
+            right -= number(ui, &share, pos2(right, middle), theme::BAD) + GAP;
+        }
+        right -= marks(ui, t, progress, pos2(right, middle));
+        let left = rect.left() + if is_inside { 24.0 } else { 8.0 };
+        let text = match (is_inside, is_current) {
+            (true, false) => theme::body(&name),
+            (true, true) => theme::body(&name).color(theme::TEXT),
+            (false, _) => theme::strong(&name),
+        };
+        let text = WidgetText::from(text);
+        let text = text.into_galley(ui, Some(TextWrapMode::Truncate), (right - left).max(0.0), TextStyle::Body);
+        let is_cut = text.elided;
+        ui.painter().galley(pos2(left, middle - text.size().y / 2.0), text, theme::TEXT);
+        if let Some(is_open) = is_open {
+            let arrow = if is_open { Icon::Up } else { Icon::Down };
+            arrow.paint(ui, rect.right_center() - vec2(13.0, 0.0), theme::FAINT);
+        }
+        theme::focus_ring_inside(ui, &response, theme::INSIDE);
+        if is_cut { widgets::show_name(response, &words) } else { response }
+    }
+}

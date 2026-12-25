@@ -7,17 +7,18 @@ use eframe::egui::emath::GuiRounding;
 use eframe::egui::text::LayoutJob;
 use eframe::egui::{
     Align, Color32, CursorIcon, FontId, Galley, Id, Key, KeyboardShortcut, Label, Layout, Modifiers, Rect, RectAlign,
-    RichText, Role, ScrollArea, Sense, Shadow, Shape, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
+    Response, RichText, Role, ScrollArea, Sense, Shadow, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 use eframe::epaint::RectShape;
+use sgp_engine::Place;
 
-use super::{Message, Studio, Tab, texts};
+use super::{Message, Part, Studio, sets};
 use crate::app::Action;
 use crate::language::Language;
 use crate::meter::Meter;
 use crate::system::Choice;
 use crate::theme::{self, Kind};
-use crate::widgets::{self, Icon, caption, choice, icon_button, within, within_color};
+use crate::widgets::{self, Icon, caption, choice, icon_alone, icon_button, within, within_color};
 
 /// Height of the bar at the top of the window, and width of the tubes that stand there.
 pub const BAR: f32 = 66.0;
@@ -38,6 +39,8 @@ const LIST: f32 = 0.29;
 const LISTS: [f32; 3] = [240.0, 350.0, 560.0];
 /// Width that lets someone write under the screen. Without it, the list takes nothing more than its share.
 const WRITABLE: f32 = 690.0;
+/// Height of the window under which the list keeps its room for the texts.
+const LOW: f32 = 500.0;
 /// Size of the texts to read and to write, and height of their lines.
 const WRITING: f32 = 16.0;
 const LINE: f32 = 24.0;
@@ -47,6 +50,8 @@ const PREVIOUS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key
 const SEARCH: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::F);
 const SAVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
 const ACCEPT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Enter);
+const NEXT_PART: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::PageDown);
+const PREVIOUS_PART: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::PageUp);
 
 pub struct View<'a> {
     pub studio: &'a mut Studio,
@@ -69,6 +74,10 @@ enum Answer {
 impl View<'_> {
     fn is_settled(&self) -> bool {
         self.way == 1.0
+    }
+
+    fn is_on_texts(&self) -> bool {
+        self.studio.part != Part::Pictures
     }
 
     /// What stands on both sides of the tubes. They take all the width while the studio opens: nothing shows
@@ -100,7 +109,7 @@ impl View<'_> {
                     if theme::button(ui, Kind::Secondary, t.reduce()).clicked() {
                         self.reduce();
                     }
-                    if self.studio.tab == Tab::Texts {
+                    if self.is_on_texts() {
                         let help = theme::small(t.large_help()).color(theme::SOFT);
                         ui.add_space(6.0);
                         ui.add(Label::new(help).truncate());
@@ -245,32 +254,38 @@ impl View<'_> {
         let pressed = |shortcut: &KeyboardShortcut| ui.input_mut(|input| input.consume_shortcut(shortcut));
         for (shortcut, is_forward) in [(NEXT, true), (PREVIOUS, false)] {
             if pressed(&shortcut) {
-                match self.studio.tab {
-                    Tab::Texts => self.studio.step(is_forward),
-                    Tab::Pictures => self.studio.gallery.step(is_forward),
+                match self.studio.part {
+                    Part::Texts(_) => self.studio.step(is_forward),
+                    Part::Pictures => self.studio.gallery.step(is_forward),
                 }
                 self.studio.is_away = true;
+            }
+        }
+        for (shortcut, is_forward) in [(NEXT_PART, true), (PREVIOUS_PART, false)] {
+            if pressed(&shortcut) {
+                self.studio.is_large = false;
+                self.studio.step_part(is_forward);
             }
         }
         if pressed(&SAVE) {
             self.studio.save_and_tell();
         }
-        if self.studio.tab == Tab::Texts && pressed(&ACCEPT) {
+        if self.is_on_texts() && pressed(&ACCEPT) {
             self.studio.accept();
         }
         if pressed(&SEARCH) {
             // The list is not on the large screen.
             self.studio.is_large = false;
-            self.studio.is_choosing = false;
-            self.studio.takes_focus = false;
+            (self.studio.takes_focus, self.studio.is_list_waiting) = (false, false);
             ui.memory_mut(|memory| memory.request_focus(search_id()));
         }
         // The message leaves first.
         if self.studio.message.is_none() && ui.input(|input| input.key_pressed(Key::Escape)) {
             if self.studio.is_large {
                 self.reduce();
-            } else if std::mem::take(&mut self.studio.is_choosing) {
-                ui.memory_mut(|memory| memory.request_focus(texts::file_id()));
+            } else if self.is_on_texts() && self.studio.is_choosing {
+                self.studio.stop_choosing();
+                ui.memory_mut(|memory| memory.request_focus(sets::way_back_id()));
             }
         }
     }
@@ -278,18 +293,12 @@ impl View<'_> {
     /// The column on the left.
     fn browser(&mut self, ui: &mut Ui) {
         let area = ui.max_rect().shrink(8.0);
-        let (tabs, rest) = area.split_top_bottom_at_y(area.top() + 36.0);
-        let names = [(Tab::Texts, self.t.texts()), (Tab::Pictures, self.t.pictures())];
-        let about = (Role::TabList, self.t.studio());
-        if let Some(tab) = within(ui, tabs, |ui| choice(ui, tabs, about, self.studio.tab, &names)) {
-            self.studio.open_tab(tab);
-            // The arrows leave the keyboard on the tabs.
-            self.studio.takes_focus = ui.input(|input| input.pointer.any_click());
-        }
+        let (keys, rest) = area.split_top_bottom_at_y(area.top() + self.height_of_the_parts(ui));
+        self.parts(ui, keys);
         let rest = rest.with_min_y(rest.top() + 8.0);
-        match self.studio.tab {
-            Tab::Texts => self.text_browser(ui, rest),
-            Tab::Pictures => self.picture_browser(ui, rest),
+        match self.studio.part {
+            Part::Texts(_) => self.text_browser(ui, rest),
+            Part::Pictures => self.picture_browser(ui, rest),
         }
     }
 
@@ -297,7 +306,7 @@ impl View<'_> {
     fn workspace(&mut self, ui: &mut Ui, area: Rect) -> Rect {
         let widest = (area.width() - 2.0 * BEZEL) * 9.0 / 16.0 + 2.0 * BEZEL;
         let room = area.height() - GAP - EDITOR;
-        let height = if !self.has_screen() {
+        let height = if !self.studio.has_screen() {
             BAND
         } else if widest <= room + EDITOR - SMALLEST_EDITOR {
             // Better a little less room for the texts than a screen a little narrower than them.
@@ -308,25 +317,21 @@ impl View<'_> {
         let (screen, rest) = area.split_top_bottom_at_y((area.top() + height).round());
         let screen = self.screen(ui, screen);
         let rest = rest.with_min_y(rest.top() + 8.0);
-        match self.studio.tab {
-            Tab::Texts => self.editor(ui, rest),
-            Tab::Pictures => self.picture_panel(ui, rest),
+        match self.studio.part {
+            Part::Texts(_) => self.editor(ui, rest),
+            Part::Pictures => self.picture_panel(ui, rest),
         }
         screen
-    }
-
-    /// Whether what the game shows is known. Otherwise, there is only a text.
-    fn has_screen(&mut self) -> bool {
-        self.studio.tab == Tab::Pictures || self.studio.project.has_screen(self.studio.current)
     }
 
     /// What the game shows. Returns where it is.
     fn screen(&mut self, ui: &mut Ui, area: Rect) -> Rect {
         // In its own part: what it shows must not take the keyboard away from what is under it.
-        within(ui, area, |ui| if self.has_screen() { self.simulation(ui, area) } else { self.band(ui, area) })
+        let has_screen = self.studio.has_screen();
+        within(ui, area, |ui| if has_screen { self.simulation(ui, area) } else { self.band(ui, area) })
     }
 
-    /// The font of the game on a dark band: the glossary and the mails have a screen that is not known.
+    /// The font of the game on a dark band, for a text that no screen shows.
     fn band(&mut self, ui: &mut Ui, area: Rect) -> Rect {
         let pixels = ui.pixels_per_point();
         if self.is_settled() {
@@ -361,7 +366,8 @@ impl View<'_> {
         }
     }
 
-    /// The simulated screen, as large as it can be. A click enlarges it.
+    /// The simulated screen, as large as it can be. A click on a text of a menu goes to it, and a click elsewhere
+    /// enlarges the screen.
     fn simulation(&mut self, ui: &mut Ui, area: Rect) -> Rect {
         let room = area.shrink(BEZEL).size();
         let width = room.x.min(room.y * 16.0 / 9.0).max(16.0);
@@ -385,6 +391,7 @@ impl View<'_> {
         }
         ui.painter().rect_filled(rect, 13, theme::WALL_TOP);
         ui.painter().rect_stroke(rect, 13, Stroke::new(1.0, theme::CASE_EDGE), StrokeKind::Inside);
+        let mut pointed = None;
         if let Some(picture) = picture {
             let texture = &picture.texture;
             let size = texture.resolution_vec2();
@@ -394,14 +401,22 @@ impl View<'_> {
             // A picture of another shape keeps its corners.
             let radius = if place.contains_rect(inner.shrink(1.0)) { 7 } else { 0 };
             ui.painter().add(RectShape::filled(place, radius, Color32::WHITE).with_texture(texture.id(), uv));
+            pointed = outline_the_texts(ui, &response, place, &picture.spots, self.studio.current);
         }
         self.failure(ui, inner);
         theme::focus_ring(ui, &response, 13);
-        let cursor = if self.studio.is_large { CursorIcon::ZoomOut } else { CursorIcon::ZoomIn };
+        let cursor = match (pointed, self.studio.is_large) {
+            (Some(_), _) => CursorIcon::PointingHand,
+            (None, true) => CursorIcon::ZoomOut,
+            (None, false) => CursorIcon::ZoomIn,
+        };
         if response.on_hover_cursor(cursor).clicked() {
+            if let Some(text) = pointed {
+                self.studio.select(text);
+            }
             match self.studio.is_large {
                 true => self.reduce(),
-                false => self.studio.is_large = true,
+                false => self.studio.is_large = pointed.is_none(),
             }
         }
         rect
@@ -414,13 +429,13 @@ impl View<'_> {
         const NAME: f32 = 300.0;
         let area = Rect::from_min_max(pos2(line.right() - WIDTH, line.top()), line.max);
         let choices = [(false, self.t.official()), (true, self.t.translation())];
-        let name = if self.has_screen() { self.t.on_screen() } else { self.t.game_font() };
+        let name = if self.studio.has_screen() { self.t.on_screen() } else { self.t.game_font() };
         let about = (Role::RadioGroup, name);
         let chosen = within(ui, area, |ui| choice(ui, area, about, self.studio.is_translated, &choices));
         self.studio.is_translated = chosen.unwrap_or(self.studio.is_translated);
         let font = FontId::proportional(13.0);
         let width = ui.painter().layout_no_wrap(name.into(), font, theme::FAINT).size().x.ceil() + 1.0;
-        let rest = line.with_max_x(area.left() - GAP);
+        let rest = self.screen_number(ui, line.with_max_x(area.left() - GAP));
         if rest.width() - width < NAME {
             return rest;
         }
@@ -429,6 +444,79 @@ impl View<'_> {
         caption(ui, name, pos2(rest.right() - width, line.center().y), width);
         rest.with_max_x(rest.right() - width - GAP)
     }
+
+    /// Goes from a screen of a menu to the others, at the right of a line. Returns what is left of the line.
+    fn screen_number(&mut self, ui: &mut Ui, line: Rect) -> Rect {
+        /// Room of an arrow, whose button is a little larger.
+        const ARROW: f32 = 26.0;
+        /// Width of the line under which the arrows stand alone.
+        const NARROW: f32 = 300.0;
+        let count = self.studio.screens();
+        if count < 2 || !self.is_on_texts() {
+            return line;
+        }
+        let words = |number: usize| format!("{} / {}", self.t.number(number), self.t.number(count));
+        let number = theme::small_figures(ui, &words(self.studio.screen + 1), theme::SOFT);
+        // The arrows stay where they are when the number has one more digit.
+        let widest = ui.painter().layout_job(theme::small_figures(ui, &words(count), theme::SOFT)).size().x.ceil();
+        let room = if line.width() < NARROW { 0.0 } else { widest + 4.0 };
+        let middle = line.center().y;
+        let next = line.right() - ARROW / 2.0;
+        let previous = next - ARROW - room;
+        if room > 0.0 {
+            let width = ui.painter().layout_job(number.clone()).size().x;
+            caption(ui, number, pos2((previous + next - width) / 2.0, middle), width + 1.0);
+        }
+        let arrows =
+            [(previous, Icon::Left, self.t.previous_screen(), false), (next, Icon::Right, self.t.next_screen(), true)];
+        for (at, icon, name, is_forward) in arrows {
+            let place = Rect::from_center_size(pos2(at, middle), Vec2::splat(36.0));
+            let arrow = within(ui, place, |ui| icon_alone(ui, icon, name));
+            if widgets::show_name(arrow, name).clicked() {
+                self.studio.turn(is_forward);
+                // The mouse goes back to the texts. The keyboard stays there, to go on.
+                self.studio.takes_focus = ui.input(|input| input.pointer.any_click());
+            }
+        }
+        line.with_max_x(previous - ARROW / 2.0 - GAP)
+    }
+}
+
+/// Outlines the current text on the screen, and those that can be clicked while the mouse is there. Returns the one
+/// under the mouse.
+fn outline_the_texts(
+    ui: &Ui,
+    screen: &Response,
+    picture: Rect,
+    spots: &[(Place, Rect)],
+    current: Place,
+) -> Option<Place> {
+    let at = |spot: &Rect| {
+        let [min, max] = [spot.min, spot.max].map(|corner| picture.lerp_inside(corner.to_vec2()));
+        Rect::from_min_max(min, max).expand2(vec2(5.0, 3.0)).intersect(picture)
+    };
+    let mouse = screen.interact_pointer_pos().or(screen.hover_pos());
+    let under = spots.iter().filter(|(_, spot)| mouse.is_some_and(|mouse| at(spot).contains(mouse)));
+    // The smallest one, if some are over others.
+    let pointed = under.min_by(|(_, a), (_, b)| a.area().total_cmp(&b.area())).map(|&(text, _)| text);
+    for (text, spot) in spots {
+        let (is_current, is_pointed) = (*text == current, Some(*text) == pointed);
+        let (width, strength) = match (is_current, is_pointed) {
+            (true, _) => (2.0, 1.0),
+            (false, true) => (1.5, 0.9),
+            (false, false) if mouse.is_some() => (1.0, 0.45),
+            (false, false) => continue,
+        };
+        let fill = if is_pointed { theme::HOT.gamma_multiply(0.18) } else { Color32::TRANSPARENT };
+        let edge = Stroke::new(width, theme::HOT.gamma_multiply(strength));
+        ui.painter().rect(at(spot), 4, fill, edge, StrokeKind::Outside);
+    }
+    pointed
+}
+
+/// In a low window, what is around the lists takes less room.
+pub(super) fn is_low(ui: &Ui) -> bool {
+    ui.ctx().content_rect().height() < LOW
 }
 
 /// The list takes its share of the window, then what the screen cannot use because of its shape: the screen

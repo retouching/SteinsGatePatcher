@@ -3,8 +3,8 @@
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
-use eframe::egui::{Color32, ColorImage, Context};
-use sgp_engine::{Error, Game, Image, Preview, Screen};
+use eframe::egui::{Color32, ColorImage, Context, Rect, pos2};
+use sgp_engine::{Error, Game, Image, Place, Preview, Screen};
 
 /// Thumbnails that wait to be drawn. The others were scrolled away.
 const MOST_THUMBNAILS: usize = 24;
@@ -20,7 +20,9 @@ pub enum Subject {
     /// The simulated screen, and the number of the request.
     Screen(u64),
     /// The thumbnail of a picture of the game.
-    Thumbnail(String),
+    Picture(String),
+    /// The thumbnail of a menu, and the version of its texts.
+    Menu(usize, u64),
 }
 
 pub struct Drawn {
@@ -34,6 +36,8 @@ pub struct Lit {
     pub light: Color32,
     /// A text alone, without the screen around it.
     pub is_page: bool,
+    /// The texts that can be pointed at, and the part of the picture that each one takes: from 0 to 1.
+    pub spots: Vec<(Place, Rect)>,
 }
 
 struct Request {
@@ -66,8 +70,7 @@ impl Viewer {
         let (queue, mut screen, ctx) = (shared.clone(), Screen::new(game), ctx.clone());
         std::thread::spawn(move || {
             while let Some(Request { subject, preview, room }) = queue.next() {
-                let is_page = preview.page().is_some();
-                let result = screen.draw(&preview, room).map(|image| Lit::new(&image, is_page));
+                let result = screen.draw(&preview, room).map(|image| Lit::new(&image, &preview));
                 if sender.send(Drawn { subject, result }).is_err() {
                     return;
                 }
@@ -105,10 +108,9 @@ impl Viewer {
     }
 
     /// Whether a thumbnail will come. Those that were scrolled away have to be asked for again.
-    pub fn is_waiting_for(&self, name: &str) -> bool {
+    pub fn is_waiting_for(&self, subject: &Subject) -> bool {
         let queue = self.shared.lock();
-        let mut subjects = queue.thumbnails.iter().map(|request| &request.subject).chain(&queue.drawing);
-        subjects.any(|subject| matches!(subject, Subject::Thumbnail(known) if known == name))
+        queue.thumbnails.iter().map(|request| &request.subject).chain(&queue.drawing).any(|known| known == subject)
     }
 
     /// Whether there is something left to draw.
@@ -150,7 +152,7 @@ impl Shared {
 }
 
 impl Lit {
-    fn new(image: &Image, is_page: bool) -> Self {
+    fn new(image: &Image, preview: &Preview) -> Self {
         // A few pixels are enough to know the color of the light.
         let mut sum = [0u64; 3];
         let sample = image.pixels.as_chunks::<4>().0.iter().step_by(97);
@@ -161,10 +163,17 @@ impl Lit {
             }
         }
         let [r, g, b] = sum.map(|sum| (sum / count) as u8);
+        let (width, height) = preview.size().unwrap_or((1, 1));
+        let at = |x: i32, y: i32| pos2(x as f32 / width as f32, y as f32 / height as f32);
+        let spots = preview.spots().iter().map(|spot| {
+            let [left, top, right, bottom] = spot.area;
+            (spot.place, Rect::from_min_max(at(left, top), at(right, bottom)))
+        });
         Self {
             image: ColorImage::from_rgba_unmultiplied([image.width, image.height], &image.pixels),
             light: Color32::from_rgb(r, g, b),
-            is_page,
+            is_page: preview.page().is_some(),
+            spots: spots.collect(),
         }
     }
 }

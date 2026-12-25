@@ -86,7 +86,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "read_texts",
         title: "Read texts",
-        description: "Reads the texts of a file, in the order of the game. Each one starts with its number:\n\n12 Rintaro: the original, with \\n for a line break\n  = the translation\n  ~ the translation, still to review: the game keeps the original\n  < what the original used to be, when the game changed it after the translation\n  ! what is wrong with the translation\n\nOutside of the story, what the text is comes in brackets instead of who speaks.",
+        description: "Reads the texts of a file, in the order of the game. Each one starts with its number:\n\n12 Rintaro: the original, with \\n for a line break\n  = the translation\n  ~ the translation, still to review: the game keeps the original\n  < what the original used to be, when the game changed it after the translation\n  ! what is wrong with the translation\n\nOutside of the story, what the text is comes in brackets instead of who speaks: the menu that shows it, for the files interface and pictures.",
         effect: Effect::None,
         fields: &[
             FILE,
@@ -148,7 +148,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "show_texts",
         title: "Look at texts on the screen",
-        description: "Draws texts the way the game shows them. A text of the story comes with its scene: background, characters, dialogue box, line breaks. A text of the file pictures comes with the picture around it. The others are alone, in the letters of the game.",
+        description: "Draws texts the way the game shows them. A text of the story comes with its scene: background, characters, dialogue box, line breaks. A text of a menu, of the phone, of the glossary or of the message boards comes with its screen, and a frame around it. One that no screen shows is alone, in the letters of the game.",
         effect: Effect::None,
         fields: &[
             FILE,

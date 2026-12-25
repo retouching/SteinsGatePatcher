@@ -2,7 +2,7 @@
 
 use std::fmt::{self, Display, Write};
 
-use sgp_engine::{Document, Line, Place, Project};
+use sgp_engine::{Document, Line, Place, Project, Section};
 
 use super::tools::Arguments;
 use super::{Answer, Content, ENGLISH, Refusal, Server, said};
@@ -16,7 +16,7 @@ const USUAL_RESULTS: usize = 40;
 const MOST_TEXTS: usize = 300;
 /// Length of an answer, in bytes. The agents cut those that are much longer.
 const LENGTH: usize = 32_000;
-/// Scenes drawn at once.
+/// Texts shown on the screen at once.
 const MOST_SCENES: usize = 6;
 /// Pixels of a scene: enough to read its texts.
 const ROOM: (usize, usize) = (1024, 576);
@@ -71,9 +71,15 @@ fn write_text(out: &mut String, project: &Project, place: Place) {
     if let Some(speaker) = original.speaker {
         let _ = write!(out, " {speaker}");
     }
+    // Nothing else tells where a text of the interface is.
+    let is_of_the_interface = project.documents()[place.file].section == Section::Interface;
+    let menu = project.menu_of(place).filter(|_| is_of_the_interface);
+    let menu = menu.map(|menu| ENGLISH.menu(project.menus()[menu].kind));
     // The contexts of the scenes are numbers, which say nothing.
     let context = original.context.filter(|context| context.parse::<u32>().is_err());
-    let about: Vec<_> = context.into_iter().chain(original.notes.iter().map(String::as_str)).collect();
+    let context = context.filter(|&context| menu.as_deref() != Some(context));
+    let notes = original.notes.iter().map(String::as_str);
+    let about: Vec<_> = menu.as_deref().into_iter().chain(context).chain(notes).collect();
     if !about.is_empty() {
         let _ = write!(out, " [{}]", about.join("; "));
     }
@@ -194,13 +200,25 @@ pub fn show_texts(server: &mut Server, arguments: &Arguments) -> Answer {
     let first = open.place(file, arguments.number("line").unwrap_or(1))?;
     let count = arguments.number("count").unwrap_or(1).min(MOST_SCENES);
     let last = (first.line + count).min(open.project.documents()[file].lines.len());
+    let places: Vec<_> = (first.line..last).map(|line| Place { file, line }).collect();
     let mut contents = Vec::new();
-    for line in first.line..last {
-        let place = Place { file, line };
-        let mut text = String::new();
-        write_text(&mut text, &open.project, place);
-        let preview = open.project.preview(place, is_translated)?;
-        contents.push(Content::Text(text));
+    // The texts that a menu shows together have the same picture.
+    let is_together = |a: &Place, b: &Place| {
+        let screen = open.project.screen_of(*a);
+        screen.is_some() && screen == open.project.screen_of(*b)
+    };
+    let groups: Vec<_> = places.chunk_by(is_together).map(<[Place]>::to_vec).collect();
+    for group in groups {
+        let mut texts = String::new();
+        group.iter().for_each(|&place| write_text(&mut texts, &open.project, place));
+        let preview = match open.project.screen_of(group[0]) {
+            Some((menu, screen)) => {
+                let preview = open.project.preview_of_menu(menu, screen, is_translated)?;
+                group.iter().fold(preview, |preview, &place| preview.pointing_at(place))
+            }
+            None => open.project.preview(group[0], is_translated)?,
+        };
+        contents.push(Content::Text(texts));
         contents.push(Content::Picture(open.screen.draw(&preview, ROOM)?));
     }
     Ok(contents)

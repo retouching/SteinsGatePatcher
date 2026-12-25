@@ -6,7 +6,8 @@ use std::time::Duration;
 
 use eframe::egui::layers::PaintList;
 use eframe::egui::{
-    DroppedFile, Event, Key, LayerId, Modifiers, Pos2, Rect, Role, UiBuilder, Vec2, ViewportEvent, ViewportId, vec2,
+    DroppedFile, Event, Key, LayerId, Modifiers, PointerButton, Pos2, Rect, Role, UiBuilder, Vec2, ViewportEvent,
+    ViewportId, vec2,
 };
 use egui_kittest::kittest::{AccessKitNode, NodeT, Queryable};
 use egui_kittest::wgpu::WgpuTestRenderer;
@@ -19,7 +20,7 @@ use sgp_engine::{
 use crate::app::{App, Notice};
 use crate::config::Config;
 use crate::language::Language;
-use crate::studio::Studio;
+use crate::studio::{Part, Set, Studio};
 use crate::system::Choice;
 use crate::task::{Found, Job};
 use crate::theme;
@@ -121,6 +122,16 @@ fn click(window: &mut Harness<'_, App>, label: &str) {
     window.run_steps(4);
 }
 
+fn click_at(window: &mut Harness<'_, App>, place: Pos2) {
+    window.hover_at(place);
+    window.run_steps(2);
+    for pressed in [true, false] {
+        let (button, modifiers) = (PointerButton::Primary, Modifiers::NONE);
+        window.event(Event::PointerButton { pos: place, button, pressed, modifiers });
+        window.run_steps(2);
+    }
+}
+
 fn press(window: &mut Harness<'_, App>, keys: &[Key]) {
     for &key in keys {
         window.key_press(key);
@@ -219,7 +230,7 @@ fn translates_in_the_studio() {
     window.key_press_modifiers(Modifiers::COMMAND, Key::F);
     window.run_steps(2);
     write(&mut window, "who is");
-    window.get_by_label("1, Rintaro “Who is it?”");
+    window.get_by_label("SG00_01, Rintaro “Who is it?”");
     click(&mut window, "Clear");
     window.get_by_label("1, Rintaro “C’est qui ?”");
 
@@ -473,6 +484,133 @@ fn a_text_stays_to_review_until_it_is_accepted() {
     assert_eq!(studio(&window).current.line, 2);
 }
 
+/// The studio, open on an empty translation of a small game that has menus, a phone, a glossary and message boards.
+fn open_the_studio_with_a_phone() -> (Folder, Harness<'static, App>) {
+    let folder = Folder::temporary();
+    let game = testing::game_with_a_phone(&folder);
+    let bench = Bench { folder, game };
+    let window = open_the_studio(&bench, SCENE, USUAL);
+    (bench.folder, window)
+}
+
+/// Each part of the studio has its list, and remembers where someone was.
+#[test]
+fn the_parts_of_the_studio_remember_their_place() {
+    let (_folder, mut window) = open_the_studio_with_a_phone();
+    let place = |window: &Harness<'_, App>| {
+        let studio = studio(window);
+        (studio.part, studio.set, studio.current, studio.is_choosing)
+    };
+    let scene = place(&window);
+    assert_eq!(scene, (Part::Texts(Section::Story), Set::File(0), Place { file: 0, line: 1 }, false));
+
+    click(&mut window, "Phone");
+    wait_for_the_studio(&mut window);
+    assert!(studio(&window).is_choosing, "the menus are chosen from their pictures");
+    assert_eq!(focused(&window), "Mails, 0%");
+    press(&mut window, &[Key::ArrowRight]);
+    assert!(studio(&window).is_choosing, "the arrows stay in the list");
+    let menu = studio(&window).set;
+    press(&mut window, &[Key::Enter]);
+    assert_eq!((studio(&window).set, studio(&window).is_choosing), (menu, false));
+    assert_eq!(focused(&window), "Translation");
+    let phone = place(&window);
+
+    press_with(&mut window, Modifiers::COMMAND, Key::PageUp);
+    press_with(&mut window, Modifiers::COMMAND, Key::PageUp);
+    assert_eq!(place(&window), scene, "the story is two parts before the phone");
+    press_with(&mut window, Modifiers::COMMAND, Key::PageDown);
+    assert!(studio(&window).is_choosing);
+    press_with(&mut window, Modifiers::COMMAND, Key::PageDown);
+    assert_eq!(place(&window), phone);
+
+    // The way back says where it goes. Escape goes there and back.
+    click(&mut window, "All of the phone");
+    assert!(studio(&window).is_choosing);
+    press(&mut window, &[Key::Escape]);
+    assert_eq!(place(&window), phone);
+    assert_eq!(focused(&window), "All of the phone");
+    // So does the key of the part that is open.
+    click(&mut window, "Phone");
+    assert!(studio(&window).is_choosing);
+    click(&mut window, "Dialogue");
+    assert_eq!(place(&window), scene);
+}
+
+/// The screens of the menus show each letter that is typed, and their texts can be clicked.
+#[test]
+fn the_menus_are_translated_on_their_screens() {
+    let (_folder, mut window) = open_the_studio_with_a_phone();
+    let place = |file: &str, original: &str| {
+        let project = &studio(&window).project;
+        let file = project.file(file).unwrap();
+        let count = project.documents()[file].lines.len();
+        let mut places = (0..count).map(|line| Place { file, line });
+        places.find(|&place| project.original(place).text == original).unwrap()
+    };
+    let (word, definition) = (place("tips", "IBN 5100"), place("tips", "An old computer."));
+    window.state_mut().studio.as_mut().unwrap().select(word);
+    wait_for_the_studio(&mut window);
+    assert_eq!(studio(&window).part, Part::Texts(Section::Tips));
+    window.get_by_label("Term 1");
+
+    let screen = window.get_by_label("Enlarge the screen").rect();
+    let at = |window: &Harness<'_, App>, text| {
+        let spots = studio(window).spots();
+        let (_, spot) = spots.iter().find(|(place, _)| *place == text).unwrap();
+        // Without the edge of the screen.
+        screen.shrink(7.0).lerp_inside(spot.center().to_vec2())
+    };
+    let before = at(&window, word);
+    write(&mut window, "IBN 5100, un ordinateur");
+    wait_for_the_studio(&mut window);
+    assert!(at(&window, word).x > before.x, "the word is longer on the screen");
+
+    let definition_at = at(&window, definition);
+    click_at(&mut window, definition_at);
+    assert_eq!(studio(&window).current, definition);
+    assert!(!studio(&window).is_large);
+    assert_eq!(focused(&window), "Translation");
+    // Elsewhere, the click enlarges the screen. There, a click on a text goes back to write it.
+    click_at(&mut window, screen.left_top() + vec2(12.0, 12.0));
+    assert!(studio(&window).is_large);
+
+    // The other screens of the menu.
+    press(&mut window, &[Key::Escape]);
+    let count = studio(&window).screens();
+    assert!(count > 1);
+    let first = studio(&window).screen;
+    click(&mut window, "Next screen");
+    assert_eq!(studio(&window).screen, first + 1);
+    assert_ne!(studio(&window).current, definition, "a text of this screen");
+    click(&mut window, "Previous screen");
+    assert_eq!(studio(&window).screen, first);
+}
+
+/// The pictures of the menus follow what is typed next to them.
+#[test]
+fn the_cards_of_the_menus_follow_the_texts() {
+    let (_folder, mut window) = open_the_studio_with_a_phone();
+    click(&mut window, "Glossary");
+    wait_for_the_studio(&mut window);
+    let picture = |window: &mut Harness<'_, App>| {
+        let card = window.get_by_label_contains("Terms, ").rect();
+        let image = window.render().unwrap();
+        // The picture of the card, without its words.
+        let [x, y] = [card.left() + 6.0, card.top() + 6.0].map(|side| side as u32);
+        let size = [card.width() - 12.0, (card.width() - 12.0) * 9.0 / 16.0].map(|side| side as u32);
+        image::imageops::crop_imm(&image, x, y, size[0], size[1]).to_image()
+    };
+    let before = picture(&mut window);
+    let field = window.get_by_role_and_label(Role::MultilineTextInput, "Translation");
+    field.focus();
+    window.run_steps(2);
+    write(&mut window, "Informatique et sciences");
+    wait_for_the_studio(&mut window);
+    assert!(studio(&window).is_choosing);
+    assert!(before != picture(&mut window), "the card still shows the former text");
+}
+
 /// What a filter keeps can be in another file than the one on the screen.
 #[test]
 fn a_filter_goes_on_in_the_other_files() {
@@ -481,7 +619,7 @@ fn a_filter_goes_on_in_the_other_files() {
     let scene = [line(0, "“Who is it?”"), line(1, "I open the door."), line(2, "“Me.”")].concat();
     let mut window = open_the_studio(&bench, &scene, USUAL);
     let studio = window.state_mut().studio.as_mut().unwrap();
-    studio.open_file(0);
+    studio.open_set(Set::File(0));
     window.run_steps(3);
     click(&mut window, "To do");
     window.get_by_label_contains("Everything is translated here.");
@@ -502,9 +640,9 @@ fn leaves_an_unreadable_file_alone() {
     let bench = Bench::new();
     let mut window = open_the_studio(&bench, BROKEN, USUAL);
     assert_ne!(self::studio(&window).current.file, 0, "nothing can be done there");
-    assert_eq!(self::studio(&window).sum([0]).wrong, 1);
+    assert_eq!(self::studio(&window).progress_of(Set::File(0)).wrong, 1);
     let studio = window.state_mut().studio.as_mut().unwrap();
-    studio.open_file(0);
+    studio.open_set(Set::File(0));
     window.run_steps(3);
     assert!(window.query_all_by_label("Unreadable file").count() > 0);
     window.get_by_label_contains("lacks a quote");
@@ -515,9 +653,9 @@ fn leaves_an_unreadable_file_alone() {
     click(&mut window, "Problems");
     assert_eq!(self::studio(&window).rows, [Place { file: 0, line: 0 }]);
     click(&mut window, "To do");
-    window.get_by_label_contains("texts are in");
+    window.get_by_label_contains("texts are elsewhere in the game.");
     let studio = window.state_mut().studio.as_mut().unwrap();
-    studio.open_file(0);
+    studio.open_set(Set::File(0));
     window.run_steps(3);
     assert_eq!(focused(&window), "Open the folder");
     window.run_steps(12);
@@ -849,9 +987,10 @@ fn draw(bench: &Bench, picture: &Picture, folder: &Path) {
     let share = |translated| Coverage { translated, total: 1000 };
     let sections = vec![
         (Section::Story, share(642)),
+        (Section::Interface, share(1000)),
         (Section::Phone, share(903)),
         (Section::Tips, share(0)),
-        (Section::Interface, share(1000)),
+        (Section::Boards, share(310)),
     ];
     app.selected = Some(place("Traductions/steins-gate-fr"));
     app.reports.insert(place("Traductions/steins-gate-fr"), Ok(Report { sections, pictures: 12, problems: vec![] }));
@@ -897,12 +1036,23 @@ fn pictures_of_the_studio() {
             let studio = window.state_mut().studio.as_mut().unwrap();
             studio.write(studio.current, text, true);
         }),
-        scene("studio-files-fr", French, large, |window| {
-            let is_file = |node: &AccessKitNode<'_>| {
-                node.role() == Role::Button && node.label().is_some_and(|label| label.contains("SG00_01"))
-            };
-            window.get_by(is_file).click();
+        scene("studio-files-fr", French, large, |window| window.get_by_label("Tous les chapitres").click()),
+        scene("studio-menus-fr", French, large, |window| window.get_by_label("Menus").click()),
+        scene("studio-menus-usual-fr", French, USUAL, |window| window.get_by_label("Menus").click()),
+        scene("studio-menus-small-fr", French, vec2(640.0, 420.0), |window| window.get_by_label("Menus").click()),
+        scene("studio-menus-large-en", English, vec2(1920.0, 1080.0), |window| window.get_by_label("Menus").click()),
+        scene("studio-menu-of-the-game-fr", French, large, |window| open_a_menu(window, "Menus", "Menu en jeu")),
+        scene("studio-menu-small-fr", French, vec2(640.0, 420.0), |window| open_a_menu(window, "Menus", "Menu en jeu")),
+        scene("studio-menu-pointed-fr", French, large, |window| {
+            open_a_menu(window, "Menus", "Options");
+            wait_for_the_studio(window);
+            let screen = window.get_by_label("Agrandir l’écran").rect();
+            window.hover_at(screen.lerp_inside(vec2(0.3, 0.42)));
         }),
+        scene("studio-phone-fr", French, large, |window| window.get_by_label("Téléphone").click()),
+        scene("studio-glossary-fr", French, large, |window| window.get_by_label("Glossaire").click()),
+        scene("studio-boards-fr", French, large, |window| window.get_by_label("Forums").click()),
+        scene("studio-page-fr", French, large, |window| open_a_menu(window, "Forums", "Page 1")),
         scene("studio-search-fr", French, large, |window| {
             let studio = window.state_mut().studio.as_mut().unwrap();
             studio.words = "organisation".into();
@@ -911,6 +1061,7 @@ fn pictures_of_the_studio() {
         scene("studio-tips-fr", French, large, |window| go_to(window, "tips", 0)),
         scene("studio-mails-fr", French, large, |window| go_to(window, "phone/mails", 0)),
         scene("studio-words-fr", French, large, |window| go_to(window, "pictures", 0)),
+        scene("studio-names-fr", French, large, |window| go_to(window, "names", 0)),
         scene("studio-pictures-fr", French, large, |window| window.get_by_label("Images").click()),
         scene("studio-pictures-small-fr", French, vec2(760.0, 560.0), |window| window.get_by_label("Images").click()),
         scene("studio-scenes-fr", French, large, |window| {
@@ -980,8 +1131,19 @@ fn open_the_menu(window: &mut Harness<'_, App>) {
 fn go_to(window: &mut Harness<'_, App>, file: &str, line: usize) {
     let studio = window.state_mut().studio.as_mut().unwrap();
     let file = studio.project.file(file).unwrap();
-    studio.open_file(file);
-    studio.select(Place { file, line });
+    let place = Place { file, line };
+    studio.open_set(studio.set_of(place));
+    studio.select(place);
+}
+
+/// Opens the texts of a menu of a part.
+fn open_a_menu(window: &mut Harness<'_, App>, part: &str, name: &str) {
+    window.get_by_label(part).click();
+    window.run_steps(4);
+    let is_card = |node: &AccessKitNode<'_>| {
+        node.role() == Role::ListBoxOption && node.label().is_some_and(|label| label.starts_with(name))
+    };
+    window.get_by(is_card).click();
 }
 
 /// Runs until the studio is open and has drawn everything.

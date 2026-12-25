@@ -2,7 +2,9 @@
 
 use std::fmt::Write;
 
-use sgp_engine::{self as engine, Coverage, Info, Location, Problem, ProblemKind, Project, Report, Section, State};
+use sgp_engine::{
+    self as engine, Coverage, Info, Location, Place, Problem, ProblemKind, Project, Report, Section, State,
+};
 
 use super::texts::Count;
 use super::tools::Arguments;
@@ -17,7 +19,7 @@ const GUIDE: &str = include_str!("../../../../docs/texts.md");
 /// Problems listed by a check. The rest can wait for these ones.
 const MOST_PROBLEMS: usize = 100;
 
-const SECTIONS: [Section; 4] = [Section::Story, Section::Phone, Section::Tips, Section::Interface];
+const SECTIONS: [Section; 5] = [Section::Story, Section::Interface, Section::Phone, Section::Tips, Section::Boards];
 
 pub fn guide(_: &mut Server, _: &Arguments) -> Answer {
     said(GUIDE)
@@ -69,10 +71,11 @@ fn write_progress(out: &mut String, project: &Project) {
     let _ = write!(out, "Translation: {} ({}), version {}", info.name, info.language, info.version);
     let _ = if info.authors.is_empty() { writeln!(out) } else { writeln!(out, ", {}", ENGLISH.by(&info.authors)) };
     let _ = writeln!(out, "Folder: {}", project.folder().display());
-    let coverage = |section: Section| {
-        let files = project.documents().iter().enumerate().filter(|(_, document)| document.section == section);
-        sum(files.map(|(file, _)| project.coverage(file)))
+    let texts = || {
+        let files = project.documents().iter().enumerate();
+        files.flat_map(|(file, document)| (0..document.lines.len()).map(move |line| Place { file, line }))
     };
+    let coverage = |section| project.coverage_of(texts().filter(|&text| project.section_of(text) == section));
     let _ = writeln!(out, "Translated: {}", shares(&SECTIONS.map(|section| (section, coverage(section)))));
     let count = Count::of(project.documents().iter().flat_map(|document| &document.lines));
     let _ = writeln!(out, "Texts: {count}.");

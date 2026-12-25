@@ -19,6 +19,10 @@ impl Agent {
     fn new() -> Self {
         let folder = Folder::temporary();
         let game = testing::game(&folder);
+        Self::with(folder, game)
+    }
+
+    fn with(folder: Folder, game: Game) -> Self {
         let mut config = Config::default();
         config.game = Some(game.root().to_owned());
         Self { folder, game, server: Server::new(config, None), calls: Calls::default() }
@@ -227,6 +231,31 @@ fn looks_at_the_scenes_and_at_the_pictures() {
     assert_has(&agent.call("restore_picture", json!({ "name": "system/TITLE" })), &["does not replace"]);
 }
 
+/// The texts of the menus come with their screen, and with its name.
+#[test]
+fn looks_at_the_menus() {
+    let folder = Folder::temporary();
+    let game = testing::game_with_a_phone(&folder);
+    let mut agent = Agent::with(folder, game);
+    let place = agent.path("eo");
+    agent.call("create_translation", json!({ "folder": place, "name": "Esperanto", "language": "eo" }));
+    assert_has(&agent.call("status", json!({})), &["dialogue 0%, menus 0%, phone 0%, glossary 0%, boards 0%"]);
+
+    // Two mails: those of the first one are on the same picture.
+    let arguments = json!({ "file": "phone/mails", "line": 1, "count": 6 });
+    let (texts, screens) = agent.answer("show_texts", &arguments, false);
+    assert_has(&texts, &["Daru", "Where are you?", "Mayuri", "Tutturu!"]);
+    assert!(screens.len() < 6, "{} pictures", screens.len());
+    assert!(screens.iter().all(|screen| size(screen) == (1024, 576)));
+
+    let (_, terms) = agent.answer("show_texts", &json!({ "file": "tips", "line": 2 }), false);
+    let (_, definitions) = agent.answer("show_texts", &json!({ "file": "tips", "line": 3 }), false);
+    assert_ne!(terms, definitions, "the frame is around another text");
+
+    let interface = agent.call("read_texts", json!({ "file": "interface" }));
+    assert_has(&interface, &[" [Phone menu]: Open Mailbox\n"]);
+}
+
 #[test]
 fn shares_and_installs_the_translation() {
     let mut agent = Agent::at_work();
@@ -236,7 +265,7 @@ fn shares_and_installs_the_translation() {
     let report = agent.call("check", json!({}));
     assert_has(
         &report,
-        &["of the game (story", "in the game (2):", "SG00_01 1: A { is never closed", "text/other.po: "],
+        &["of the game (dialogue", "in the game (2):", "SG00_01 1: A { is never closed", "text/other.po: "],
     );
     agent.call("write_texts", json!({ "file": "SG00_01", "texts": { "1": "“Kiu estas?”" } }));
     fs::remove_file(agent.path("eo/text/other.po")).unwrap();

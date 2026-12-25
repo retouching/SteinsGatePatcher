@@ -1,18 +1,23 @@
 //! The studio: a translation open to be written, and what the game makes of it.
 
 mod gallery;
+mod menus;
+mod parts;
 mod pictures;
+mod sets;
 mod texts;
 mod view;
 mod viewer;
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use eframe::egui::{Color32, Context, TextureHandle, TextureOptions};
-use sgp_engine::{Coverage, Error, Game, Info, Kept, Line, Place, Preview, ProblemKind, Project, Result};
+use eframe::egui::{Color32, Context, Rect, TextureHandle, TextureOptions};
+use sgp_engine::{Coverage, Error, Game, Info, Kept, Line, Place, Preview, ProblemKind, Project, Result, Section};
 
 use self::gallery::{Gallery, Wanted as WantedPictures};
+use self::menus::Thumbnails;
 pub use self::view::{BAR, GLASS, View, state};
 use self::viewer::{Drawn, Lit, Subject, Viewer};
 use crate::config::Turns;
@@ -22,11 +27,37 @@ const PAUSE: f64 = 1.5;
 /// Time between two looks at the files: an agent or another editor may be writing in them.
 const LOOK: f64 = 1.5;
 
-/// What the studio works on.
+/// What the studio works on: the texts of a section of the game, or its pictures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Tab {
-    Texts,
+pub enum Part {
+    Texts(Section),
     Pictures,
+}
+
+/// Texts that are listed together: a file of the story, or a menu of the game.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Set {
+    File(usize),
+    Menu(usize),
+}
+
+/// Where someone is among the texts of a section.
+#[derive(Debug, Clone, Copy)]
+struct Stop {
+    set: Set,
+    current: Place,
+    screen: usize,
+    is_choosing: bool,
+}
+
+/// The texts of a section.
+struct Shelf {
+    section: Section,
+    /// Its files or its menus, in the order that they are listed.
+    sets: Vec<Set>,
+    progress: Progress,
+    /// Where someone was, the last time that it was open.
+    stop: Stop,
 }
 
 /// The texts to list.
@@ -38,7 +69,7 @@ pub enum Filter {
     Problems,
 }
 
-/// How far a file is, and what is left to look at in it.
+/// How far some texts are, and what is left to look at among them.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Progress {
     pub coverage: Coverage,
@@ -86,12 +117,17 @@ struct Notes {
 
 pub struct Studio {
     pub project: Project,
-    pub tab: Tab,
+    pub part: Part,
+    shelves: Vec<Shelf>,
+    /// The files or the menus are listed, and not the texts of one of them.
+    pub is_choosing: bool,
     pub chapters: Vec<Chapter>,
     /// The chapter whose files are listed.
     pub open_chapter: Option<usize>,
-    /// The list of files is open.
-    pub is_choosing: bool,
+    /// The texts that are listed, unless something is looked for.
+    pub set: Set,
+    /// Place of each of them in the set.
+    ranks: HashMap<Place, usize>,
     pub filter: Filter,
     /// What is looked for in the whole game.
     pub words: String,
@@ -99,11 +135,16 @@ pub struct Studio {
     pub rows: Vec<Place>,
     /// The text being translated.
     pub current: Place,
-    /// The list has to show the current text.
+    /// Which screen of the menu shows it.
+    pub screen: usize,
+    /// The list has to show what is current.
     pub is_away: bool,
     /// The keyboard goes to the translation, or to the list of pictures.
     pub takes_focus: bool,
+    /// The keyboard goes to the list of files or of menus.
+    pub is_list_waiting: bool,
     pub gallery: Gallery,
+    thumbnails: Thumbnails,
     /// The screen shows the translation, and not the official text.
     pub is_translated: bool,
     /// The screen takes the whole window.
@@ -117,6 +158,7 @@ pub struct Studio {
     notes: Option<Notes>,
     turns: Turns,
     files: Vec<Progress>,
+    menus: Vec<Progress>,
     /// Goes up with each change of the texts.
     revision: u64,
     now: f64,
@@ -128,18 +170,26 @@ pub struct Studio {
 impl Studio {
     pub fn new(ctx: &Context, game: &Game, project: Project, turns: Turns) -> Self {
         let now = ctx.input(|input| input.time);
+        let shelves = shelves(&project);
+        let part = shelves.first().map_or(Part::Pictures, |shelf| Part::Texts(shelf.section));
         let mut studio = Self {
-            tab: Tab::Texts,
+            part,
+            shelves,
+            is_choosing: false,
             chapters: chapters(&project),
             open_chapter: None,
-            is_choosing: false,
+            set: Set::File(0),
+            ranks: HashMap::new(),
             filter: Filter::All,
             words: String::new(),
             rows: Vec::new(),
             current: Place { file: 0, line: 0 },
+            screen: 0,
             is_away: true,
             takes_focus: true,
+            is_list_waiting: false,
             gallery: Gallery::default(),
+            thumbnails: Thumbnails::new(project.menus().len()),
             is_translated: true,
             is_large: false,
             stage: Stage::new(ctx, game),
@@ -148,27 +198,57 @@ impl Studio {
             is_unread: false,
             notes: None,
             turns,
-            files: (0..project.documents().len()).map(|file| progress(&project, file)).collect(),
+            files: Vec::new(),
+            menus: Vec::new(),
             project,
             revision: 0,
             now,
             changed: None,
             looked: now,
         };
-        studio.current = studio.first_to_do();
-        studio.list();
+        studio.count();
+        // The first text without a translation, or the first of all.
+        let is_to_do = |shelf: &&Shelf| studio.is_to_do(shelf.stop.current);
+        if let Some(shelf) = studio.shelves.iter().find(is_to_do).or(studio.shelves.first()) {
+            studio.stand_at(shelf.section, shelf.stop);
+        }
         studio
-    }
-
-    /// The first text without a translation, or the first of all.
-    fn first_to_do(&self) -> Place {
-        let mut places = (0..self.files.len()).flat_map(|file| places(&self.project, file));
-        places.find(|&place| self.is_to_do(place)).unwrap_or(Place { file: 0, line: 0 })
     }
 
     /// Whether a text has no translation, and can have one.
     fn is_to_do(&self, place: Place) -> bool {
-        self.project.line(place).translation.is_empty() && !self.is_unreadable(place.file)
+        is_to_do(&self.project, place)
+    }
+
+    /// The parts of the game that have something to translate.
+    pub fn parts(&self) -> Vec<Part> {
+        self.shelves.iter().map(|shelf| Part::Texts(shelf.section)).chain([Part::Pictures]).collect()
+    }
+
+    /// The files or the menus of the part that is open.
+    pub fn sets(&self) -> &[Set] {
+        let is_open = |shelf: &&Shelf| self.part == Part::Texts(shelf.section);
+        self.shelves.iter().find(is_open).map_or(&[], |shelf| &shelf.sets)
+    }
+
+    fn section_of(&self, set: Set) -> Section {
+        match set {
+            Set::File(_) => Section::Story,
+            Set::Menu(menu) => self.project.menus()[menu].section,
+        }
+    }
+
+    /// The set of a text: the one that is open if it has it.
+    pub fn set_of(&self, place: Place) -> Set {
+        if self.ranks.contains_key(&place) {
+            return self.set;
+        }
+        self.project.menu_of(place).map_or(Set::File(place.file), Set::Menu)
+    }
+
+    /// Where the current text is in its set, from 1, and how many texts there are.
+    pub fn number(&self, place: Place) -> (usize, usize) {
+        (self.ranks.get(&place).map_or(0, |rank| rank + 1), self.ranks.len())
     }
 
     /// Whether someone has to repair a file before anything can be written in it.
@@ -184,12 +264,13 @@ impl Studio {
     pub fn go_back_to(&mut self, file: &str, line: usize) {
         if let Some(file) = self.project.file(file).filter(|&file| line < self.project.documents()[file].lines.len()) {
             self.select(Place { file, line });
+            self.is_choosing = false;
         }
     }
 
     /// Translated part of the game, from 0 to 1.
     pub fn share(&self) -> f64 {
-        self.sum(0..self.files.len()).coverage.share()
+        sum(self.files.iter().copied()).coverage.share()
     }
 
     /// Whether there is something to install.
@@ -197,23 +278,57 @@ impl Studio {
         self.share() > 0.0 || self.project.has_pictures()
     }
 
-    /// How far some files are together.
-    pub fn sum(&self, files: impl IntoIterator<Item = usize>) -> Progress {
-        files.into_iter().map(|file| self.files[file]).fold(Progress::default(), |sum, file| Progress {
-            coverage: Coverage {
-                translated: sum.coverage.translated + file.coverage.translated,
-                total: sum.coverage.total + file.coverage.total,
-            },
-            to_review: sum.to_review + file.to_review,
-            wrong: sum.wrong + file.wrong,
-        })
+    /// How far a part is. Nothing for the pictures, which nobody has to replace.
+    pub fn progress_of_part(&self, part: Part) -> Option<Progress> {
+        self.shelves.iter().find(|shelf| part == Part::Texts(shelf.section)).map(|shelf| shelf.progress)
+    }
+
+    /// How far a file or a menu is.
+    pub fn progress_of(&self, set: Set) -> Progress {
+        match set {
+            Set::File(file) => self.files[file],
+            Set::Menu(menu) => self.menus[menu],
+        }
+    }
+
+    /// The same for a chapter.
+    pub fn progress_of_chapter(&self, chapter: &Chapter) -> Progress {
+        sum(chapter.files.iter().map(|&file| self.files[file]))
+    }
+
+    /// Counts everything again.
+    fn count(&mut self) {
+        let project = &self.project;
+        self.files = (0..project.documents().len()).map(|file| progress(project, places(project, file))).collect();
+        self.menus = project.menus().iter().map(|menu| progress(project, menu.texts.iter().copied())).collect();
+        for shelf in &mut self.shelves {
+            shelf.progress = progress_of_section(project, &self.files, shelf.section);
+        }
+    }
+
+    /// Counts again what a text belongs to.
+    fn count_around(&mut self, place: Place) {
+        let project = &self.project;
+        self.files[place.file] = progress(project, places(project, place.file));
+        for (number, menu) in project.menus().iter().enumerate().filter(|(_, menu)| menu.texts.contains(&place)) {
+            self.menus[number] = progress(project, menu.texts.iter().copied());
+            self.thumbnails.renew(number);
+        }
+        let section = project.section_of(place);
+        if let Some(shelf) = self.shelves.iter_mut().find(|shelf| shelf.section == section) {
+            shelf.progress = progress_of_section(project, &self.files, section);
+        }
     }
 
     /// Follows the files and the drawings.
     pub fn update(&mut self, ctx: &Context) {
         self.now = ctx.input(|input| input.time);
-        for (name, result) in self.stage.receive() {
-            self.gallery.keep(ctx, name, result);
+        for Drawn { subject, result } in self.stage.receive() {
+            match subject {
+                Subject::Picture(name) => self.gallery.keep(ctx, name, result),
+                Subject::Menu(menu, version) => self.thumbnails.keep(ctx, menu, version, result),
+                Subject::Screen(_) => {}
+            }
         }
         if self.changed.is_some_and(|changed| self.now >= changed + PAUSE) {
             self.save();
@@ -248,7 +363,8 @@ impl Studio {
 
     /// Everything may have changed.
     fn renew(&mut self) {
-        self.files = (0..self.files.len()).map(|file| progress(&self.project, file)).collect();
+        self.count();
+        (0..self.menus.len()).for_each(|menu| self.thumbnails.renew(menu));
         self.revision += 1;
         self.list();
         if let Err(error) = self.gallery.renew(&self.project) {
@@ -325,44 +441,111 @@ impl Studio {
         Ok(())
     }
 
-    pub fn open_tab(&mut self, tab: Tab) {
-        self.tab = tab;
+    /// Goes to a part, where it was left. The part that is open goes back to its list.
+    pub fn open(&mut self, part: Part) {
+        self.words.clear();
+        if part == self.part && part != Part::Pictures {
+            self.list();
+            self.choose();
+            return;
+        }
+        self.save();
+        self.remember();
+        self.part = part;
         self.is_away = true;
         self.takes_focus = true;
-        if tab == Tab::Pictures
-            && let Err(error) = self.gallery.open(&self.project)
-        {
-            self.message = Some(Message::Failed(error));
+        match self.shelves.iter().find(|shelf| part == Part::Texts(shelf.section)) {
+            Some(shelf) => self.stand_at(shelf.section, shelf.stop),
+            None => {
+                if let Err(error) = self.gallery.open(&self.project) {
+                    self.message = Some(Message::Failed(error));
+                }
+            }
         }
+    }
+
+    /// Goes to a place in a section. The keyboard goes to the translation, or to the list if it is open.
+    fn stand_at(&mut self, section: Section, stop: Stop) {
+        self.part = Part::Texts(section);
+        (self.set, self.current, self.screen, self.is_choosing) =
+            (stop.set, stop.current, stop.screen, stop.is_choosing);
+        self.takes_focus = !self.is_choosing;
+        self.is_list_waiting = self.is_choosing;
+        self.open_chapter = self.chapter();
+        self.list();
+    }
+
+    /// The next part, or the previous one.
+    pub fn step_part(&mut self, is_forward: bool) {
+        let parts = self.parts();
+        let at = parts.iter().position(|&part| part == self.part).unwrap_or(0);
+        self.open(parts[(at + if is_forward { 1 } else { parts.len() - 1 }) % parts.len()]);
+    }
+
+    /// Keeps the place where someone is, for the next time that this part is open.
+    fn remember(&mut self) {
+        let section = self.section_of(self.set);
+        let stop = Stop { set: self.set, current: self.current, screen: self.screen, is_choosing: self.is_choosing };
+        if let Some(shelf) = self.shelves.iter_mut().find(|shelf| shelf.section == section) {
+            shelf.stop = stop;
+        }
+    }
+
+    /// Lists the files or the menus of the part.
+    pub fn choose(&mut self) {
+        self.is_choosing = true;
+        self.is_away = true;
+        self.is_list_waiting = true;
+        self.open_chapter = self.chapter();
+    }
+
+    /// Leaves this list for the texts that were there before.
+    pub fn stop_choosing(&mut self) {
+        self.is_choosing = false;
+        self.is_away = true;
+    }
+
+    /// The chapter of the file that is open.
+    pub fn chapter(&self) -> Option<usize> {
+        let Set::File(file) = self.set else { return None };
+        self.chapters.iter().position(|chapter| chapter.files.contains(&file))
     }
 
     /// Lists the texts again.
     fn list(&mut self) {
+        self.rank();
         let rows = if self.is_searching() {
             self.project.search(&self.words)
         } else {
-            places(&self.project, self.current.file).collect()
+            texts_of(&self.project, self.set).collect()
         };
-        self.rows = rows.into_iter().filter(|&place| self.is_wanted(place)).collect();
+        self.rows = rows.into_iter().filter(|&place| self.is_wanted(self.set_of(place), place)).collect();
     }
 
-    /// Whether the filter keeps a text.
-    fn is_wanted(&self, place: Place) -> bool {
+    fn rank(&mut self) {
+        self.ranks = texts_of(&self.project, self.set).enumerate().map(|(rank, place)| (place, rank)).collect();
+    }
+
+    /// Whether the filter keeps a text of a set.
+    fn is_wanted(&self, set: Set, place: Place) -> bool {
         let line = self.project.line(place);
         match self.filter {
             Filter::All => true,
             Filter::ToDo => self.is_to_do(place),
             Filter::ToReview => line.is_draft,
             // The first text of an unreadable file stands for all of it.
-            Filter::Problems => line.problem.is_some() || place.line == 0 && self.is_unreadable(place.file),
+            Filter::Problems => {
+                let is_first = || texts_of(&self.project, set).find(|text| text.file == place.file) == Some(place);
+                line.problem.is_some() || self.is_unreadable(place.file) && is_first()
+            }
         }
     }
 
-    /// The texts that the filter keeps in the other files: how many there are, and in how many files.
-    pub fn wanted_elsewhere(&self) -> (usize, usize) {
-        let files = (0..self.files.len()).filter(|&file| file != self.current.file);
-        let counts = files.map(|file| places(&self.project, file).filter(|&place| self.is_wanted(place)).count());
-        counts.filter(|&count| count > 0).fold((0, 0), |(texts, files), count| (texts + count, files + 1))
+    /// How many texts the filter keeps outside of the set that is listed.
+    pub fn wanted_elsewhere(&self) -> usize {
+        let all = (0..self.files.len()).flat_map(|file| places(&self.project, file));
+        let is_elsewhere = |place: &Place| !self.ranks.contains_key(place);
+        all.filter(|&place| is_elsewhere(&place) && self.is_wanted(self.set_of(place), place)).count()
     }
 
     pub fn is_searching(&self) -> bool {
@@ -382,26 +565,40 @@ impl Studio {
         self.list();
     }
 
-    /// Lists the texts of a file, and starts with the first one to translate.
-    pub fn open_file(&mut self, file: usize) {
+    /// Lists the texts of a file or of a menu. Starts with the first one to translate, or goes on from the current one.
+    pub fn open_set(&mut self, set: Set) {
         self.is_choosing = false;
         self.words.clear();
-        let lines = &self.project.documents()[file].lines;
-        let line = lines.iter().position(|line| line.translation.is_empty()).unwrap_or(0);
-        self.select(Place { file, line });
+        self.go(set, if set == self.set { self.current } else { start_of(&self.project, set) });
         self.list();
     }
 
+    /// Shows a file or a menu from the list of them, which stays there.
+    pub fn browse_set(&mut self, set: Set) {
+        self.go(set, start_of(&self.project, set));
+        self.takes_focus = false;
+    }
+
     pub fn select(&mut self, place: Place) {
-        let is_elsewhere = place.file != self.current.file;
+        self.go(self.set_of(place), place);
+    }
+
+    fn go(&mut self, set: Set, place: Place) {
+        let is_elsewhere = set != self.set;
         if is_elsewhere {
             self.save();
+            self.remember();
+            self.screen = 0;
         }
-        self.current = place;
+        self.part = Part::Texts(self.section_of(set));
+        (self.set, self.current) = (set, place);
+        if let Set::Menu(menu) = set {
+            self.screen = self.project.menus()[menu].screen_with(place, self.screen).unwrap_or(0);
+        }
         self.is_away = true;
         self.takes_focus = true;
-        if is_elsewhere && !self.is_searching() {
-            self.list();
+        if is_elsewhere {
+            if self.is_searching() { self.rank() } else { self.list() }
         }
     }
 
@@ -413,36 +610,64 @@ impl Studio {
 
     /// Goes to the next text of the list, or to the previous one.
     pub fn step(&mut self, is_forward: bool) {
-        if let Some(next) = self.next(is_forward) {
-            self.select(next);
+        if let Some((set, place)) = self.next(is_forward) {
+            self.go(set, place);
         }
     }
 
-    /// The next text of the list. After the last one come the other files, up to a text that the filter keeps.
-    pub fn next(&self, is_forward: bool) -> Option<Place> {
-        let is_next = |place: &&Place| if is_forward { **place > self.current } else { **place < self.current };
+    /// The next text of the list, and its set. After the last one come the other sets, up to a text that the filter
+    /// keeps.
+    pub fn next(&self, is_forward: bool) -> Option<(Set, Place)> {
+        // The current text may have left the list.
+        let is_next = |place: &&Place| {
+            let [place, current] = match self.is_searching() {
+                true => [**place, self.current].map(|place| (place.file, place.line)),
+                false => [**place, self.current].map(|place| (0, self.ranks.get(&place).copied().unwrap_or(0))),
+            };
+            if is_forward { place > current } else { place < current }
+        };
         let next = if is_forward { self.rows.iter().find(is_next) } else { self.rows.iter().rfind(is_next) };
         if next.is_some() || self.is_searching() {
-            return next.copied();
+            return next.map(|&place| (self.set_of(place), place));
         }
-        let is_wanted = |place: &Place| self.is_wanted(*place);
-        if is_forward {
-            let files = self.current.file + 1..self.files.len();
-            files.flat_map(|file| places(&self.project, file)).find(is_wanted)
-        } else {
-            let files = (0..self.current.file).rev();
-            files.flat_map(|file| places(&self.project, file).rev()).find(is_wanted)
-        }
+        let sets: Vec<_> = self.shelves.iter().flat_map(|shelf| &shelf.sets).copied().collect();
+        let at = sets.iter().position(|&set| set == self.set)?;
+        let first_of = |&set: &Set| {
+            let mut wanted = texts_of(&self.project, set).filter(|&place| self.is_wanted(set, place));
+            Some((set, if is_forward { wanted.next() } else { wanted.next_back() }?))
+        };
+        if is_forward { sets[at + 1..].iter().find_map(first_of) } else { sets[..at].iter().rev().find_map(first_of) }
     }
 
     /// Goes to the first text that the filter keeps, wherever it is in the game.
     pub fn go_to_wanted(&mut self) {
         let next = self.next(true).or_else(|| {
-            let mut places = (0..self.files.len()).flat_map(|file| places(&self.project, file));
-            places.find(|&place| self.is_wanted(place))
+            let mut sets = self.shelves.iter().flat_map(|shelf| &shelf.sets);
+            sets.find_map(|&set| Some((set, texts_of(&self.project, set).find(|&place| self.is_wanted(set, place))?)))
         });
-        if let Some(next) = next {
-            self.select(next);
+        if let Some((set, place)) = next {
+            self.go(set, place);
+        }
+    }
+
+    /// Number of screens of the menu that is open.
+    pub fn screens(&self) -> usize {
+        if let Set::Menu(menu) = self.set { self.project.menus()[menu].screens() } else { 0 }
+    }
+
+    /// Shows the next screen of the menu, or the previous one. The first one comes after the last one.
+    pub fn turn(&mut self, is_forward: bool) {
+        let count = self.screens();
+        let Set::Menu(menu) = self.set else { return };
+        if count == 0 {
+            return;
+        }
+        self.screen = (self.screen + if is_forward { 1 } else { count - 1 }) % count;
+        let texts = self.project.menus()[menu].texts_of(self.screen);
+        if !texts.contains(&self.current) {
+            let to_do = texts.iter().find(|&&text| self.is_to_do(text));
+            self.current = to_do.or(texts.first()).copied().unwrap_or(self.current);
+            self.is_away = true;
         }
     }
 
@@ -451,7 +676,7 @@ impl Studio {
         if let Err(error) = self.project.write(place, translation, is_draft) {
             self.message = Some(Message::Failed(error));
         }
-        self.files[place.file] = progress(&self.project, place.file);
+        self.count_around(place);
         self.revision += 1;
         self.changed = Some(self.now);
     }
@@ -468,23 +693,44 @@ impl Studio {
 
     /// Asks for what the screen has to show, as large as its place on the window.
     fn show_on_screen(&mut self, room: (usize, usize)) {
-        let subject = match (self.tab, self.gallery.current()) {
-            (Tab::Texts, _) => Shown::Text(self.current),
-            (Tab::Pictures, Some(picture)) => Shown::Picture(picture.name.clone()),
-            (Tab::Pictures, None) => return,
+        let subject = match (self.part, self.set, self.gallery.current()) {
+            (Part::Texts(_), Set::Menu(menu), _) if self.screens() > 0 => Shown::Menu(menu, self.screen),
+            (Part::Texts(_), ..) => Shown::Text(self.current),
+            (Part::Pictures, _, Some(picture)) => Shown::Picture(picture.name.clone()),
+            (Part::Pictures, _, None) => return,
         };
         let (is_translated, revision) = (self.is_translated, self.revision);
         let project = &mut self.project;
         self.stage.show(&Wanted { subject, is_translated, revision, room }, |subject| match subject {
             Shown::Text(place) => project.preview(*place, is_translated),
+            Shown::Menu(menu, screen) => project.preview_of_menu(*menu, *screen, is_translated),
             Shown::Picture(name) => Ok(project.preview_of(name, is_translated)),
         });
     }
 
+    /// Whether what the game shows is known. Otherwise, there is only a text.
+    pub fn has_screen(&mut self) -> bool {
+        self.part == Part::Pictures || self.screens() > 0 || self.project.has_screen(self.current)
+    }
+
     /// Asks for the thumbnail of a picture, once.
     fn ask_for_thumbnail(&self, name: &str, room: (usize, usize)) {
-        if !self.stage.viewer.is_waiting_for(name) {
-            self.stage.viewer.draw(Subject::Thumbnail(name.to_owned()), self.project.preview_of(name, true), room);
+        let subject = Subject::Picture(name.to_owned());
+        if !self.stage.viewer.is_waiting_for(&subject) {
+            self.stage.viewer.draw(subject, self.project.preview_of(name, true), room);
+        }
+    }
+
+    /// The same for a menu: its first screen, with the translation as it is now.
+    fn ask_for_menu(&mut self, menu: usize, room: (usize, usize)) {
+        let has_screens = self.project.menus()[menu].screens() > 0;
+        let Some(version) = self.thumbnails.wanted(menu).filter(|_| has_screens) else { return };
+        let subject = Subject::Menu(menu, version);
+        if self.stage.viewer.is_waiting_for(&subject) {
+            return;
+        }
+        if let Ok(preview) = self.project.preview_of_menu(menu, 0, true) {
+            self.stage.viewer.draw(subject, preview, room);
         }
     }
 
@@ -570,6 +816,12 @@ impl Studio {
         self.project.folder()
     }
 
+    /// The texts that can be pointed at on the screen, and the part of it that each one takes.
+    #[cfg(test)]
+    pub fn spots(&self) -> &[(Place, Rect)] {
+        self.stage.picture.as_ref().map_or(&[], |picture| &picture.spots)
+    }
+
     /// Whether everything that was asked for is on the screen.
     #[cfg(test)]
     pub fn is_drawn(&self) -> bool {
@@ -581,6 +833,8 @@ impl Studio {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Shown {
     Text(Place),
+    /// A menu, and one of its screens.
+    Menu(usize, usize),
     Picture(String),
 }
 
@@ -613,6 +867,8 @@ struct Picture {
     light: Color32,
     /// A text alone, without the screen around it.
     is_page: bool,
+    /// The texts that can be pointed at, and the part of the picture that each one takes.
+    spots: Vec<(Place, Rect)>,
 }
 
 impl Stage {
@@ -655,7 +911,7 @@ impl Stage {
     }
 
     /// Takes what was drawn. The thumbnails are for someone else.
-    fn receive(&mut self) -> Vec<(String, Result<Lit>)> {
+    fn receive(&mut self) -> Vec<Drawn> {
         let Some(drawn) = self.viewer.drawn() else {
             self.viewer = Viewer::start(&self.ctx, &self.game);
             self.drawn = self.asked;
@@ -663,23 +919,20 @@ impl Stage {
         };
         let mut thumbnails = Vec::new();
         for Drawn { subject, result } in drawn {
-            let number = match subject {
-                Subject::Screen(number) => number,
-                Subject::Thumbnail(name) => {
-                    thumbnails.push((name, result));
-                    continue;
-                }
+            let Subject::Screen(number) = subject else {
+                thumbnails.push(Drawn { subject, result });
+                continue;
             };
             self.drawn = number;
             match result {
-                Ok(Lit { image, light, is_page }) => {
+                Ok(Lit { image, light, is_page, spots }) => {
                     self.failure = None;
                     if let Some(picture) = &mut self.picture {
                         picture.texture.set(image, TextureOptions::LINEAR);
-                        (picture.light, picture.is_page) = (light, is_page);
+                        (picture.light, picture.is_page, picture.spots) = (light, is_page, spots);
                     } else {
                         let texture = self.ctx.load_texture("screen", image, TextureOptions::LINEAR);
-                        self.picture = Some(Picture { texture, light, is_page });
+                        self.picture = Some(Picture { texture, light, is_page, spots });
                     }
                 }
                 Err(error) => self.failure = Some(error),
@@ -689,25 +942,92 @@ impl Stage {
     }
 }
 
-fn progress(project: &Project, file: usize) -> Progress {
-    let count =
-        |is_counted: fn(&Line) -> bool| project.documents()[file].lines.iter().filter(|line| is_counted(line)).count();
+/// How far some texts are.
+fn progress(project: &Project, texts: impl Iterator<Item = Place> + Clone) -> Progress {
+    let count = |is_counted: fn(&Line) -> bool| texts.clone().filter(|&text| is_counted(project.line(text))).count();
+    let files: HashSet<_> = texts.clone().map(|text| text.file).collect();
+    let unreadable = files.into_iter().filter(|&file| project.documents()[file].error.is_some()).count();
     Progress {
-        coverage: project.coverage(file),
         to_review: count(|line| line.is_draft),
-        wrong: count(|line| line.problem.is_some()) + usize::from(project.documents()[file].error.is_some()),
+        wrong: count(|line| line.problem.is_some()) + unreadable,
+        coverage: project.coverage_of(texts),
     }
 }
 
+/// How far a section is. The words of the pictures and the texts of the interface are in several of them.
+fn progress_of_section(project: &Project, files: &[Progress], section: Section) -> Progress {
+    let documents = project.documents().iter().enumerate();
+    if section == Section::Story {
+        return sum(documents.filter(|(_, document)| document.section == section).map(|(file, _)| files[file]));
+    }
+    let others = documents.filter(|(_, document)| document.section != Section::Story).map(|(file, _)| file);
+    let texts = others.flat_map(|file| places(project, file)).filter(|&place| project.section_of(place) == section);
+    progress(project, texts.collect::<Vec<_>>().into_iter())
+}
+
+fn sum(parts: impl Iterator<Item = Progress>) -> Progress {
+    parts.fold(Progress::default(), |sum, part| Progress {
+        coverage: Coverage {
+            translated: sum.coverage.translated + part.coverage.translated,
+            total: sum.coverage.total + part.coverage.total,
+        },
+        to_review: sum.to_review + part.to_review,
+        wrong: sum.wrong + part.wrong,
+    })
+}
+
+/// Whether a text has no translation, and can have one.
+fn is_to_do(project: &Project, place: Place) -> bool {
+    project.line(place).translation.is_empty() && project.documents()[place.file].error.is_none()
+}
+
+/// The sections that have texts, open on the first one to translate.
+fn shelves(project: &Project) -> Vec<Shelf> {
+    const SECTIONS: [Section; 5] = [Section::Story, Section::Interface, Section::Phone, Section::Tips, Section::Boards];
+    let shelf = |section| {
+        let files = project.documents().iter().enumerate();
+        let files = files.filter(|(_, document)| section == Section::Story && document.section == section);
+        let menus = project.menus().iter().enumerate().filter(|(_, menu)| menu.section == section);
+        let files = files.filter(|(_, document)| !document.lines.is_empty()).map(|(file, _)| Set::File(file));
+        let sets: Vec<_> = files.chain(menus.map(|(menu, _)| Set::Menu(menu))).collect();
+        let is_left = |set: &&Set| texts_of(project, **set).any(|place| is_to_do(project, place));
+        let set = *sets.iter().find(is_left).or(sets.first())?;
+        let current = start_of(project, set);
+        let screen = match set {
+            Set::File(_) => 0,
+            Set::Menu(menu) => project.menus()[menu].screen_with(current, 0).unwrap_or(0),
+        };
+        // The scenes follow each other. The menus are chosen from their pictures.
+        let stop = Stop { set, current, screen, is_choosing: section != Section::Story };
+        Some(Shelf { section, sets, progress: Progress::default(), stop })
+    };
+    SECTIONS.into_iter().filter_map(shelf).collect()
+}
+
+/// The texts of a file or of a menu, in the order that they are read.
+fn texts_of(project: &Project, set: Set) -> Box<dyn DoubleEndedIterator<Item = Place> + '_> {
+    match set {
+        Set::File(file) => Box::new(places(project, file)),
+        Set::Menu(menu) => Box::new(project.menus()[menu].texts.iter().copied()),
+    }
+}
+
+/// The first text to translate of a set, or its first one.
+fn start_of(project: &Project, set: Set) -> Place {
+    let first = texts_of(project, set).find(|&place| is_to_do(project, place));
+    first.or_else(|| texts_of(project, set).next()).unwrap_or(Place { file: 0, line: 0 })
+}
+
 /// The texts of a file.
-fn places(project: &Project, file: usize) -> impl DoubleEndedIterator<Item = Place> + use<> {
+fn places(project: &Project, file: usize) -> impl DoubleEndedIterator<Item = Place> + Clone + use<> {
     (0..project.documents()[file].lines.len()).map(move |line| Place { file, line })
 }
 
-/// Groups the files the way they are listed.
+/// Groups the files of the story the way they are listed.
 fn chapters(project: &Project) -> Vec<Chapter> {
     let mut chapters: Vec<Chapter> = Vec::new();
-    for (file, document) in project.documents().iter().enumerate() {
+    let documents = project.documents().iter().enumerate();
+    for (file, document) in documents.filter(|(_, document)| document.section == Section::Story) {
         let folder =
             document.name.strip_prefix("story/").and_then(|path| path.split_once('/')).map(|(folder, _)| folder);
         match chapters.last_mut() {

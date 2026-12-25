@@ -4,7 +4,7 @@ use std::io::{self, ErrorKind};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
-use sgp_engine::{Error, Mistake, Problem, ProblemKind, Section, is_held};
+use sgp_engine::{Error, MenuKind, Mistake, Problem, ProblemKind, Section, is_held};
 
 use crate::system::Choice;
 
@@ -116,10 +116,8 @@ texts! {
     export: "Export…", "Exporter…";
     search: "Search the whole game", "Chercher dans tout le jeu";
     clear: "Clear", "Effacer";
-    files: "All the texts", "Tous les textes";
     shown_texts: "Texts to show", "Textes à afficher";
     found_texts: "Texts found", "Textes trouvés";
-    choose_file: "Choose another file", "Choisir un autre fichier";
     all: "All", "Tout";
     to_do: "To do", "À faire";
     to_review: "To review", "À revoir";
@@ -156,7 +154,8 @@ texts! {
     enlarge: "Enlarge the screen", "Agrandir l’écran";
     reduce: "Reduce (Esc)", "Réduire (Échap)";
     large_help: "Ctrl + ↓ and Ctrl + ↑ change the text", "Ctrl + ↓ et Ctrl + ↑ changent de texte";
-    texts: "Texts", "Textes";
+    previous_screen: "Previous screen", "Écran précédent";
+    next_screen: "Next screen", "Écran suivant";
 
     search_picture: "Find a picture", "Chercher une image";
     with_words: "With words", "Avec du texte";
@@ -172,8 +171,8 @@ texts! {
     is_ignored: "Ignored", "Ignorée";
     replaced_help: "The game shows your picture instead of the original.",
         "Le jeu montre votre image à la place de l’originale.";
-    same_words: "These texts are also in the file “Words in pictures”.",
-        "Ces textes sont aussi dans le fichier « Mots des images ».";
+    same_words: "The same words can be in other pictures. They change there too.",
+        "Les mêmes mots peuvent être dans d’autres images. Ils y changent aussi.";
     without_words: "This picture has no words to translate. You can put your own in its place.",
         "Cette image n’a pas de texte à traduire. Vous pouvez mettre la vôtre à sa place.";
     replace_picture: "Replace…", "Remplacer…";
@@ -269,16 +268,63 @@ impl Language {
 
     pub fn section(self, section: Section) -> &'static str {
         match (section, self) {
-            (Section::Story, English) => "Story",
-            (Section::Story, French) => "Histoire",
+            (Section::Story, English) => "Dialogue",
+            (Section::Story, French) => "Dialogues",
+            (Section::Interface, _) => "Menus",
             (Section::Phone, English) => "Phone",
             (Section::Phone, French) => "Téléphone",
             (Section::Tips, English) => "Glossary",
             (Section::Tips, French) => "Glossaire",
             (Section::Boards, English) => "Boards",
             (Section::Boards, French) => "Forums",
-            (Section::Interface, _) => "Interface",
         }
+    }
+
+    /// The list of the files of a section, or of its menus.
+    pub fn all_of(self, section: Section) -> &'static str {
+        match (section, self) {
+            (Section::Story, English) => "All the chapters",
+            (Section::Story, French) => "Tous les chapitres",
+            (Section::Interface, English) => "All the menus",
+            (Section::Interface, French) => "Tous les menus",
+            (Section::Phone, English) => "All of the phone",
+            (Section::Phone, French) => "Tout le téléphone",
+            (Section::Tips, English) => "All of the glossary",
+            (Section::Tips, French) => "Tout le glossaire",
+            (Section::Boards, English) => "All the pages",
+            (Section::Boards, French) => "Toutes les pages",
+        }
+    }
+
+    /// A menu of the game.
+    pub fn menu(self, kind: MenuKind) -> String {
+        let names = match kind {
+            MenuKind::Title => ["Title screen", "Écran titre"],
+            MenuKind::Game => ["In-game menu", "Menu en jeu"],
+            MenuKind::Options => ["Options", "Options"],
+            MenuKind::Saves => ["Saves", "Sauvegardes"],
+            MenuKind::Endings => ["Ending list", "Liste des fins"],
+            MenuKind::Album => ["Picture gallery", "Galerie d’images"],
+            MenuKind::Movies => ["Movie gallery", "Galerie de vidéos"],
+            MenuKind::Music => ["Music player", "Musiques"],
+            MenuKind::Log => ["Backlog", "Historique"],
+            MenuKind::Messages => ["System messages", "Messages système"],
+            MenuKind::Route => ["End of a route", "Fin d’une route"],
+            MenuKind::Help => ["Help", "Aide"],
+            MenuKind::Mails => ["Mails", "Mails"],
+            MenuKind::Phone => ["Phone menu", "Menu du téléphone"],
+            MenuKind::Mailbox => ["Mailbox", "Boîte mail"],
+            MenuKind::Settings => ["Settings", "Réglages"],
+            MenuKind::Ringtones => ["Ringtones", "Sonneries"],
+            MenuKind::Wallpapers => ["Wallpapers", "Fonds d’écran"],
+            MenuKind::Contacts => ["Contacts", "Contacts"],
+            MenuKind::Calls => ["Calls", "Appels"],
+            MenuKind::Words => ["Terms", "Termes"],
+            MenuKind::Glossary => ["Glossary screen", "Écran du glossaire"],
+            MenuKind::Page(number) => return format!("Page {number}"),
+            MenuKind::Others => ["Other texts", "Autres textes"],
+        };
+        names[usize::from(self == French)].to_owned()
     }
 
     /// A share from 0 to 1. A text is never announced as complete before it is.
@@ -386,28 +432,26 @@ impl Language {
         }
     }
 
-    /// Name of the list of the texts of a file.
-    pub fn texts_of(self, file: &str) -> String {
+    /// Name of the list of the texts of a file or of a menu.
+    pub fn texts_of(self, name: &str) -> String {
         match self {
-            English => format!("Texts of {file}"),
-            French => format!("Textes de {file}"),
+            English => format!("Texts: {name}"),
+            French => format!("Textes\u{A0}: {name}"),
         }
     }
 
-    /// The texts that a filter keeps are not in the file on the screen.
-    pub fn elsewhere(self, texts: usize, files: usize) -> String {
+    /// The texts that a filter keeps are not among those that are listed.
+    pub fn elsewhere(self, texts: usize) -> String {
         let count = self.number(texts);
-        match (self, texts, files) {
-            (English, 1, _) => "1 text is in another file.".into(),
-            (English, _, 1) => format!("{count} texts are in another file."),
-            (English, ..) => format!("{count} texts are in {files} other files."),
-            (French, 1, _) => "1 texte est dans un autre fichier.".into(),
-            (French, _, 1) => format!("{count} textes sont dans un autre fichier."),
-            (French, ..) => format!("{count} textes sont dans {files} autres fichiers."),
+        match (self, texts) {
+            (English, 1) => "1 text is elsewhere in the game.".into(),
+            (English, _) => format!("{count} texts are elsewhere in the game."),
+            (French, 1) => "1 texte est ailleurs dans le jeu.".into(),
+            (French, _) => format!("{count} textes sont ailleurs dans le jeu."),
         }
     }
 
-    /// What is left to look at in a file.
+    /// What is left to look at among some texts.
     pub fn left(self, to_review: usize, wrong: usize) -> String {
         let mut left = String::new();
         if to_review > 0 {

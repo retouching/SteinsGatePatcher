@@ -4,31 +4,28 @@ use std::ops::Range;
 
 use eframe::egui::text::{CCursor, CCursorRange, LayoutJob, TextFormat};
 use eframe::egui::{
-    Align, Color32, FontFamily, FontId, Id, InputState, Key, KeyboardShortcut, Label, Layout, Margin, Modifiers, Pos2,
-    Rect, Response, RichText, Role, ScrollArea, Sense, Stroke, TextBuffer, TextEdit, TextStyle, TextWrapMode, Ui,
-    WidgetInfo, WidgetText, pos2, vec2,
+    Align, FontFamily, FontId, Id, InputState, Key, KeyboardShortcut, Label, Layout, Margin, Modifiers, Rect, Response,
+    RichText, Role, ScrollArea, Sense, TextBuffer, TextEdit, Ui, WidgetText, pos2, vec2,
 };
-use sgp_engine::{Place, ProblemKind, find_words};
+use sgp_engine::{Place, ProblemKind, Section, find_words};
 
+use super::sets::{number, ring, warning};
 use super::view::{View, search_id, writing, writing_font, written};
-use super::{Chapter, Filter, Progress};
+use super::{Filter, Part};
 use crate::app::Action;
-use crate::language::{self, Language};
+use crate::language;
 use crate::theme::{self, Kind};
-use crate::widgets::{self, Choices, Icon, Search, caption, line_of, within, within_color};
+use crate::widgets::{self, Choices, Icon, Search, Way, caption, line_of, within, within_color};
 
 /// Height of a line of the list.
 const ROW: f32 = 30.0;
-/// The same for the list of files.
-const ENTRY: f32 = 34.0;
-const ENTRY_GAP: f32 = 2.0;
 /// Width of the translation under which the buttons lose their words.
 const NARROW: f32 = 280.0;
 
 const NEW_LINE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter);
 
 impl View<'_> {
-    /// The files, or the texts of one of them.
+    /// The files or the menus of the part, or the texts of one of them.
     pub(super) fn text_browser(&mut self, ui: &mut Ui, area: Rect) {
         let t = self.t;
         let (search, rest) = area.split_top_bottom_at_y(area.top() + 36.0);
@@ -37,17 +34,21 @@ impl View<'_> {
             Search::Entered => _ = self.studio.rows.first().copied().inspect(|&first| self.studio.select(first)),
             Search::Nothing => {}
         }
-        let (header, rest) = rest.with_min_y(rest.top() + 6.0).split_top_bottom_at_y(rest.top() + 52.0);
+        let rest = rest.with_min_y(rest.top() + 6.0);
+        let (header, rest) = rest.split_top_bottom_at_y(rest.top() + self.height_of_the_header(ui));
         let found = self.studio.is_searching().then(|| t.texts_found(self.studio.rows.len()));
         widgets::announce(ui, "found", found.as_deref().unwrap_or_default(), false);
         if let Some(found) = found {
             caption(ui, theme::body(found), header.left_center() + vec2(8.0, 0.0), header.width() - 16.0);
         } else {
-            self.file_header(ui, header);
+            self.header(ui, header);
         }
         let rest = rest.with_min_y(rest.top() + 6.0);
         if self.studio.is_choosing {
-            within(ui, widgets::whole_rows(rest, ENTRY + ENTRY_GAP), |ui| self.files(ui));
+            within(ui, rest, |ui| match self.studio.part {
+                Part::Texts(Section::Story) => self.files(ui),
+                _ => self.cards(ui),
+            });
             return;
         }
         let (filters, rows) = rest.split_top_bottom_at_y(rest.top() + 30.0);
@@ -65,93 +66,6 @@ impl View<'_> {
         within(ui, rows.with_min_y(rows.top() + 6.0), |ui| self.rows(ui));
     }
 
-    /// The file whose texts are listed, with its chapter. A click opens the list of files.
-    fn file_header(&mut self, ui: &mut Ui, area: Rect) {
-        let studio = &mut *self.studio;
-        let file = studio.current.file;
-        let is_current = |chapter: &Chapter| chapter.files.contains(&file);
-        let chapter = studio.chapters.iter().position(is_current);
-        let name = self.t.file(&studio.project.documents()[file].name);
-        let folder = chapter.and_then(|chapter| studio.chapters[chapter].folder.as_deref());
-        let progress = studio.sum([file]);
-        let (title, detail, progress) = match folder {
-            _ if studio.is_choosing => {
-                (self.t.files().to_owned(), String::new(), studio.sum(0..studio.project.documents().len()))
-            }
-            Some(folder) => (language::chapter(folder), format!("{name} · "), progress),
-            None => (name, String::new(), progress),
-        };
-        let share = progress.coverage.share();
-        let is_unreadable = !studio.is_choosing && studio.is_unreadable(file);
-        let (state, color) = if is_unreadable {
-            (self.t.unreadable().to_owned(), theme::BAD)
-        } else {
-            (self.t.percent(share), theme::FAINT)
-        };
-        let detail = format!("{detail}{state}");
-        let response = ui.interact(area, file_id(), Sense::click());
-        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{title}, {detail}")));
-        ui.ctx().accesskit_node_builder(response.id, |node| node.set_expanded(studio.is_choosing));
-        if let Some(fill) = theme::touched(ui, &response, theme::HOVERED) {
-            ui.painter().rect_filled(area, theme::INSIDE, fill);
-        }
-        let middle = area.top() + 17.0;
-        let width = number(ui, &detail, pos2(area.right() - 26.0, middle), color);
-        line_of(ui, theme::strong(title), pos2(area.left() + 8.0, middle), area.width() - width - 46.0);
-        chevron(studio.is_choosing).paint(ui, pos2(area.right() - 13.0, middle), theme::FAINT);
-        let rail = Rect::from_min_max(pos2(area.left() + 8.0, area.bottom() - 12.0), area.max - vec2(8.0, 6.0));
-        within(ui, rail, |ui| theme::gauge(ui, rail.size(), share as f32));
-        theme::focus_ring_inside(ui, &response, theme::INSIDE);
-        if widgets::explain(response, self.t.choose_file()).clicked() {
-            studio.is_choosing = !studio.is_choosing;
-            studio.open_chapter = chapter;
-        }
-    }
-
-    /// The chapters, and the files of the one that is open.
-    fn files(&mut self, ui: &mut Ui) {
-        let t = self.t;
-        let mut chosen = None;
-        let mut toggled = None;
-        ScrollArea::vertical().auto_shrink(false).id_salt("files").show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = ENTRY_GAP;
-            let studio = &*self.studio;
-            let mut one = |ui: &mut Ui, file: usize, is_inside: bool| {
-                let document = &studio.project.documents()[file];
-                let is_current = file == studio.current.file;
-                let state = (!studio.is_unreadable(file)).then(|| studio.sum([file]));
-                let entry = Entry { name: t.file(&document.name), state, is_inside, is_current, is_open: None };
-                if entry.show(ui, t).clicked() {
-                    chosen = Some(file);
-                }
-            };
-            for (number, chapter) in studio.chapters.iter().enumerate() {
-                let Some(folder) = &chapter.folder else {
-                    one(ui, chapter.files[0], false);
-                    continue;
-                };
-                let is_open = studio.open_chapter == Some(number);
-                let entry = Entry {
-                    name: language::chapter(folder),
-                    state: Some(studio.sum(chapter.files.iter().copied())),
-                    is_inside: false,
-                    is_current: false,
-                    is_open: Some(is_open),
-                };
-                if entry.show(ui, t).clicked() {
-                    toggled = Some((!is_open).then_some(number));
-                }
-                chapter.files.iter().filter(|_| is_open).for_each(|&file| one(ui, file, true));
-            }
-        });
-        if let Some(open) = toggled {
-            self.studio.open_chapter = open;
-        }
-        if let Some(file) = chosen {
-            self.studio.open_file(file);
-        }
-    }
-
     fn rows(&mut self, ui: &mut Ui) {
         let t = self.t;
         if self.studio.rows.is_empty() {
@@ -161,14 +75,14 @@ impl View<'_> {
         let names = if self.studio.is_searching() { self.widest_name(ui) } else { 0.0 };
         let current = self.studio.rows.iter().position(|&place| place == self.studio.current);
         let is_away = std::mem::take(&mut self.studio.is_away);
-        let file = &self.studio.project.documents()[self.studio.current.file].name;
-        let name = if self.studio.is_searching() { t.found_texts().to_owned() } else { t.texts_of(&t.file(file)) };
+        let is_searching = self.studio.is_searching();
+        let name = if is_searching { t.found_texts().into() } else { t.texts_of(&self.name_of(self.studio.set)) };
         let area = widgets::whole_rows(ui.max_rect(), ROW);
         let list = ScrollArea::vertical().auto_shrink(false).id_salt("texts");
         let (mut opened, mut moved) = (None, None);
         Choices::show(ui, (list_id(), area), (Role::ListBox, &name), |ui, group| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            moved = group.moved(ui, current, self.studio.rows.len(), true).map(|row| self.studio.rows[row]);
+            moved = group.moved(ui, current, self.studio.rows.len(), Way::Down).map(|row| self.studio.rows[row]);
             if group.has_keyboard() && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter)) {
                 opened = current.map(|row| self.studio.rows[row]);
             }
@@ -194,7 +108,7 @@ impl View<'_> {
         }
     }
 
-    /// Why the list is empty: what is looked for can be in the other files.
+    /// Why the list is empty: what is looked for can be somewhere else in the game.
     fn no_row(&mut self, ui: &mut Ui) {
         let (t, studio) = (self.t, &mut *self.studio);
         if studio.is_searching() {
@@ -212,8 +126,8 @@ impl View<'_> {
             Filter::Problems => t.no_problem(),
         };
         match studio.wanted_elsewhere() {
-            (texts, files) if texts > 0 && studio.filter != Filter::All => {
-                let text = format!("{here}\n{}", t.elsewhere(texts, files));
+            texts if texts > 0 && studio.filter != Filter::All => {
+                let text = format!("{here}\n{}", t.elsewhere(texts));
                 if widgets::nothing(ui, &text, Some(t.go_there())) {
                     studio.go_to_wanted();
                 }
@@ -222,18 +136,17 @@ impl View<'_> {
         }
     }
 
-    /// Room for the names of the files where something was found.
+    /// Room for the names of the files and of the menus where something was found.
     fn widest_name(&self, ui: &Ui) -> f32 {
-        const MOST: f32 = 72.0;
-        let mut files: Vec<_> = self.studio.rows.iter().map(|place| place.file).collect();
-        files.dedup();
+        const MOST: f32 = 84.0;
+        let mut sets: Vec<_> = self.studio.rows.iter().map(|&place| self.studio.set_of(place)).collect();
+        sets.dedup();
         let font = FontId::proportional(13.0);
-        let name = |file: usize| self.t.file(&self.studio.project.documents()[file].name);
-        let width = |file| ui.painter().layout_no_wrap(name(file), font.clone(), theme::FAINT).size().x;
-        files.into_iter().map(width).fold(0.0, f32::max).min(MOST)
+        let width = |set| ui.painter().layout_no_wrap(self.name_of(set), font.clone(), theme::FAINT).size().x;
+        sets.into_iter().map(width).fold(0.0, f32::max).min(MOST)
     }
 
-    /// A text of the list: its number or its file, its state, who speaks and the start of what is said.
+    /// A text of the list: its number or where it is, its state, who speaks and the start of what is said.
     fn row(&self, ui: &mut Ui, place: Place, names: f32) -> Response {
         let studio = &*self.studio;
         let (line, original) = (studio.project.line(place), studio.project.original(place));
@@ -256,7 +169,8 @@ impl View<'_> {
             (None, true, false) => String::new(),
             (None, false, _) => self.t.to_do().to_owned(),
         };
-        let number_of_it = (place.line + 1).to_string();
+        let name = studio.is_searching().then(|| self.name_of(studio.set_of(place)));
+        let number_of_it = name.clone().unwrap_or_else(|| studio.number(place).0.to_string());
         let said = [speaker.unwrap_or_default(), &text].join(" ");
         let words =
             [&number_of_it, &state, said.trim()].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>();
@@ -264,8 +178,7 @@ impl View<'_> {
         widgets::line_back(ui, &response, is_current);
         let mut left = rect.left() + 8.0;
         let middle = rect.center().y;
-        if studio.is_searching() {
-            let name = self.t.file(&studio.project.documents()[place.file].name);
+        if let Some(name) = name {
             line_of(ui, theme::small(name), pos2(left, middle), names);
             left += names + 9.0;
         } else {
@@ -321,21 +234,34 @@ impl View<'_> {
         let rest = self.screen_choice(ui, area);
         let studio = &*self.studio;
         let place = studio.current;
-        let original = studio.project.original(place);
-        let document = &studio.project.documents()[place.file];
-        // The contexts of the scenes are numbers, which say nothing.
-        let context = original.context.filter(|context| context.parse::<u32>().is_err());
         let mut at = area.left_center() + vec2(2.0, 0.0);
-        let title = original.speaker.map(str::to_owned);
-        let title = title.or_else(|| Some(self.t.context(document.section, context?)));
-        if let Some(title) = title {
+        if let Some(title) = self.title_of(place) {
             let shown = caption(ui, theme::strong(&title), at, rest.right() - at.x - 80.0);
             widgets::is_a_title(&shown, &title);
             at.x = shown.rect.right() + 10.0;
         }
-        let count = format!("{} / {}", self.t.number(place.line + 1), self.t.number(document.lines.len()));
+        let (number, count) = studio.number(place);
+        let count = format!("{} / {}", self.t.number(number), self.t.number(count));
         // The light of the screen falls there: a faint text would not be read.
         caption(ui, theme::small_figures(ui, &count, theme::SOFT), at, rest.right() - at.x);
+    }
+
+    /// Who says a text, what it is in the glossary or in the mails, or the menu where it is.
+    fn title_of(&self, place: Place) -> Option<String> {
+        let project = &self.studio.project;
+        let original = project.original(place);
+        if let Some(speaker) = original.speaker {
+            return Some(speaker.to_owned());
+        }
+        let section = project.documents()[place.file].section;
+        match (section, self.studio.set_of(place)) {
+            (Section::Interface, set @ super::Set::Menu(_)) => Some(self.name_of(set)),
+            // The contexts of the scenes are numbers, which say nothing.
+            _ => {
+                let context = original.context.filter(|context| context.parse::<u32>().is_err())?;
+                Some(self.t.context(section, context))
+            }
+        }
     }
 
     fn original(&mut self, ui: &mut Ui, area: Rect) {
@@ -543,11 +469,6 @@ fn list_id() -> Id {
     Id::unique("texts")
 }
 
-/// The button that opens the list of files.
-pub(super) fn file_id() -> Id {
-    Id::unique("file")
-}
-
 /// Each text keeps its own cursor, and what can be undone.
 fn field_id(place: Place) -> Id {
     Id::unique(("translation", place))
@@ -571,96 +492,6 @@ fn explain(ui: &mut Ui, problem: &str) {
     );
     warning(ui, pos2(place.left() - 9.0, place.top() + size.y / text.rows.len().max(1) as f32 / 2.0));
     within(ui, place, |ui| ui.add(Label::new(text)).on_hover_text(problem));
-}
-
-/// Something is wrong here.
-fn warning(ui: &Ui, centre: Pos2) {
-    let mark = WidgetText::from(RichText::new("!").font(FontId::new(14.0, theme::display())).color(theme::BAD));
-    let mark = mark.into_galley(ui, None, f32::INFINITY, TextStyle::Small);
-    ui.painter().galley(centre - mark.size() / 2.0, mark, theme::BAD);
-}
-
-/// A translation that someone should look at again.
-fn ring(ui: &Ui, centre: Pos2) {
-    ui.painter().circle_stroke(centre, 3.0, Stroke::new(1.6, theme::GLOW));
-}
-
-/// A number that ends at a place. Returns its width.
-fn number(ui: &Ui, text: &str, right_centre: Pos2, color: Color32) -> f32 {
-    let text = ui.painter().layout_job(theme::small_figures(ui, text, color));
-    let size = text.size();
-    ui.painter().galley(right_centre - vec2(size.x, size.y / 2.0), text, color);
-    size.x
-}
-
-/// Width of the longest percentage.
-fn percent_width(ui: &Ui) -> f32 {
-    ui.painter().layout_no_wrap("100 %".into(), FontId::proportional(13.0), theme::SOFT).size().x
-}
-
-/// The arrow of what opens and closes.
-fn chevron(is_open: bool) -> Icon {
-    if is_open { Icon::Up } else { Icon::Down }
-}
-
-/// A file or a chapter of the list.
-struct Entry {
-    name: String,
-    /// Nothing for a file that cannot be read.
-    state: Option<Progress>,
-    /// The file is under the name of its chapter.
-    is_inside: bool,
-    is_current: bool,
-    /// Whether the files of a chapter show.
-    is_open: Option<bool>,
-}
-
-impl Entry {
-    /// The name on the left. On the right, what is left to look at, then the translated part.
-    fn show(self, ui: &mut Ui, t: Language) -> Response {
-        const GAP: f32 = 12.0;
-        let Self { name, state, is_inside, is_current, is_open } = self;
-        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ENTRY), Sense::click());
-        let Progress { coverage, to_review, wrong } = state.unwrap_or_default();
-        let share = state.map_or_else(|| t.unreadable().to_owned(), |_| t.percent(coverage.share()));
-        let words = format!("{name}, {share}{}", t.left(to_review, wrong));
-        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &words));
-        ui.ctx().accesskit_node_builder(response.id, |node| match is_open {
-            Some(is_open) => node.set_expanded(is_open),
-            None => node.set_selected(is_current),
-        });
-        widgets::line_back(ui, &response, is_current);
-        let middle = rect.center().y;
-        let mut right = rect.right() - 26.0;
-        if state.is_some() {
-            number(ui, &share, pos2(right, middle), theme::FAINT);
-            right -= percent_width(ui) + GAP;
-        } else {
-            right -= number(ui, &share, pos2(right, middle), theme::BAD) + GAP;
-        }
-        for (count, mark) in [(to_review, ring as fn(&Ui, Pos2)), (wrong, warning)] {
-            if count > 0 {
-                right -= number(ui, &t.number(count), pos2(right, middle), theme::SOFT) + 8.0;
-                mark(ui, pos2(right, middle));
-                right -= GAP;
-            }
-        }
-        let left = rect.left() + if is_inside { 24.0 } else { 8.0 };
-        let text = match (is_inside, is_current) {
-            (true, false) => theme::body(&name),
-            (true, true) => theme::body(&name).color(theme::TEXT),
-            (false, _) => theme::strong(&name),
-        };
-        let text = WidgetText::from(text);
-        let text = text.into_galley(ui, Some(TextWrapMode::Truncate), (right - left).max(0.0), TextStyle::Body);
-        let is_cut = text.elided;
-        ui.painter().galley(pos2(left, middle - text.size().y / 2.0), text, theme::TEXT);
-        if let Some(is_open) = is_open {
-            chevron(is_open).paint(ui, rect.right_center() - vec2(13.0, 0.0), theme::FAINT);
-        }
-        theme::focus_ring_inside(ui, &response, theme::INSIDE);
-        if is_cut { widgets::show_name(response, &words) } else { response }
-    }
 }
 
 /// The tags of a text, once each. Those that go around some words are shown as `{tip}…{/tip}`.

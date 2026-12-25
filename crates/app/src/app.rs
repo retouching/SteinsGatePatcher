@@ -10,7 +10,7 @@ use crate::config::Config;
 use crate::dialogs::{Dialog, Form};
 use crate::language::Language;
 use crate::meter::{Meter, Reading};
-use crate::studio::{Message, Studio, Tab};
+use crate::studio::{Message, Part, Studio};
 use crate::system::{self, Choice, Chooser};
 use crate::task::{Found, Job, Outcome, Task};
 
@@ -393,7 +393,7 @@ impl App {
                 }
                 dropped.into_iter().for_each(|path| self.drop_file(path));
             }
-            Some(studio) if studio.tab == Tab::Pictures && !is_behind => studio.drop_pictures(&dropped),
+            Some(studio) if studio.part == Part::Pictures && !is_behind => studio.drop_pictures(&dropped),
             Some(_) => {}
         }
     }
@@ -533,7 +533,7 @@ impl App {
     pub fn give_back_the_keyboard(&mut self, ctx: &Context) {
         let Some(opener) = self.opener.take() else { return };
         match self.open_studio() {
-            Some(studio) if studio.tab == Tab::Texts => studio.takes_focus = true,
+            Some(studio) if studio.part != Part::Pictures => studio.takes_focus = true,
             _ => ctx.memory_mut(|memory| memory.request_focus(opener)),
         }
     }

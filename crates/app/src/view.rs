@@ -16,11 +16,11 @@ use crate::app::{self, Action, App, Notice, is_same, is_same_version};
 use crate::dialogs;
 use crate::language::{self, Language};
 use crate::meter::Meter;
-use crate::studio::{self, Tab};
+use crate::studio::{self, Part};
 use crate::system::{self, Choice};
 use crate::task::{Found, Job};
 use crate::theme::{self, Kind};
-use crate::widgets::{self, Choices, INSET, Icon, case_front, lamp, page, within, within_color};
+use crate::widgets::{self, Choices, INSET, Icon, Way, case_front, lamp, page, within, within_color};
 
 /// Room on the sides of the window.
 const SIDE: f32 = 24.0;
@@ -149,7 +149,7 @@ impl App {
             None if has_no_game => [t.drop_the_game(), t.drop_the_game_help()],
             None => [t.drop_here(), t.drop_help()],
             Some(_) if is_behind => [t.nothing_to_drop(), t.close_first()],
-            Some(studio) => match studio.gallery.current().filter(|_| studio.tab == Tab::Pictures) {
+            Some(studio) => match studio.gallery.current().filter(|_| studio.part == Part::Pictures) {
                 Some(picture) => {
                     let name = picture.name.rsplit('/').next().unwrap_or(&picture.name);
                     return [t.drop_a_picture(name), t.size_of_the_picture(picture.size)];
@@ -378,7 +378,7 @@ impl View<'_> {
         let list = app.translations();
         let selected = list.iter().position(|(location, _)| app.selected.as_ref() == Some(location));
         Choices::show(ui, (Id::unique("translations"), area), (Role::ListBox, t.translations()), |ui, group| {
-            let moved = group.moved(ui, selected, list.len(), true);
+            let moved = group.moved(ui, selected, list.len(), Way::Down);
             ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = ROW_GAP;
                 for (number, (location, info)) in list.iter().enumerate() {
@@ -615,7 +615,7 @@ impl View<'_> {
         let current = Language::ALL.iter().position(|&language| language == t);
         let about = (Role::RadioGroup, t.window_language());
         Choices::show(ui, (Id::unique("languages"), area), about, |ui, group| {
-            let moved = group.moved(ui, current, Language::ALL.len(), false);
+            let moved = group.moved(ui, current, Language::ALL.len(), Way::Across);
             for (number, language) in Language::ALL.into_iter().enumerate() {
                 let width = LANGUAGES / Language::ALL.len() as f32;
                 let place = Rect::from_min_size(area.min + vec2(width * number as f32, 0.0), vec2(width, 30.0));
