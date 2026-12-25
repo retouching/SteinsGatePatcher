@@ -164,6 +164,12 @@ pub fn is_a_translation(file: &Path) -> bool {
     file.extension().is_some_and(|extension| extension.eq_ignore_ascii_case(engine::EXTENSION))
 }
 
+/// The drafts that are where the studio puts them, even those that left the list of the player.
+pub fn drafts(config: &Config) -> impl Iterator<Item = (Location, Info)> {
+    let found = engine::find_translations(&config.drafts).unwrap_or_default().into_iter();
+    found.filter(|(location, _)| location.is_folder()).filter_map(|(location, info)| Some((location, info.ok()?)))
+}
+
 /// The translations added by the player, then those delivered next to the program.
 pub fn translations(config: &Config) -> Vec<(Location, Result<Info, Error>)> {
     let program = std::env::current_exe().ok();

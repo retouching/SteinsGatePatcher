@@ -16,7 +16,7 @@ use crate::language::Language;
 use crate::meter::{Meter, Reading};
 use crate::studio::{Message, Part, Studio};
 use crate::system::{self, Answer, Choice, Chooser};
-use crate::task::{Found, Job, Outcome, Task};
+use crate::task::{self, Found, Job, Outcome, Task};
 use crate::update::{self, Failure, Update};
 
 /// What a button asks for.
@@ -669,13 +669,19 @@ impl App {
         }
     }
 
-    /// The draft of a translation: the one of the same version if there are several.
-    fn draft_of(&self, info: &Info) -> Option<(Location, Info)> {
-        let drafts = self.translations().iter().filter(|(location, _)| location.is_folder());
-        let drafts = drafts.filter_map(|(location, theirs)| Some((location, theirs.as_ref().ok()?)));
-        let mut drafts: Vec<_> = drafts.filter(|(_, theirs)| is_same(info, theirs)).collect();
-        drafts.sort_by_key(|(_, theirs)| theirs.version != info.version);
-        drafts.first().map(|&(location, info)| (location.clone(), info.clone()))
+    /// The draft of a translation: the one of the same version if there are several. One that left the list comes back
+    /// to it.
+    fn draft_of(&mut self, info: &Info) -> Option<(Location, Info)> {
+        let is_another = |(_, theirs): &(Location, Info)| theirs.version != info.version;
+        let listed = self.translations().iter().filter(|(location, _)| location.is_folder());
+        let listed = listed.filter_map(|(location, theirs)| Some((location.clone(), theirs.as_ref().ok()?.clone())));
+        let listed = listed.filter(|(_, theirs)| is_same(info, theirs)).min_by_key(is_another);
+        listed.or_else(|| {
+            let forgotten = task::drafts(&self.config).filter(|(_, theirs)| is_same(info, theirs));
+            let draft = forgotten.min_by_key(is_another)?;
+            self.add(draft.0.path.clone());
+            Some(draft)
+        })
     }
 
     fn act_in_studio(&mut self, ctx: &Context, action: &Action) {

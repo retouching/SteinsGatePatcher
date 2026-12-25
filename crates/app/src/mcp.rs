@@ -284,10 +284,11 @@ impl Server {
 
     /// The draft that already has this version of a translation, or a new one.
     fn draft_of(&self, file: &Location, info: &Info) -> Result<PathBuf, Refusal> {
-        let is_its_draft = |(location, theirs): &(Location, sgp_engine::Result<Info>)| {
-            location.is_folder() && theirs.as_ref().is_ok_and(|theirs| is_same_version(info, theirs))
-        };
-        if let Some((location, _)) = task::translations(&self.config).into_iter().find(is_its_draft) {
+        let listed = task::translations(&self.config).into_iter();
+        let listed = listed.filter_map(|(location, theirs)| Some((location, theirs.ok()?)));
+        // The user may have taken it out of the list.
+        let mut drafts = listed.filter(|(location, _)| location.is_folder()).chain(task::drafts(&self.config));
+        if let Some((location, _)) = drafts.find(|(_, theirs)| is_same_version(info, theirs)) {
             return Ok(location.path);
         }
         let folder = self.config.new_draft(info);

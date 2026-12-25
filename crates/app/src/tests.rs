@@ -379,6 +379,19 @@ fn changes_a_shared_translation_in_a_draft() {
     click(&mut window, "Back to the translations");
     settle(&mut window);
 
+    // So does one that left the list: another draft would not have this text.
+    window.state_mut().studio = None;
+    click(&mut window, "Esperanto, Français · 1 · draft");
+    choose_in_the_menu(&mut window, "Remove from the list");
+    settle(&mut window);
+    assert!(window.query_by_label("Esperanto, Français · 1 · draft").is_none());
+    click(&mut window, "Edit the texts");
+    wait_for_the_studio(&mut window);
+    assert_eq!(studio(&window).folder(), draft);
+    click(&mut window, "Back to the translations");
+    settle(&mut window);
+    window.get_by_label("Esperanto, Français · 1 · draft");
+
     // A newer file asks what to go on from.
     let info = String::from_utf8(bench.folder.read("Esperanto/patch.toml")).unwrap();
     bench.folder.write("Esperanto/patch.toml", info.replace("version = \"1\"", "version = \"2\""));
