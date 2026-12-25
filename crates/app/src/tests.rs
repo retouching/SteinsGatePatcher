@@ -232,6 +232,14 @@ fn the_keyboard_is_enough() {
     press(&mut window, &[Key::Escape]);
     assert_eq!(focused(&window), "Add");
 
+    // Escape closes what is in front, one thing at a time.
+    window.state_mut().notice = Some(Notice::Failed(Error::GameRunning));
+    press(&mut window, &[Key::Enter, Key::Escape]);
+    assert!(window.query_by_label("Choose a folder…").is_none());
+    window.get_by_label("The game is open");
+    press(&mut window, &[Key::Escape]);
+    assert!(window.query_by_label("The game is open").is_none());
+
     window.get_by_label("Edit the texts").focus();
     press(&mut window, &[Key::Enter]);
     wait_for_the_studio(&mut window);
@@ -241,6 +249,15 @@ fn the_keyboard_is_enough() {
     window.get_by_label_contains(heading).focus();
     press(&mut window, &[Key::Enter, Key::ArrowDown, Key::Escape]);
     assert!(focused(&window).ends_with(heading));
+    let is_large = |window: &Harness<'_, App>| window.state().studio.as_ref().unwrap().is_large;
+    click(&mut window, "Enlarge the screen");
+    window.get_by_label_contains(heading).focus();
+    press(&mut window, &[Key::Enter, Key::Escape]);
+    assert!(is_large(&window));
+    press(&mut window, &[Key::Escape]);
+    assert!(!is_large(&window));
+    assert_eq!(focused(&window), "Translation");
+    window.get_by_label_contains(heading).focus();
     press(&mut window, &[Key::Enter]);
     click(&mut window, "Notes…");
     write(&mut window, "Okabe says tu.");

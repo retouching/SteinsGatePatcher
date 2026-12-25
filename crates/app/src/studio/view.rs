@@ -41,7 +41,7 @@ pub struct View<'a> {
     pub t: Language,
     /// The window has settled: the screen will keep its size.
     pub is_settled: bool,
-    /// A dialog is open in front.
+    /// A menu or a dialog is open in front.
     pub is_behind: bool,
     pub actions: Vec<Action>,
 }
@@ -66,7 +66,7 @@ impl View<'_> {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if self.studio.is_large {
                     if theme::button(ui, Kind::Secondary, t.reduce()).clicked() {
-                        self.studio.is_large = false;
+                        self.reduce();
                     }
                     return;
                 }
@@ -131,7 +131,7 @@ impl View<'_> {
             None => return,
         };
         let background = ui.painter().add(Shape::Noop);
-        let mut is_closed = ui.input(|input| input.key_pressed(Key::Escape));
+        let mut is_closed = !self.is_behind && ui.input(|input| input.key_pressed(Key::Escape));
         let content = Rect::from_min_max(area.min + vec2(14.0, 5.0), pos2(area.right() - 6.0, area.bottom()));
         let bottom = within(ui, content, |ui| {
             ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
@@ -163,7 +163,14 @@ impl View<'_> {
         ui.painter().set(background, Shape::Vec(vec![shadow.into(), front.into()]));
         if is_closed {
             self.studio.message = None;
+            self.studio.takes_focus = true;
         }
+    }
+
+    /// Goes back to the texts from the large screen.
+    fn reduce(&mut self) {
+        self.studio.is_large = false;
+        self.studio.takes_focus = true;
     }
 
     /// The keys that work wherever the keyboard is.
@@ -188,7 +195,7 @@ impl View<'_> {
         // The message leaves first.
         let is_reduced = self.studio.is_large && self.studio.message.is_none();
         if is_reduced && ui.input(|input| input.key_pressed(Key::Escape)) {
-            self.studio.is_large = false;
+            self.reduce();
         }
     }
 
@@ -263,7 +270,10 @@ impl View<'_> {
         theme::focus_ring(ui, &response, 13);
         let cursor = if self.studio.is_large { CursorIcon::ZoomOut } else { CursorIcon::ZoomIn };
         if response.on_hover_cursor(cursor).clicked() {
-            self.studio.is_large = !self.studio.is_large;
+            match self.studio.is_large {
+                true => self.reduce(),
+                false => self.studio.is_large = true,
+            }
         }
         rect
     }

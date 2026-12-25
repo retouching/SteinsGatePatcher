@@ -3,8 +3,9 @@
 use std::path::Path;
 
 use eframe::egui::{
-    Align, Align2, Color32, FontId, Frame, Id, Key, Label, LayerId, Layout, Order, Rect, RectAlign, Response, RichText,
-    Role, ScrollArea, Sense, Stroke, StrokeKind, TextStyle, TextWrapMode, Ui, WidgetInfo, WidgetText, lerp, pos2, vec2,
+    Align, Align2, Color32, FontId, Frame, Id, Key, Label, LayerId, Layout, Order, Popup, Rect, RectAlign, Response,
+    RichText, Role, ScrollArea, Sense, Stroke, StrokeKind, TextStyle, TextWrapMode, Ui, WidgetInfo, WidgetText, lerp,
+    pos2, vec2,
 };
 use sgp_engine::{Error, Info, Location, Report, State};
 
@@ -61,14 +62,15 @@ impl App {
         }
 
         let t = self.language;
-        let is_behind = self.dialog.is_some();
+        // Escape closes what is in front, one thing at a time.
+        let is_behind = self.dialog.is_some() || Popup::is_any_open(ui.ctx());
         let mut actions = if let Some(studio) = self.open_studio() {
             let mut view = studio::View { studio, t, is_settled: way == 1.0, is_behind, actions: Vec::new() };
             view.bar(ui, wall);
             view.case(ui, case);
             view.actions
         } else {
-            let mut view = View { app: self, t, window, glass, actions: Vec::new() };
+            let mut view = View { app: self, t, window, glass, is_behind, actions: Vec::new() };
             view.case(ui, content(case));
             view.actions
         };
@@ -113,6 +115,8 @@ struct View<'a> {
     window: Rect,
     /// Width of the tubes, which light what is under them.
     glass: f32,
+    /// A menu or a dialog is open in front.
+    is_behind: bool,
     actions: Vec<Action>,
 }
 
@@ -175,7 +179,7 @@ impl View<'_> {
         let left = within(ui, line, |ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if has_failed {
-                    let is_left = ui.input(|input| input.key_pressed(Key::Escape));
+                    let is_left = !self.is_behind && ui.input(|input| input.key_pressed(Key::Escape));
                     if widgets::icon_button(ui, Icon::Cross, t.close()).clicked() || is_left {
                         self.actions.push(Action::Dismiss);
                     }
