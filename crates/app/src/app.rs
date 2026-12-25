@@ -161,9 +161,8 @@ impl App {
         }
         match (self.work(), self.state()) {
             (Some((Job::Install(..) | Job::Restore(_), _)), _) => Reading::Running,
-            (_, State::Translated(installed) | State::Incomplete(Some(installed))) => {
-                Reading::Value(installed.share.max(0.000_001))
-            }
+            (_, State::Translated(installed)) => Reading::Value(installed.share.max(0.000_001)),
+            (_, State::Incomplete(Some(installed))) => Reading::Weak(installed.share.max(0.000_001)),
             (_, State::Original | State::Incomplete(None)) => Reading::Value(0.0),
         }
     }

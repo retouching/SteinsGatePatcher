@@ -42,7 +42,9 @@ const HOT_HOVERED: Color32 = Color32::from_rgb(255, 146, 66);
 const HOT_PRESSED: Color32 = Color32::from_rgb(226, 100, 14);
 const ON_HOT: Color32 = Color32::from_rgb(27, 13, 3);
 
+/// Roundness of the controls, and of the panels.
 pub const RADIUS: u8 = 9;
+pub const PANEL: u8 = 14;
 
 pub fn install(ctx: &Context) {
     ctx.set_fonts(fonts());
@@ -52,6 +54,8 @@ pub fn install(ctx: &Context) {
         system.get_or_init(SystemFontProvider::new).font_for(request)
     }));
     ctx.set_theme(egui::Theme::Dark);
+    // A notch of the wheel moves the list of texts by two whole lines.
+    ctx.options_mut(|options| options.input_options.line_scroll_speed = 60.0);
     ctx.all_styles_mut(|style| {
         style.text_styles = [
             (TextStyle::Heading, FontId::new(21.0, display())),
@@ -154,6 +158,11 @@ pub enum Kind {
 }
 
 pub fn button(ui: &mut Ui, kind: Kind, label: impl Into<RichText>) -> Response {
+    sized_button(ui, kind, label, vec2(0.0, 36.0))
+}
+
+/// A button that takes at least some room.
+pub fn sized_button(ui: &mut Ui, kind: Kind, label: impl Into<RichText>, size: Vec2) -> Response {
     // A faded orange would be hard to read, and would still call for a click.
     let kind = if kind == Kind::Primary && !ui.is_enabled() { Kind::Secondary } else { kind };
     let response = ui
@@ -176,7 +185,9 @@ pub fn button(ui: &mut Ui, kind: Kind, label: impl Into<RichText>) -> Response {
                     widget.bg_stroke = Stroke::NONE;
                 }
             }
-            ui.add(Button::new(label.into().color(color)).min_size(vec2(0.0, 36.0)))
+            // egui would write it like a text.
+            let label = label.into().color(color).fallback_text_style(TextStyle::Button);
+            ui.add(Button::new(label).min_size(size))
         })
         .inner;
     focus_ring(ui, &response, RADIUS);
@@ -191,14 +202,28 @@ pub fn button_width(ui: &Ui, label: &str) -> f32 {
 
 /// Outline of the control that the keyboard is on.
 pub fn focus_ring(ui: &Ui, response: &Response, radius: u8) {
-    if response.focused_via().is_some_and(|direction| direction != FocusDirection::None) {
+    if has_keyboard(response) {
         let rect = response.rect.expand(2.0);
         ui.painter().rect_stroke(rect, radius + 2, Stroke::new(2.0, HOT), egui::StrokeKind::Outside);
     }
 }
 
+/// The same for a line of a list, which has no room around it.
+pub fn focus_ring_inside(ui: &Ui, response: &Response, radius: u8) {
+    if has_keyboard(response) {
+        ui.painter().rect_stroke(response.rect, radius, Stroke::new(2.0, HOT), egui::StrokeKind::Inside);
+    }
+}
+
+/// A click gives the focus too, and needs no outline.
+fn has_keyboard(response: &Response) -> bool {
+    response.focused_via().is_some_and(|direction| direction != FocusDirection::None)
+}
+
 pub fn title(text: impl Into<String>, size: f32) -> RichText {
-    RichText::new(text).font(FontId::new(size, display())).color(TEXT)
+    // The letters look further apart when they are large.
+    let spacing = if size > 30.0 { -1.0 } else { 0.0 };
+    RichText::new(text).font(FontId::new(size, display())).extra_letter_spacing(spacing).color(TEXT)
 }
 
 pub fn strong(text: impl Into<String>) -> RichText {
@@ -227,10 +252,10 @@ pub fn vertical_gradient(painter: &Painter, rect: Rect, top: Color32, bottom: Co
 
 /// A hollow in the case: darker, with its lower edge catching the light.
 pub fn well(painter: &Painter, rect: Rect) {
-    painter.rect_filled(rect, 14, WELL);
-    painter.rect_stroke(rect, 14, Stroke::new(1.0, Color32::from_black_alpha(90)), egui::StrokeKind::Inside);
-    let y = rect.bottom() + 0.5;
-    painter.hline(rect.left() + 14.0..=rect.right() - 14.0, y, (1.0, Color32::from_rgb(50, 40, 33)));
+    painter.rect_filled(rect, PANEL, WELL);
+    painter.rect_stroke(rect, PANEL, Stroke::new(1.0, Color32::from_black_alpha(90)), egui::StrokeKind::Inside);
+    let edge = rect.x_range().shrink(PANEL.into());
+    painter.hline(edge, rect.bottom() + 0.5, (1.0, Color32::from_rgb(50, 40, 33)));
 }
 
 /// A line of lit gas.

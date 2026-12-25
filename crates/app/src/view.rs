@@ -3,10 +3,10 @@
 use std::path::Path;
 
 use eframe::egui::{
-    Align, Align2, FontId, Frame, Id, Label, LayerId, Layout, Order, Rect, RectAlign, Response, RichText, Role,
-    ScrollArea, Sense, Stroke, StrokeKind, TextStyle, TextWrapMode, Ui, WidgetInfo, WidgetText, lerp, pos2, vec2,
+    Align, Align2, Color32, FontId, Frame, Id, Key, Label, LayerId, Layout, Order, Rect, RectAlign, Response, RichText,
+    Role, ScrollArea, Sense, Stroke, StrokeKind, TextStyle, TextWrapMode, Ui, WidgetInfo, WidgetText, lerp, pos2, vec2,
 };
-use sgp_engine::{Info, Location, Report, State};
+use sgp_engine::{Error, Info, Location, Report, State};
 
 use crate::app::{Action, App, Notice, is_same};
 use crate::dialogs;
@@ -21,9 +21,18 @@ use crate::widgets::{self, INSET, Icon, case_front, lamp, page, within};
 /// Room on the sides of the window.
 const SIDE: f32 = 24.0;
 /// Width from which the content stops growing with the window.
-const WIDEST: f32 = 1160.0;
+const WIDEST: f32 = 1400.0;
+/// Width under which the titles are smaller.
+const NARROW: f32 = 850.0;
+const FOOTER: f32 = 48.0;
+/// Width of the list of translations, height of its title and of its lines.
 const LIST: f32 = 290.0;
-const GAP: f32 = 14.0;
+const HEADER: f32 = 56.0;
+const ROW: f32 = 54.0;
+const ROW_GAP: f32 = 2.0;
+/// Height that is enough for a translation. What the window has left goes to the tubes.
+const ENOUGH: f32 = 384.0;
+const LATEST_VERSION: &str = "https://github.com/retouching/SteinsGatePatcher/releases/latest";
 
 impl App {
     pub fn show(&mut self, ui: &mut Ui) {
@@ -36,8 +45,9 @@ impl App {
             0.3,
             eframe::emath::easing::cubic_in_out,
         );
-        let glass = Meter::glass(window.width(), window.height() * 0.36);
-        let height = lerp(Meter::height(glass)..=studio::BAR, way);
+        let glass = Meter::glass(content(window).width(), window.height() * 0.36);
+        let height = (window.height() - self.height_of_the_case(content(window))).max(Meter::height(glass));
+        let height = lerp(height..=studio::BAR, way);
         let glass = lerp(glass..=studio::GLASS, way);
         let (wall, case) = window.split_top_bottom_at_y((window.top() + height).round());
         case_front(ui, case);
@@ -58,7 +68,7 @@ impl App {
             view.case(ui, case);
             view.actions
         } else {
-            let mut view = View { app: self, t, actions: Vec::new() };
+            let mut view = View { app: self, t, window, glass, actions: Vec::new() };
             view.case(ui, content(case));
             view.actions
         };
@@ -82,6 +92,12 @@ impl App {
             ui.ctx().request_repaint();
         }
     }
+
+    /// Height of what is under the tubes, if the window has it.
+    fn height_of_the_case(&self, area: Rect) -> f32 {
+        let list = HEADER + self.translations().len() as f32 * (ROW + ROW_GAP) + 8.0;
+        Status::of(area).height + list.max(ENOUGH) + FOOTER
+    }
 }
 
 /// Shown while another window of the program is open.
@@ -94,87 +110,120 @@ pub fn already_open(ui: &mut Ui, t: Language) {
 struct View<'a> {
     app: &'a App,
     t: Language,
+    window: Rect,
+    /// Width of the tubes, which light what is under them.
+    glass: f32,
     actions: Vec<Action>,
+}
+
+/// Where the state of the game is written, from the top of the case.
+struct Status {
+    /// Size of the title.
+    size: f32,
+    /// Middle of the title.
+    title: f32,
+    /// Top of what is under it.
+    detail: f32,
+    height: f32,
+}
+
+impl Status {
+    fn of(area: Rect) -> Self {
+        if area.width() < NARROW {
+            Self { size: 32.0, title: 30.0, detail: 52.0, height: 84.0 }
+        } else {
+            Self { size: 40.0, title: 35.0, detail: 62.0, height: 96.0 }
+        }
+    }
 }
 
 impl View<'_> {
     fn case(&mut self, ui: &mut Ui, area: Rect) {
-        let (above, footer) = area.split_top_bottom_at_y(area.bottom() - 48.0);
+        let (above, footer) = area.split_top_bottom_at_y(area.bottom() - FOOTER);
         // The first look at the computer takes an instant: better show nothing than a wrong state.
         if let Some(found) = &self.app.found {
-            self.panels(ui, above, found);
+            self.panel(ui, above, found);
         }
         within(ui, footer, |ui| self.footer(ui));
     }
 
-    fn panels(&mut self, ui: &mut Ui, above: Rect, found: &Found) {
-        let (status, mut below) = above.split_top_bottom_at_y(above.top() + 76.0);
-        if found.game.is_some() {
-            within(ui, status, |ui| self.status(ui));
-        } else {
-            below = above.with_min_y(above.top() + 20.0);
-        }
-        if let Some(failure) = self.app.notice.as_ref().and_then(|notice| failure(self.t, notice)) {
-            let answer = widgets::message(ui, below, &failure, true, None, self.t.close());
-            below = below.with_min_y(below.top() + answer.height + 12.0);
-            if answer.is_closed {
-                self.actions.push(Action::Dismiss);
-            }
-        }
+    fn panel(&mut self, ui: &mut Ui, above: Rect, found: &Found) {
+        let failure = self.app.notice.as_ref().and_then(|notice| failure(self.t, notice));
+        let has_status = found.game.is_some() || failure.is_some();
+        let status = if has_status { self.status(ui, above, failure) } else { 20.0 };
+        let panel = above.with_min_y(above.top() + status);
+        theme::well(ui.painter(), panel);
+        self.app.meter.light_a_panel(ui.painter(), panel, self.window, self.glass);
         if found.game.is_none() {
-            self.no_game(ui, below);
+            self.no_game(ui, panel);
         } else if found.translations.is_empty() {
-            self.no_translation(ui, below);
+            self.no_translation(ui, panel);
         } else {
-            let (list, rest) = below.split_left_right_at_x(below.left() + LIST.min(below.width() * 0.36));
-            let details = rest.with_min_x(rest.left() + GAP);
-            theme::well(ui.painter(), list);
-            theme::well(ui.painter(), details);
+            let (list, details) = panel.split_left_right_at_x((panel.left() + LIST.min(panel.width() * 0.36)).round());
             within(ui, list, |ui| self.list(ui));
             within(ui, details, |ui| self.details(ui));
+            ui.painter().vline(list.right() + 0.5, panel.y_range().shrink(1.0), (1.0, theme::LINE));
         }
     }
 
-    /// What is in the game, or the work in progress.
-    fn status(&mut self, ui: &mut Ui) {
+    /// What is in the game, the work in progress or what went wrong. Returns the height it takes.
+    fn status(&mut self, ui: &mut Ui, area: Rect, failure: Option<[String; 2]>) -> f32 {
+        let (app, t) = (self.app, self.t);
+        let place = Status::of(area);
+        let line = area.with_max_y(area.top() + place.height);
+        let has_failed = failure.is_some();
+        let left = within(ui, line, |ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if has_failed {
+                    let is_left = ui.input(|input| input.key_pressed(Key::Escape));
+                    if widgets::icon_button(ui, Icon::Cross, t.close()).clicked() || is_left {
+                        self.actions.push(Action::Dismiss);
+                    }
+                }
+                match (app.work(), app.state()) {
+                    (Some((Job::Install(..), _)), _) => self.button(ui, Kind::Secondary, t.cancel(), Action::Cancel),
+                    (Some(_), _) | (None, State::Original) => {}
+                    (None, _) => self.button(ui, Kind::Secondary, t.restore(), Action::Restore),
+                }
+                ui.min_rect().left()
+            })
+            .inner
+        });
+        let room = (if left < area.right() { left - 20.0 } else { area.right() }) - area.left();
+        let [title, detail] = failure.unwrap_or_else(|| self.state_of_the_game());
+        let color = if has_failed { theme::BAD } else { theme::TEXT };
+        let title = theme::title(&title, largest(ui, &title, place.size, room)).color(color);
+        widgets::caption(ui, title, area.left_top() + vec2(0.0, place.title), room);
+        let detail = widgets::lines_of(ui, theme::body(detail), room, 3);
+        let height = detail.size().y;
+        let one_line = height / detail.rows.len().max(1) as f32;
+        let below = Rect::from_min_size(area.left_top() + vec2(0.0, place.detail), vec2(room, height));
+        within(ui, below, |ui| ui.add(Label::new(detail)));
+        place.height + (height - one_line).round()
+    }
+
+    /// A title and a line, when nothing went wrong.
+    fn state_of_the_game(&self) -> [String; 2] {
         let (app, t) = (self.app, self.t);
         let step = |work: &str, share: f32| format!("{work} {}", t.percent(share.into()));
-        let (title, detail) = match (app.work(), app.state()) {
-            (Some((Job::Install(_, _, info), share)), _) => (step(t.installing(), share), info.name.clone()),
-            (Some((Job::Create(..) | Job::Edit(..), share)), _) => (step(t.opening(), share), t.studio().to_owned()),
-            (Some(_), _) => (t.restoring().to_owned(), t.original().to_owned()),
-            (None, State::Original) => (t.original().to_owned(), t.nothing_installed().to_owned()),
-            (None, State::Incomplete(_)) => (t.incomplete().to_owned(), t.incomplete_help().to_owned()),
+        match (app.work(), app.state()) {
+            (Some((Job::Install(_, _, info), share)), _) => [step(t.installing(), share), info.name.clone()],
+            (Some((Job::Create(..) | Job::Edit(..), share)), _) => [step(t.opening(), share), t.studio().to_owned()],
+            (Some(_), _) => [t.restoring(), t.original()].map(str::to_owned),
+            (None, State::Original) => [t.original(), t.nothing_installed()].map(str::to_owned),
+            (None, State::Incomplete(_)) => [t.incomplete(), t.incomplete_help()].map(str::to_owned),
+            (None, State::Translated(_)) if matches!(app.notice, Some(Notice::Installed)) => {
+                [t.is_installed(), t.is_installed_help()].map(str::to_owned)
+            }
             (None, State::Translated(installed)) => {
                 let info = &installed.translation;
-                let detail = match app.notice {
-                    Some(Notice::Installed) => t.is_installed().to_owned(),
-                    _ => format!("{} · {}", info.name, t.version(&info.version)),
-                };
-                (t.translated(installed.share), detail)
+                [t.translated(installed.share), format!("{} · {}", info.name, t.version(&info.version))]
             }
-        };
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            match (app.work(), app.state()) {
-                (Some((Job::Install(..), _)), _) => {
-                    self.button(ui, Kind::Secondary, t.cancel(), Action::Cancel);
-                }
-                (Some(_), _) | (None, State::Original) => {}
-                (None, _) => self.button(ui, Kind::Secondary, t.restore(), Action::Restore),
-            }
-            ui.add_space(12.0);
-            ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                ui.spacing_mut().item_spacing.y = 1.0;
-                ui.add_space(14.0);
-                ui.add(Label::new(theme::title(title, 25.0)).truncate());
-                ui.add(Label::new(theme::body(detail)).truncate());
-            });
-        });
+        }
     }
 
     fn no_game(&mut self, ui: &mut Ui, area: Rect) {
         let t = self.t;
-        theme::well(ui.painter(), area);
         page(ui, area, t.where_is_the_game(), t.where_help(), |ui| {
             self.button(ui, Kind::Primary, t.choose_game(), Action::Choose(Choice::Game));
         });
@@ -183,7 +232,6 @@ impl View<'_> {
     fn no_translation(&mut self, ui: &mut Ui, area: Rect) {
         let t = self.t;
         let help = if system::can_drop_files() { t.add_help_drop() } else { t.add_help() };
-        theme::well(ui.painter(), area);
         ui.add_enabled_ui(self.app.work().is_none(), |ui| {
             page(ui, area, t.add_first(), help, |ui| {
                 self.button(ui, Kind::Primary, t.choose_zip(), Action::Choose(Choice::TranslationZip));
@@ -195,7 +243,7 @@ impl View<'_> {
 
     fn list(&mut self, ui: &mut Ui) {
         let (app, t) = (self.app, self.t);
-        let (header, rows) = ui.max_rect().split_top_bottom_at_y(ui.max_rect().top() + 56.0);
+        let (header, rows) = ui.max_rect().split_top_bottom_at_y(ui.max_rect().top() + HEADER);
         let header = Rect::from_min_max(header.min + vec2(INSET, 0.0), header.max - vec2(10.0, 0.0));
         within(ui, header, |ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -213,24 +261,41 @@ impl View<'_> {
         });
         within(ui, rows.shrink2(vec2(8.0, 0.0)).with_max_y(rows.bottom() - 8.0), |ui| {
             ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.spacing_mut().item_spacing.y = ROW_GAP;
                 for (location, info) in app.translations() {
-                    let is_installed = |info| installed(app).is_some_and(|other| is_same(info, other));
-                    let (name, detail, is_lit) = match info {
-                        Ok(info) if is_installed(info) => (info.name.clone(), t.installed().to_owned(), true),
-                        Ok(info) => {
-                            let detail = format!("{} · {}", language::own_name(&info.language), info.version);
-                            (info.name.clone(), detail, false)
-                        }
-                        Err(_) => (location.name(), t.unreadable().to_owned(), false),
-                    };
+                    let name = info.as_ref().map_or_else(|_| location.name(), |info| info.name.clone());
                     let is_selected = app.selected.as_ref() == Some(location);
-                    if row(ui, &name, &detail, is_lit, is_selected).clicked() {
+                    if row(ui, &name, &self.line_about(info), is_selected).clicked() {
                         self.actions.push(Action::Select(location.clone()));
                     }
                 }
             });
         });
+    }
+
+    /// What the list says of a translation.
+    fn line_about(&self, info: &Result<Info, Error>) -> Line {
+        let (app, t) = (self.app, self.t);
+        let line = |text: &str, color, lamp| Line { text: text.to_owned(), color, lamp };
+        let info = match info {
+            Ok(info) => info,
+            Err(Error::NewerFormat(_)) => return line(t.too_recent(), theme::BAD, None),
+            Err(_) => return line(t.unreadable(), theme::BAD, None),
+        };
+        match (app.work(), app.state()) {
+            (Some((Job::Install(_, _, new), _)), _) if is_same(info, new) => {
+                line(t.is_installing(), theme::FAINT, Some(false))
+            }
+            // Nothing is whole in the game while it changes.
+            (Some((Job::Install(..) | Job::Restore(_), _)), _) => line(&about(info), theme::FAINT, None),
+            (_, State::Translated(installed)) if is_same(info, &installed.translation) => {
+                line(t.installed(), theme::FAINT, Some(true))
+            }
+            (_, State::Incomplete(Some(installed))) if is_same(info, &installed.translation) => {
+                line(t.is_incomplete(), theme::BAD, Some(false))
+            }
+            _ => line(&about(info), theme::FAINT, None),
+        }
     }
 
     fn details(&mut self, ui: &mut Ui) {
@@ -240,20 +305,23 @@ impl View<'_> {
             return;
         };
         let area = ui.max_rect();
-        let (text, bar) = area.split_top_bottom_at_y(area.bottom() - 60.0);
+        let (text, bar) = area.split_top_bottom_at_y(area.bottom() - 68.0);
         within(ui, text.shrink2(vec2(6.0, 0.0)), |ui| {
             ScrollArea::vertical().auto_shrink(false).id_salt(location).show(ui, |ui| {
                 Frame::new().inner_margin(vec2(INSET - 6.0, INSET - 4.0)).show(ui, |ui| match info {
                     Ok(info) => self.about(ui, location, info),
                     Err(error) => {
-                        ui.add(Label::new(theme::title(location.name(), 20.0)).wrap());
+                        ui.add(Label::new(theme::title(location.name(), 17.0)).wrap());
                         ui.add(Label::new(theme::body(self.t.error(error)).color(theme::BAD)).wrap());
+                        if matches!(error, Error::NewerFormat(_)) {
+                            widgets::link(ui, self.t.get_the_latest(), LATEST_VERSION);
+                        }
                     }
                 });
             });
         });
         ui.painter().hline(bar.x_range().shrink(1.0), bar.top(), (1.0, theme::LINE));
-        within(ui, bar.shrink2(vec2(12.0, 0.0)), |ui| self.actions(ui, location, info.as_ref().ok()));
+        within(ui, bar.shrink2(vec2(INSET, 0.0)), |ui| self.actions(ui, location, info.as_ref().ok()));
     }
 
     fn about(&mut self, ui: &mut Ui, location: &Location, info: &Info) {
@@ -261,24 +329,23 @@ impl View<'_> {
         ui.spacing_mut().item_spacing.y = 5.0;
         let problems =
             self.app.report(location).and_then(|report| report.as_ref().ok()).map(|report| &report.problems[..]);
+        let mut facts = vec![language::own_name(&info.language).to_owned(), t.version(&info.version)];
+        facts.extend((!info.authors.is_empty()).then(|| t.by(&info.authors)));
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
             if let Some(problems) = problems.filter(|problems| !problems.is_empty()) {
                 self.button(ui, Kind::Secondary, &t.problems(problems.len()), Action::Review);
             }
             ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                ui.add(Label::new(theme::title(&info.name, 20.0)).wrap());
+                ui.add(Label::new(theme::title(&info.name, 17.0)).wrap());
+                ui.add(Label::new(theme::body(facts.join(" · "))).wrap());
             });
         });
-        let mut facts = vec![language::own_name(&info.language).to_owned(), t.version(&info.version)];
-        facts.extend((!info.authors.is_empty()).then(|| t.by(&info.authors)));
-        ui.add(Label::new(theme::body(facts.join(" · "))).wrap());
         if !info.description.is_empty() {
             ui.add_space(4.0);
             ui.add(Label::new(RichText::new(info.description.trim()).color(theme::TEXT)).wrap());
         }
         if let Some(address) = info.website.as_deref().filter(|address| is_web_address(address)) {
-            let link = ui.hyperlink(address);
-            theme::focus_ring(ui, &link, 4);
+            widgets::link(ui, address, address);
         }
         ui.add_space(8.0);
         match self.app.report(location) {
@@ -295,29 +362,50 @@ impl View<'_> {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 for (section, coverage) in &report.sections {
                     let share = coverage.share();
-                    measure(ui, t.section(*section), Some(share as f32), &t.percent(share));
+                    measure(ui, t.section(*section), share as f32, &t.percent(share));
                 }
                 if report.pictures > 0 {
-                    measure(ui, t.pictures(), None, &report.pictures.to_string());
+                    ui.add_space(3.0);
+                    ui.label(theme::body(t.pictures_replaced(report.pictures)));
                 }
             }
         }
     }
 
-    /// What can be done with the selected translation.
+    /// What can be done with the selected translation: install it on the left, the rest on the right.
     fn actions(&mut self, ui: &mut Ui, location: &Location, info: Option<&Info>) {
         let (app, t) = (self.app, self.t);
         let is_free = app.work().is_none();
         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
             if let Some(info) = info {
+                let has_failed = matches!(app.notice, Some(Notice::Failed(_) | Notice::Crashed));
                 let (kind, label) = match (app.state(), installed(app).filter(|other| is_same(info, other))) {
                     (_, Some(other)) if other.version != info.version => (Kind::Primary, t.update()),
-                    (State::Translated(_), Some(_)) => (Kind::Secondary, t.install_again()),
+                    (State::Translated(_), Some(_)) if !has_failed => (Kind::Secondary, t.install_again()),
                     (_, Some(_)) => (Kind::Primary, t.install_again()),
                     (_, None) => (Kind::Primary, t.install()),
                 };
                 let has_content = matches!(app.report(location), Some(Ok(report)) if !is_empty(report));
-                ui.add_enabled_ui(is_free && has_content, |ui| self.button(ui, kind, label, Action::Install));
+                ui.add_enabled_ui(is_free && has_content, |ui| {
+                    if theme::sized_button(ui, kind, label, vec2(140.0, 44.0)).clicked() {
+                        self.actions.push(Action::Install);
+                    }
+                });
+            }
+            let mut quiet = vec![(t.open_folder(), Action::Open(location.path.clone()))];
+            if app.is_added(&location.path) {
+                quiet.push((t.forget(), Action::Forget(location.path.clone())));
+            }
+            let gap = ui.spacing().item_spacing.x;
+            let edit = info.map_or(0.0, |_| theme::button_width(ui, t.edit()) + gap);
+            let others = quiet.iter().map(|(label, _)| theme::button_width(ui, label)).sum::<f32>();
+            let others = others + gap * (quiet.len() - 1) as f32;
+            let has_room = edit + others <= ui.available_width();
+            // The words of the last button end where the numbers above end.
+            let margin = if has_room { ui.spacing().button_padding.x } else { 11.0 };
+            let width = edit + if has_room { others } else { 36.0 };
+            ui.add_space((ui.available_width() - width + margin).max(0.0));
+            if info.is_some() {
                 ui.add_enabled_ui(is_free && location.is_folder(), |ui| {
                     let edit = theme::button(ui, Kind::Secondary, t.edit()).on_disabled_hover_text(t.edit_help());
                     if edit.clicked() {
@@ -325,27 +413,19 @@ impl View<'_> {
                     }
                 });
             }
-            let open = Action::Open(location.path.clone());
-            let forget = app.is_added(&location.path).then(|| Action::Forget(location.path.clone()));
-            let labels = [Some(t.open_folder()), forget.as_ref().map(|_| t.forget())];
-            let width = labels.into_iter().flatten().map(|label| theme::button_width(ui, label)).sum::<f32>();
-            let has_room = width + ui.spacing().item_spacing.x <= ui.available_width();
             if has_room {
-                self.button(ui, Kind::Quiet, t.open_folder(), open.clone());
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if !has_room {
-                    let more = widgets::icon_button(ui, Icon::More, t.more());
-                    widgets::menu(&more, RectAlign::TOP_END, |ui| {
-                        self.menu_item(ui, t.open_folder(), open);
-                        if let Some(forget) = forget {
-                            self.menu_item(ui, t.forget(), forget);
-                        }
-                    });
-                } else if let Some(forget) = forget {
-                    ui.add_enabled_ui(is_free, |ui| self.button(ui, Kind::Quiet, t.forget(), forget));
+                for (label, action) in quiet {
+                    let is_enabled = is_free || matches!(action, Action::Open(_));
+                    ui.add_enabled_ui(is_enabled, |ui| self.button(ui, Kind::Quiet, label, action));
                 }
-            });
+            } else {
+                let more = widgets::icon_button(ui, Icon::More, t.more());
+                widgets::menu(&more, RectAlign::TOP_END, |ui| {
+                    for (label, action) in quiet {
+                        self.menu_item(ui, label, action);
+                    }
+                });
+            }
         });
     }
 
@@ -399,10 +479,17 @@ impl View<'_> {
     }
 }
 
+/// What the list says of a translation under its name, and its lamp if it has one.
+struct Line {
+    text: String,
+    color: Color32,
+    lamp: Option<bool>,
+}
+
 /// One line of the list of translations.
-fn row(ui: &mut Ui, name: &str, detail: &str, is_lit: bool, is_selected: bool) -> Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 54.0), Sense::click());
-    response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_selected, format!("{name}, {detail}")));
+fn row(ui: &mut Ui, name: &str, line: &Line, is_selected: bool) -> Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_selected, format!("{name}, {}", line.text)));
     let fill = match (is_selected, response.hovered()) {
         (true, _) => theme::SELECTED,
         (false, true) => theme::HOVERED,
@@ -410,29 +497,40 @@ fn row(ui: &mut Ui, name: &str, detail: &str, is_lit: bool, is_selected: bool) -
     };
     ui.painter().rect_filled(rect, 10, fill);
     let mut room = rect.width() - 24.0;
-    if is_lit {
+    if let Some(is_on) = line.lamp {
         room -= 24.0;
-        lamp(ui, pos2(rect.right() - 20.0, rect.center().y));
+        lamp(ui, pos2(rect.right() - 20.0, rect.center().y), is_on);
     }
-    for (text, y) in [(theme::strong(name), 18.0), (theme::small(detail), 37.0)] {
+    for (text, y) in [(theme::strong(name), 18.0), (theme::small(&line.text).color(line.color), 37.0)] {
         let text = WidgetText::from(text).into_galley(ui, Some(TextWrapMode::Truncate), room, TextStyle::Body);
         ui.painter().galley(rect.min + vec2(12.0, y - text.size().y / 2.0), text, theme::TEXT);
     }
-    theme::focus_ring(ui, &response, 9);
+    theme::focus_ring_inside(ui, &response, 10);
     response.on_hover_text(name)
 }
 
-/// A line of the report: a name, a gauge if there is something to compare with, and a number.
-fn measure(ui: &mut Ui, name: &str, share: Option<f32>, value: &str) {
+/// What a translation is, in a few words.
+fn about(info: &Info) -> String {
+    format!("{} · {}", language::own_name(&info.language), info.version)
+}
+
+/// The largest size that lets a title fit in its room.
+fn largest(ui: &Ui, title: &str, usual: f32, room: f32) -> f32 {
+    let width = |size: f32| {
+        ui.painter().layout_no_wrap(title.to_owned(), FontId::new(size, theme::display()), theme::TEXT).size().x
+    };
+    [usual, 32.0, 26.0].into_iter().find(|&size| size <= usual && width(size) <= room).unwrap_or(21.0)
+}
+
+/// A line of the report: a name, a gauge and a number.
+fn measure(ui: &mut Ui, name: &str, share: f32, value: &str) {
     const NAME: f32 = 92.0;
     let line = vec2(ui.available_width(), 25.0);
     ui.allocate_ui_with_layout(line, Layout::left_to_right(Align::Center), |ui| {
         let start = ui.cursor().left();
         ui.label(theme::body(name));
-        if let Some(share) = share {
-            ui.add_space((start + NAME - ui.cursor().left()).max(0.0));
-            theme::gauge(ui, vec2((ui.available_width() - 60.0).max(40.0), 9.0), share);
-        }
+        ui.add_space((start + NAME - ui.cursor().left()).max(0.0));
+        theme::gauge(ui, vec2((ui.available_width() - 60.0).max(40.0), 9.0), share);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(theme::strong(value)));
     });
 }
@@ -478,12 +576,12 @@ fn is_empty(report: &Report) -> bool {
     report.coverage().translated == 0 && report.pictures == 0
 }
 
-/// A success needs no message: it shows in the status.
-fn failure(t: Language, notice: &Notice) -> Option<String> {
+/// What went wrong the last time, and what to do about it.
+fn failure(t: Language, notice: &Notice) -> Option<[String; 2]> {
     match notice {
         Notice::Installed => None,
-        Notice::Failed(error) => Some(t.error(error)),
-        Notice::Crashed => Some(t.crashed().to_owned()),
+        Notice::Failed(error) => Some(t.failure(error)),
+        Notice::Crashed => Some([t.crashed(), t.crashed_help()].map(str::to_owned)),
     }
 }
 

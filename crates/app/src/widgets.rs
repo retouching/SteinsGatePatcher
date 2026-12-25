@@ -1,12 +1,14 @@
 //! The controls that the patcher and the studio share.
 
+use std::sync::Arc;
+
 use eframe::egui::{
-    Align, AsIdSalt, Button, Color32, Frame, Id, Key, Label, Layout, Margin, Modal, Popup, Pos2, Rect, RectAlign,
-    Response, RichText, Role, ScrollArea, Sense, Shape, Stroke, StrokeKind, TextEdit, TextStyle, TextWrapMode, Ui,
+    Align, AsIdSalt, Button, Color32, Frame, Galley, Id, Key, Label, Layout, Margin, Modal, Popup, Pos2, Rect,
+    RectAlign, Response, RichText, Role, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, TextStyle, TextWrapMode, Ui,
     UiBuilder, WidgetInfo, WidgetText, pos2, vec2,
 };
 
-use crate::theme::{self, Kind};
+use crate::theme;
 
 /// Room inside the hollows.
 pub const INSET: f32 = 20.0;
@@ -77,38 +79,6 @@ pub fn page(ui: &mut Ui, area: Rect, title: &str, help: &str, buttons: impl FnOn
     });
 }
 
-/// What the player does with a message, and the height it takes.
-pub struct Answer {
-    pub height: f32,
-    pub is_closed: bool,
-    pub is_button_clicked: bool,
-}
-
-/// A message at the top of a part of the window, with a button if there is something to do about it.
-pub fn message(ui: &mut Ui, area: Rect, text: &str, is_bad: bool, button: Option<&str>, close: &str) -> Answer {
-    let background = ui.painter().add(Shape::Noop);
-    let mut is_closed = ui.input(|input| input.key_pressed(Key::Escape));
-    let mut is_button_clicked = false;
-    let content = area.shrink2(vec2(14.0, 5.0)).with_max_x(area.right() - 6.0);
-    let bottom = within(ui, content, |ui| {
-        ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-            is_closed |= icon_button(ui, Icon::Cross, close).clicked();
-            is_button_clicked = button.is_some_and(|button| theme::button(ui, Kind::Quiet, button).clicked());
-            ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                ui.add_space(8.0);
-                ui.add(Label::new(RichText::new(text).color(theme::TEXT)).wrap());
-            });
-        });
-        ui.min_rect().bottom()
-    });
-    let rect = area.with_max_y(bottom + 5.0);
-    let (fill, light) = if is_bad { (theme::BAD_BACK, theme::BAD) } else { (theme::SELECTED, theme::SOFT) };
-    ui.painter().set(background, Shape::rect_filled(rect, 11, fill));
-    let mark = Rect::from_min_size(rect.min + vec2(0.0, 11.0), vec2(3.0, rect.height() - 22.0));
-    ui.painter().rect_filled(mark, 2, light);
-    Answer { height: rect.height(), is_closed, is_button_clicked }
-}
-
 /// A menu next to its button. The keyboard goes back to the button when it closes.
 pub fn menu(button: &Response, align: RectAlign, items: impl FnOnce(&mut Ui)) {
     let popup = Popup::menu(button).align(align).gap(4.0);
@@ -122,7 +92,7 @@ pub fn menu(button: &Response, align: RectAlign, items: impl FnOnce(&mut Ui)) {
 /// A line of a menu.
 pub fn menu_item(ui: &mut Ui, label: &str) -> Response {
     let response = ui.add(Button::new(label).min_size(vec2(210.0, 34.0)));
-    theme::focus_ring(ui, &response, 7);
+    theme::focus_ring_inside(ui, &response, theme::RADIUS);
     if response.clicked() {
         // egui only does it for the mouse.
         ui.close();
@@ -130,14 +100,72 @@ pub fn menu_item(ui: &mut Ui, label: &str) -> Response {
     response
 }
 
-/// A button that stays down.
+/// Something that is on or off: a ring before its name, with a light in it once it is on.
 pub fn toggle(ui: &mut Ui, label: &str, is_on: bool) -> Response {
-    let is_enabled = ui.is_enabled();
+    const RING: f32 = 5.0;
+    const SIDE: f32 = 12.0;
     let color = if is_on { theme::TEXT } else { theme::SOFT };
-    let response =
-        theme::button(ui, if is_on { Kind::Secondary } else { Kind::Quiet }, theme::body(label).color(color));
+    let text = WidgetText::from(RichText::new(label).color(color));
+    let text = text.into_galley(ui, None, f32::INFINITY, TextStyle::Button);
+    let (start, is_enabled) = (SIDE + 2.0 * RING + 8.0, ui.is_enabled());
+    let (rect, response) = ui.allocate_exact_size(vec2(start + text.size().x + SIDE, 36.0), Sense::click());
     response.widget_info(|| WidgetInfo::selected(Role::CheckBox, is_enabled, is_on, label));
+    if response.hovered() && is_enabled {
+        ui.painter().rect_filled(rect, theme::RADIUS, theme::SELECTED);
+    }
+    let centre = rect.left_center() + vec2(SIDE + RING, 0.0);
+    ui.painter().circle_stroke(centre, RING, Stroke::new(1.5, if is_on { theme::GLOW } else { theme::FAINT }));
+    if is_on {
+        ui.painter().circle_filled(centre, 2.4, theme::GLOW);
+    }
+    ui.painter().galley(pos2(rect.left() + start, rect.center().y - text.size().y / 2.0), text, color);
+    theme::focus_ring(ui, &response, theme::RADIUS);
     response
+}
+
+/// A name and a line about it, that open a menu.
+pub fn heading(ui: &mut Ui, area: Rect, name: &str, detail: &str) -> Response {
+    const SIDE: f32 = 8.0;
+    const ARROW: f32 = 20.0;
+    let cut = |ui: &Ui, text: RichText, room: f32| {
+        WidgetText::from(text).into_galley(ui, Some(TextWrapMode::Truncate), room.max(0.0), TextStyle::Body)
+    };
+    let room = area.width() - 2.0 * SIDE;
+    let (above, below) = (cut(ui, theme::strong(name), room - ARROW), cut(ui, theme::small(detail), room));
+    let width = (above.size().x + ARROW).max(below.size().x) + 2.0 * SIDE;
+    let rect = area.with_max_x(area.left() + width);
+    let response = ui.interact(rect, ui.scope_id().with("heading"), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{name}, {detail}")));
+    if response.hovered() {
+        ui.painter().rect_filled(rect, theme::RADIUS, theme::SELECTED);
+    }
+    let left = rect.left() + SIDE;
+    let arrow = pos2(left + above.size().x + 13.0, rect.center().y - 8.0);
+    for (text, y) in [(above, -9.0), (below, 10.0)] {
+        ui.painter().galley(pos2(left, rect.center().y + y - text.size().y / 2.0), text, theme::TEXT);
+    }
+    Icon::Down.paint(ui, arrow, theme::SOFT);
+    theme::focus_ring(ui, &response, theme::RADIUS);
+    response
+}
+
+/// An address that opens in the browser.
+pub fn link(ui: &mut Ui, label: &str, address: &str) {
+    const ARROW: f32 = 18.0;
+    ui.scope(|ui| {
+        ui.spacing_mut().interact_size.y = 0.0;
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.horizontal(|ui| {
+            let link = ui.scope(|ui| {
+                ui.set_max_width(ui.available_width() - ARROW);
+                ui.style_mut().wrap_mode = Some(TextWrapMode::Truncate);
+                ui.hyperlink_to(RichText::new(label).underline(), address)
+            });
+            theme::focus_ring(ui, &link.inner, 4);
+            let (arrow, _) = ui.allocate_exact_size(vec2(ARROW, 16.0), Sense::hover());
+            Icon::Out.paint(ui, arrow.center() + vec2(2.0, 0.0), theme::SOFT);
+        });
+    });
 }
 
 /// A small button for something to insert.
@@ -162,12 +190,17 @@ pub fn remember(ui: &Ui, id: Id, length: f32) {
     }
 }
 
-/// A small light: what is on, or done.
-pub fn lamp(ui: &Ui, centre: Pos2) {
-    for (radius, strength) in [(9.0, 0.10), (6.5, 0.18), (4.0, 1.0)] {
-        ui.painter().circle_filled(centre, radius, theme::GLOW.gamma_multiply(strength));
+/// A small light, on for what is in the game.
+pub fn lamp(ui: &Ui, centre: Pos2, is_on: bool) {
+    let painter = ui.painter();
+    if !is_on {
+        painter.circle(centre, 4.0, theme::WALL_TOP, Stroke::new(1.0, theme::CASE_EDGE));
+        return;
     }
-    ui.painter().circle_filled(centre, 1.8, theme::CORE);
+    for (radius, strength) in [(9.0, 0.10), (6.5, 0.18), (4.0, 1.0)] {
+        painter.circle_filled(centre, radius, theme::GLOW.gamma_multiply(strength));
+    }
+    painter.circle_filled(centre, 1.8, theme::CORE);
 }
 
 /// What an icon shows.
@@ -179,6 +212,8 @@ pub enum Icon {
     Copy,
     /// Opens a list.
     Down,
+    /// Leaves the program.
+    Out,
     /// Opens what had no room.
     More,
 }
@@ -213,6 +248,10 @@ impl Icon {
                 line(&[(-4.0, 3.0), (-6.0, 3.0), (-6.0, -6.5), (2.0, -6.5), (2.0, -4.5)]);
             }
             Self::Down => line(&[(-4.0, -2.0), (0.0, 2.2), (4.0, -2.0)]),
+            Self::Out => {
+                line(&[(-3.5, 3.5), (3.5, -3.5)]);
+                line(&[(-2.0, -3.5), (3.5, -3.5), (3.5, 2.0)]);
+            }
             Self::More => {
                 for x in [-5.5, 0.0, 5.5] {
                     painter.circle_filled(at(x, 0.0), 1.7, color);
@@ -235,11 +274,41 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, name: &str) -> Response {
     response.on_hover_text(name)
 }
 
+/// The same with its name next to it.
+pub fn icon_and_words(ui: &mut Ui, icon: Icon, name: &str) -> Response {
+    const WORDS: f32 = 30.0;
+    let is_enabled = ui.is_enabled();
+    let text = WidgetText::from(name).into_galley(ui, None, f32::INFINITY, TextStyle::Button);
+    let size = vec2(WORDS + text.size().x + 10.0, 36.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, is_enabled, name));
+    let is_lit = response.hovered() && is_enabled;
+    if is_lit {
+        ui.painter().rect_filled(rect, theme::RADIUS, theme::SELECTED);
+    }
+    let color = if is_lit { theme::TEXT } else { theme::SOFT };
+    icon.paint(ui, rect.left_center() + vec2(16.0, 0.0), color);
+    let place = pos2(rect.left() + WORDS, rect.center().y - text.size().y / 2.0);
+    ui.painter().galley_with_override_text_color(place, text, color);
+    theme::focus_ring(ui, &response, theme::RADIUS);
+    response
+}
+
 /// A text on one line that starts at a place, cut if it is too long. Returns its width.
 pub fn caption(ui: &mut Ui, text: impl Into<WidgetText>, left_centre: Pos2, room: f32) -> f32 {
-    let area = Rect::from_min_size(left_centre - vec2(0.0, 12.0), vec2(room.max(0.0), 24.0));
-    let label = |ui: &mut Ui| ui.add(Label::new(text).truncate()).rect.width();
-    within(ui, area, |ui| ui.with_layout(Layout::left_to_right(Align::Center), label).inner)
+    let text = text.into().into_galley(ui, Some(TextWrapMode::Truncate), room.max(0.0), TextStyle::Body);
+    let size = text.size();
+    let area = Rect::from_min_size(left_centre - vec2(0.0, size.y / 2.0), size);
+    within(ui, area, |ui| ui.add(Label::new(text)));
+    size.x
+}
+
+/// A text on a few lines at most, that ends with `…` if it is longer.
+pub fn lines_of(ui: &Ui, text: RichText, width: f32, most: usize) -> Arc<Galley> {
+    let job = WidgetText::from(text).into_layout_job(ui.style(), TextStyle::Body.into(), Align::Min);
+    let mut job = Arc::unwrap_or_clone(job);
+    (job.wrap.max_width, job.wrap.max_rows) = (width.max(0.0), most);
+    ui.painter().layout_job(job)
 }
 
 /// The same, for a part of a control that says by itself what it is.
@@ -253,30 +322,54 @@ pub fn line_of(ui: &Ui, text: impl Into<WidgetText>, left_centre: Pos2, room: f3
 /// One choice among a few, side by side. Returns the new choice, if there is one.
 pub fn choice<T: Copy + PartialEq>(ui: &mut Ui, area: Rect, current: T, choices: &[(T, &str)]) -> Option<T> {
     ui.painter().rect_filled(area, theme::RADIUS, theme::WALL_TOP);
+    side_by_side(ui, area.shrink(2.0), current, choices, |ui, rect, _, is_current| {
+        let fill = if is_current { theme::SELECTED } else { theme::HOVERED };
+        ui.painter().rect_filled(rect, theme::RADIUS - 2, fill);
+    })
+}
+
+/// The same for what a list shows: words without a frame, and the current one lit from below.
+pub fn filters<T: Copy + PartialEq>(ui: &mut Ui, area: Rect, current: T, choices: &[(T, &str)]) -> Option<T> {
+    side_by_side(ui, area, current, choices, |ui, rect, word, is_current| {
+        if is_current {
+            let y = rect.bottom() - 3.0;
+            theme::neon(ui.painter(), pos2(word.left() + 1.0, y), pos2(word.right() - 1.0, y), 5.0);
+        }
+    })
+}
+
+/// Draws words that can be chosen. `paint` draws behind the one that is chosen and the one under the mouse:
+/// it gets their part of the area, and that of the word itself.
+fn side_by_side<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    area: Rect,
+    current: T,
+    choices: &[(T, &str)],
+    paint: impl Fn(&Ui, Rect, Rect, bool),
+) -> Option<T> {
     let mut chosen = None;
     // The words take the room they need, and share what is left.
     let words: Vec<_> = choices
         .iter()
-        .map(|&(value, label)| {
-            let color = if value == current { theme::TEXT } else { theme::SOFT };
-            WidgetText::from(theme::small(label).color(color)).into_galley(ui, None, f32::INFINITY, TextStyle::Small)
-        })
+        .map(|(_, label)| WidgetText::from(*label).into_galley(ui, None, f32::INFINITY, TextStyle::Small))
         .collect();
-    let spare = area.width() - 4.0 - words.iter().map(|text| text.size().x).sum::<f32>();
-    let mut left = area.left() + 2.0;
+    let spare = area.width() - words.iter().map(|text| text.size().x).sum::<f32>();
+    let mut left = area.left();
     for (text, &(value, label)) in words.into_iter().zip(choices) {
         let width = text.size().x + spare / choices.len() as f32;
-        let rect = Rect::from_min_size(pos2(left, area.top() + 2.0), vec2(width, area.height() - 4.0));
+        let rect = Rect::from_min_size(pos2(left, area.top()), vec2(width, area.height()));
         left += width;
         let response = ui.interact(rect, ui.scope_id().with(label), Sense::click());
         let is_current = value == current;
         response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, is_current, label));
-        if is_current || response.hovered() {
-            let fill = if is_current { theme::SELECTED } else { theme::HOVERED };
-            ui.painter().rect_filled(rect, theme::RADIUS - 2, fill);
+        let word = Rect::from_center_size(rect.center(), text.size());
+        let is_lit = is_current || response.hovered();
+        if is_lit {
+            paint(ui, rect, word, is_current);
         }
-        ui.painter().galley(rect.center() - text.size() / 2.0, text, theme::TEXT);
-        theme::focus_ring(ui, &response, theme::RADIUS - 2);
+        let color = if is_lit { theme::TEXT } else { theme::SOFT };
+        ui.painter().galley_with_override_text_color(word.min, text, color);
+        theme::focus_ring_inside(ui, &response, theme::RADIUS - 2);
         if response.clicked() && !is_current {
             chosen = Some(value);
         }
@@ -350,6 +443,11 @@ pub fn search_field(ui: &mut Ui, area: Rect, id: Id, words: &mut String, hint: &
 pub fn nothing(ui: &mut Ui, text: &str) {
     ui.add_space(14.0);
     ui.vertical_centered(|ui| ui.add(Label::new(theme::body(text)).wrap()));
+}
+
+/// The part of an area that whole lines of a list take: a line cut in half looks like a mistake.
+pub fn whole_rows(area: Rect, height: f32) -> Rect {
+    area.with_max_y(area.top() + (area.height() / height).floor() * height)
 }
 
 /// Brings a line of a list into view, with some of its neighbors. `first` is the first line drawn.

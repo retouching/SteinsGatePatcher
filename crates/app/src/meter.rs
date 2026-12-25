@@ -5,7 +5,10 @@
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
-use eframe::egui::{Color32, ColorImage, Context, Painter, Rect, TextureHandle, TextureOptions, Vec2, pos2, vec2};
+use eframe::egui::epaint::{PathShape, PathStroke, RectShape};
+use eframe::egui::{
+    Color32, ColorImage, Context, CornerRadius, Painter, Pos2, Rect, TextureHandle, TextureOptions, Vec2, pos2, vec2,
+};
 
 use crate::nixie::{self, Tube};
 use crate::theme;
@@ -13,7 +16,12 @@ use crate::theme;
 const TUBES: usize = 8;
 /// Distance between two tubes, in widths of the glass.
 const PITCH: f32 = 1.3;
-const LARGEST: f32 = 124.0;
+const LARGEST: f32 = 140.0;
+/// Room above the tubes, and on both sides.
+const ABOVE: f32 = 8.0;
+const SIDES: f32 = 12.0;
+/// Light of the tubes when something is missing.
+const WEAK: f32 = 0.4;
 
 /// Time a digit stays lit while the meter looks for its value.
 const FLICKER: f64 = 0.075;
@@ -30,6 +38,8 @@ pub enum Reading {
     Standby,
     /// Translated part of the game, from 0 to 1.
     Value(f64),
+    /// The same with little light: a part of the installation is missing.
+    Weak(f64),
     /// Work in progress: the digits run.
     Running,
 }
@@ -40,8 +50,8 @@ impl Reading {
         let text = match self {
             Self::Standby => return std::array::from_fn(|tube| (tube == 1).then_some(nixie::POINT)),
             Self::Running => return [Some(0); TUBES],
-            Self::Value(share) if share >= 1.0 => STEINS_GATE.to_owned(),
-            Self::Value(share) => format!("{:.6}", share.clamp(0.0, 0.999_999)),
+            Self::Value(share) | Self::Weak(share) if share >= 1.0 => STEINS_GATE.to_owned(),
+            Self::Value(share) | Self::Weak(share) => format!("{:.6}", share.clamp(0.0, 0.999_999)),
         };
         let mut symbols =
             text.bytes().map(|byte| Some(if byte == b'.' { nixie::POINT } else { usize::from(byte - b'0') }));
@@ -79,16 +89,16 @@ impl Meter {
     /// Part of a socket that stands above the front of the case, in widths of the glass.
     pub const STAND: f32 = 0.34;
 
-    /// Width of the glass of a tube, for a window of this width and a meter of this height.
+    /// Width of the glass of a tube, for a meter that takes at most this room.
     pub fn glass(width: f32, height: f32) -> f32 {
-        let across = (width - 72.0) / (PITCH * (TUBES - 1) as f32 + 1.0);
-        let high = (height - 30.0) / (nixie::HEIGHT + Self::STAND);
+        let across = (width - 2.0 * SIDES) / (PITCH * (TUBES - 1) as f32 + 1.0);
+        let high = (height - ABOVE) / (nixie::HEIGHT + Self::STAND);
         across.min(high).clamp(40.0, LARGEST)
     }
 
     /// Height of the meter: the tubes and the top of the case.
     pub fn height(glass: f32) -> f32 {
-        glass * (nixie::HEIGHT + Self::STAND) + 30.0
+        glass * (nixie::HEIGHT + Self::STAND) + ABOVE
     }
 
     /// Width of all the tubes.
@@ -113,7 +123,6 @@ impl Meter {
         }
 
         let lit: [Lit; TUBES] = std::array::from_fn(|tube| self.lit(tube, now));
-        let brightness = |lit: &Lit| lit.iter().flatten().map(|(_, light)| light).sum::<f32>().min(1.0);
         let total = lit.iter().map(brightness).sum::<f32>() / TUBES as f32;
         let left = rect.center().x - Self::width(glass) / 2.0;
         let bottom = rect.bottom() - 0.03 * glass;
@@ -166,8 +175,7 @@ impl Meter {
     pub fn light_the_case(&self, painter: &Painter, edge: Rect, glass: f32) {
         let Some(pictures) = &self.pictures else { return };
         let now = painter.ctx().input(|input| input.time);
-        let total = (0..TUBES).map(|tube| self.lit(tube, now).iter().flatten().map(|(_, light)| light).sum::<f32>());
-        let total = total.sum::<f32>() / TUBES as f32;
+        let total = (0..TUBES).map(|tube| brightness(&self.lit(tube, now))).sum::<f32>() / TUBES as f32;
         let uv = Rect::from_min_max(pos2(0.0, 0.5), pos2(1.0, 1.0));
         let glow = |height: f32, strength: f32| {
             let rect =
@@ -178,9 +186,51 @@ impl Meter {
         glow(3.0, 0.55);
     }
 
+    /// Light that the top of a panel of the case catches, under each of the tubes in the middle of `window`.
+    pub fn light_a_panel(&self, painter: &Painter, panel: Rect, window: Rect, glass: f32) {
+        const DEEP: f32 = 60.0;
+        let Some(pictures) = &self.pictures else { return };
+        let now = painter.ctx().input(|input| input.time);
+        let lights: [(f32, f32); TUBES] = std::array::from_fn(|tube| {
+            let lit = self.lit(tube, now);
+            let centre = window.center().x + PITCH * (tube as f32 - (TUBES - 1) as f32 / 2.0) * glass;
+            (centre, brightness(&lit) * strength_of(&lit))
+        });
+        let radius = f32::from(theme::PANEL);
+        let corners = CornerRadius { nw: theme::PANEL, ne: theme::PANEL, sw: 0, se: 0 };
+        let top = panel.with_max_y(panel.top() + DEEP);
+        for (centre, light) in lights {
+            // The picture ends in the dark, which goes on over the rest of the panel.
+            let across = |x: f32| 0.5 + (x - centre) / (2.6 * glass);
+            let uv = Rect::from_min_max(pos2(across(top.left()), 0.5), pos2(across(top.right()), 1.0));
+            let tint = theme::GLOW.gamma_multiply(0.13 * light).additive();
+            painter.add(RectShape::filled(top, corners, tint).with_texture(pictures.light.id(), uv));
+        }
+
+        // The edge, which turns away from the light in the corners.
+        let corner = |centre: f32, from: f32| {
+            (0..=8).map(move |step| {
+                let angle = (from + 90.0 * step as f32 / 8.0).to_radians();
+                pos2(centre, panel.top() + radius) + radius * vec2(angle.cos(), angle.sin())
+            })
+        };
+        let (left, right) = (panel.left() + radius, panel.right() - radius);
+        let steps = ((right - left) / 12.0).ceil().max(1.0);
+        let straight = (1..steps as u32).map(|step| pos2(left + (right - left) * step as f32 / steps, panel.top()));
+        let points = corner(left, 180.0).chain(straight).chain(corner(right, 270.0)).collect();
+        let color = move |_: Rect, at: Pos2| {
+            let light =
+                lights.iter().map(|(centre, light)| light * nixie::fade((at.x - centre).abs() / (0.85 * glass)));
+            let turned = 1.0 - ((at.y - panel.top()) / radius).clamp(0.0, 1.0);
+            theme::GLOW.gamma_multiply(0.9 * light.sum::<f32>().min(1.0) * turned).additive()
+        };
+        painter.add(PathShape::line(points, PathStroke::new_uv(1.0, color)));
+    }
+
     /// Whether the meter goes from a value to another one.
     fn is_a_value(&self) -> bool {
-        matches!((self.previous, self.reading), (Reading::Value(_), Reading::Value(_)))
+        let is_a_value = |reading| matches!(reading, Reading::Value(_) | Reading::Weak(_));
+        is_a_value(self.previous) && is_a_value(self.reading)
     }
 
     fn is_moving(&self, now: f64) -> bool {
@@ -188,6 +238,11 @@ impl Meter {
     }
 
     fn lit(&self, tube: usize, now: f64) -> Lit {
+        let power = if matches!(self.reading, Reading::Weak(_)) { WEAK } else { 1.0 };
+        self.at_full_power(tube, now).map(|lit| lit.map(|(symbol, light)| (symbol, light * power)))
+    }
+
+    fn at_full_power(&self, tube: usize, now: f64) -> Lit {
         let (from, to) = (self.previous.symbols()[tube], self.reading.symbols()[tube]);
         let since = now - self.changed;
         let settled = since - FIRST - NEXT * tube as f64;
@@ -265,6 +320,11 @@ impl Pictures {
     }
 }
 
+/// How much light a tube gives, from 0 to 1.
+fn brightness(lit: &Lit) -> f32 {
+    lit.iter().flatten().map(|(_, light)| light).sum::<f32>().min(1.0)
+}
+
 /// The decimal point is much smaller than a digit, and so is its light.
 fn strength_of(lit: &Lit) -> f32 {
     if matches!(lit[0], Some((nixie::POINT, _))) { 0.25 } else { 1.0 }
@@ -308,6 +368,8 @@ mod tests {
         assert!(!meter.is_moving(12.0));
         assert_eq!(meter.lit(2, 12.0), [Some((2, 1.0)), None]);
         assert_eq!(meter.lit(0, 10.1), [Some((0, 1.0)), None], "this digit does not change");
+        meter.reading = Reading::Weak(0.25);
+        assert_eq!(meter.lit(2, 12.0), [Some((2, WEAK)), None]);
         meter.reading = Reading::Running;
         assert!(meter.is_moving(1e6));
     }

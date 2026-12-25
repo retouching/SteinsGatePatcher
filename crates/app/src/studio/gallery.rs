@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use eframe::egui::{Context, TextureHandle, TextureOptions};
-use sgp_engine::{Picture, Project, Result};
+use sgp_engine::{Picture, Place, Project, Result};
 
 use super::viewer::Lit;
 
@@ -23,12 +23,14 @@ pub struct Gallery {
     pictures: Vec<Picture>,
     pub wanted: Wanted,
     /// Part of the names to list.
-    pub words: String,
+    pub search: String,
     /// The pictures of the list.
     pub rows: Vec<usize>,
     selected: usize,
     /// Nothing for the pictures that cannot be drawn.
     thumbnails: HashMap<String, Option<TextureHandle>>,
+    /// The texts of the pictures that were listed. The game has them in the same place all along.
+    words: HashMap<String, Vec<Place>>,
 }
 
 impl Default for Gallery {
@@ -36,10 +38,11 @@ impl Default for Gallery {
         Self {
             pictures: Vec::new(),
             wanted: Wanted::WithWords,
-            words: String::new(),
+            search: String::new(),
             rows: Vec::new(),
             selected: 0,
             thumbnails: HashMap::new(),
+            words: HashMap::new(),
         }
     }
 }
@@ -78,14 +81,14 @@ impl Gallery {
     }
 
     pub fn list(&mut self) {
-        let words = self.words.trim().to_lowercase();
+        let search = self.search.trim().to_lowercase();
         let is_wanted = |picture: &Picture| {
             let is_wanted = match self.wanted {
                 Wanted::All => true,
                 Wanted::WithWords => picture.has_words,
                 Wanted::Replaced => picture.own.is_some(),
             };
-            is_wanted && picture.name.to_lowercase().contains(&words)
+            is_wanted && picture.name.to_lowercase().contains(&search)
         };
         let pictures = self.pictures.iter().enumerate();
         self.rows = pictures.filter(|(_, picture)| is_wanted(picture)).map(|(number, _)| number).collect();
@@ -116,6 +119,16 @@ impl Gallery {
             None => 0,
         };
         self.selected = self.rows.get(next).copied().unwrap_or(self.selected);
+    }
+
+    /// How many texts a picture has, and how many of them are translated.
+    pub fn count(&mut self, project: &Project, number: usize) -> (usize, usize) {
+        let name = &self.pictures[number].name;
+        if !self.words.contains_key(name) {
+            self.words.insert(name.clone(), project.words_in(name));
+        }
+        let places = &self.words[name];
+        (places.len(), places.iter().filter(|&&place| !project.line(place).translation.is_empty()).count())
     }
 
     /// The thumbnail of a picture, once it is drawn.

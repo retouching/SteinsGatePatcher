@@ -97,8 +97,8 @@ fn installs_and_restores_with_clicks() {
     assert!(
         matches!(window.state().state(), State::Translated(installed) if installed.translation.name == "Esperanto")
     );
-    window.get_by_label("The translation is installed. El Psy Kongroo.");
-    window.get_by_label("Install again");
+    window.get_by_label("Translation installed");
+    window.get_by_label("Reinstall");
 
     window.get_by_label("Restore the original").click();
     settle(&mut window);
@@ -122,13 +122,13 @@ fn translates_in_the_studio() {
     let translation = testing::translation(&bench.folder, "Esperanto", SCENE);
     let mut window = open(bench.app(Language::English, vec![translation.path]), USUAL, true);
     settle(&mut window);
-    click(&mut window, "Edit");
+    click(&mut window, "Edit the texts");
     wait_for_the_studio(&mut window);
     let current = |window: &Harness<'_, App>| window.state().studio.as_ref().unwrap().current;
     assert_eq!(current(&window), Place { file: 0, line: 1 }, "the first text without a translation");
 
     write(&mut window, "J’ouvre la porte.");
-    window.get_by_label("Saving…");
+    window.get_by_label_contains("Saving…");
     window.key_press(Key::Enter);
     window.run_steps(2);
     assert_eq!(current(&window), Place { file: 0, line: 2 });
@@ -136,7 +136,7 @@ fn translates_in_the_studio() {
     window.get_by_role_and_label(Role::CheckBox, "To review").click();
     // The texts are saved after an instant without a change.
     window.run_steps(12);
-    window.get_by_label("Saved");
+    window.get_by_label_contains("Saved");
     let scene = || String::from_utf8(bench.folder.read("Esperanto/text/story/SG00_01.po")).unwrap();
     assert!(scene().contains("msgstr \"J’ouvre la porte.\""));
     assert!(scene().contains("#, fuzzy\nmsgctxt \"2\"\nmsgid \"“Me.”\"\nmsgstr \"« Moi. »\""));
@@ -154,7 +154,7 @@ fn translates_in_the_studio() {
     click(&mut window, "Back to the translations");
     settle(&mut window);
     assert!(!window.state().is_in_studio);
-    click(&mut window, "Edit");
+    click(&mut window, "Edit the texts");
     wait_for_the_studio(&mut window);
     assert_eq!(current(&window).line, 1, "it opens where it was left");
     click(&mut window, "Install");
@@ -167,7 +167,7 @@ fn creates_a_translation_and_shares_it() {
     let bench = Bench::new();
     let mut window = open(bench.app(Language::English, vec![]), USUAL, true);
     settle(&mut window);
-    click(&mut window, "New translation…");
+    click(&mut window, "Start a translation…");
     window.get_by_label("Name").click();
     window.run_steps(3);
     write(&mut window, "STEINS;GATE em português");
@@ -186,7 +186,7 @@ fn creates_a_translation_and_shares_it() {
     // A picture takes the place of one of the game.
     click(&mut window, "Pictures");
     wait_for_the_studio(&mut window);
-    click(&mut window, "SIGN Has words");
+    click(&mut window, "SIGN 2 texts, 0 translated");
     click(&mut window, "Save as a PNG");
     window.get_by_label("SIGN.png is in the folder system.");
     window.state_mut().chosen(Choice::Picture, folder.join("originals/system/SIGN.png"));
@@ -206,7 +206,7 @@ fn creates_a_translation_and_shares_it() {
     assert_eq!(found[0].1.as_ref().unwrap().name, "STEINS;GATE em português");
 
     click(&mut window, "Back to the original");
-    window.get_by_label("SIGN Has words");
+    window.get_by_label("SIGN 2 texts, 0 translated");
     click(&mut window, "Back to the translations");
     settle(&mut window);
     window.get_by_label("STEINS;GATE em português, Português (Brasil) · 0.1");
@@ -228,19 +228,20 @@ fn the_keyboard_is_enough() {
     window.get_by_label("Add").focus();
     press(&mut window, &[Key::Enter, Key::ArrowDown, Key::ArrowDown, Key::ArrowDown, Key::Enter]);
     assert_eq!(focused(&window), "Name", "the first field of a new translation");
-    assert!(window.query_by_label("New translation…").is_none(), "the menu is closed");
+    assert!(window.query_by_label("Start a translation…").is_none(), "the menu is closed");
     press(&mut window, &[Key::Escape]);
     assert_eq!(focused(&window), "Add");
 
-    window.get_by_label("Edit").focus();
+    window.get_by_label("Edit the texts").focus();
     press(&mut window, &[Key::Enter]);
     wait_for_the_studio(&mut window);
     assert_eq!(focused(&window), "Translation");
     assert_named(&window);
-    window.get_by_label("Share").focus();
+    let heading = "translated · Saved";
+    window.get_by_label_contains(heading).focus();
     press(&mut window, &[Key::Enter, Key::ArrowDown, Key::Escape]);
-    assert_eq!(focused(&window), "Share");
-    click(&mut window, "Share");
+    assert!(focused(&window).ends_with(heading));
+    press(&mut window, &[Key::Enter]);
     click(&mut window, "Notes…");
     write(&mut window, "Okabe says tu.");
     press(&mut window, &[Key::Escape]);
@@ -273,7 +274,7 @@ fn closes_without_losing_a_text() {
     let translation = testing::translation(&bench.folder, "Esperanto", SCENE);
     let mut window = open(bench.app(Language::English, vec![translation.path]), USUAL, true);
     settle(&mut window);
-    click(&mut window, "Edit");
+    click(&mut window, "Edit the texts");
     wait_for_the_studio(&mut window);
     window.event(Event::Text("J’ouvre.".into()));
     window.step();
@@ -349,19 +350,11 @@ fn pictures_of_the_window() {
                 window.run_steps(3);
             },
         },
-        played(
-            "problems-fr",
-            |app| {
-                let Some(Ok(report)) = app.reports.get_mut(&place("Traductions/steins-gate-fr")) else {
-                    unreachable!()
-                };
-                report.problems = problems();
-            },
-            |window| {
-                window.get_by_label("3 points à revoir").click();
-                window.run_steps(3);
-            },
-        ),
+        still("to-review-fr", French, USUAL, find_problems),
+        played("problems-fr", find_problems, |window| {
+            window.get_by_label("3 points à revoir").click();
+            window.run_steps(3);
+        }),
         played(
             "keyboard-fr",
             |_| {},
@@ -449,7 +442,7 @@ fn pictures_of_the_studio() {
             studio.write(studio.current, text, true);
         }),
         scene("studio-files-fr", French, large, |window| {
-            window.get_by_label("SG00_01").click();
+            window.get_by_label_contains("SG00_01").click();
         }),
         scene("studio-search-fr", French, large, |window| {
             let studio = window.state_mut().studio.as_mut().unwrap();
@@ -466,19 +459,19 @@ fn pictures_of_the_studio() {
             window.run_steps(3);
             window.get_by_label("Toutes").click();
         }),
-        scene("studio-share-fr", French, large, |window| window.get_by_label("Partager").click()),
+        scene("studio-menu-fr", French, large, open_the_menu),
         scene("studio-details-fr", French, large, |window| {
-            window.get_by_label("Partager").click();
+            open_the_menu(window);
             window.run_steps(3);
             window.get_by_label("Fiche de la traduction…").click();
         }),
         scene("studio-notes-fr", French, large, |window| {
-            window.get_by_label("Partager").click();
+            open_the_menu(window);
             window.run_steps(3);
             window.get_by_label("Notes…").click();
         }),
         scene("studio-agent-fr", French, large, |window| {
-            window.get_by_label("Partager").click();
+            open_the_menu(window);
             window.run_steps(3);
             window.get_by_label("Traduire avec un agent…").click();
         }),
@@ -516,7 +509,12 @@ fn ask_for_a_new_translation(window: &mut Harness<'_, App>) {
     window.run_steps(30);
     window.get_by_label("Ajouter").click();
     window.run_steps(3);
-    window.get_by_label("Nouvelle traduction…").click();
+    window.get_by_label("Commencer une traduction…").click();
+}
+
+/// Opens what concerns the whole translation.
+fn open_the_menu(window: &mut Harness<'_, App>) {
+    window.get_by_label_contains("traduit · Enregistré").click();
 }
 
 /// Shows a text of a file.
@@ -569,11 +567,12 @@ fn sample(name: &str, language: &str, version: &str) -> Info {
     }
 }
 
-fn problems() -> Vec<Problem> {
+fn find_problems(app: &mut App) {
     let problem = |file: &str, line, kind| Problem { file: file.into(), line, kind };
-    vec![
+    let Some(Ok(report)) = app.reports.get_mut(&place("Traductions/steins-gate-fr")) else { unreachable!() };
+    report.problems = vec![
         problem("text/story/01-prologue/SG01_02.po", 214, ProblemKind::UnknownTag("tp".into())),
         problem("images/system/TITLE.png", 0, ProblemKind::PictureSize((1920, 1080), (1280, 720))),
         problem("text/story/03-chapter-3/SG03_05.po", 88, ProblemKind::DialogueTooLong { lines: 5, room: 4 }),
-    ]
+    ];
 }

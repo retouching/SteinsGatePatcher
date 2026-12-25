@@ -3,7 +3,8 @@
 use std::path::Path;
 
 use eframe::egui::{
-    Align, Frame, Label, Layout, Margin, RectAlign, Response, RichText, ScrollArea, Sense, Shape, TextEdit, Ui, vec2,
+    Align, FontId, Frame, Label, Layout, Margin, RectAlign, Response, RichText, ScrollArea, Sense, Shape, TextEdit, Ui,
+    pos2, vec2,
 };
 use sgp_engine::{Info, Problem};
 
@@ -130,6 +131,7 @@ fn show_form(ui: &Ui, t: Language, form: &mut Form, is_new: bool, actions: &mut 
     let is_ready = form.info().is_some();
     let content = |ui: &mut Ui| {
         ui.set_width(ui.available_width());
+        ui.add_space(6.0);
         let first = field(ui, t.name_of_it(), line_edit(&mut form.name, t.name_hint()));
         ui.horizontal_top(|ui| {
             let half = (ui.available_width() - 12.0) / 2.0;
@@ -147,13 +149,15 @@ fn show_form(ui: &Ui, t: Language, form: &mut Form, is_new: bool, actions: &mut 
                 }
             });
         });
+        // Each of the two columns ends with the space that separates two fields.
+        ui.add_space(-ui.spacing().item_spacing.y);
         if !is_new {
             field(ui, t.authors(), line_edit(&mut form.authors, "Okabe, Daru"));
             field(ui, t.website(), line_edit(&mut form.website, "https://"));
             text_area(ui, t.description(), &mut form.description, 92.0);
         }
         if is_new {
-            ui.add_space(4.0);
+            ui.add_space(6.0);
             ui.add(Label::new(theme::body(t.new_help())).wrap());
         }
         Some(first)
@@ -177,14 +181,17 @@ fn show_form(ui: &Ui, t: Language, form: &mut Form, is_new: bool, actions: &mut 
     answer.is_none() && !is_left
 }
 
-/// The code of a language, with its name, and the common ones to pick from.
+/// The code of a language, its name at the right, and the common ones to pick from.
 fn language_field(ui: &mut Ui, t: Language, code: &mut String) {
-    let label = match language::own_name(code) {
-        name if name != code.as_str() => format!("{} · {name}", t.language_of_it()),
-        _ => t.language_of_it().to_owned(),
-    };
-    let response = field(ui, &label, line_edit(code, "fr, de, pt-BR"));
-    let button = response.rect.with_min_x(response.rect.right() - 36.0);
+    let response = field(ui, t.language_of_it(), line_edit(code, "fr, de, pt-BR"));
+    let (field, button) = response.rect.split_left_right_at_x(response.rect.right() - 36.0);
+    let name = language::own_name(code);
+    if name != code.as_str() {
+        let width = |text: &str| ui.painter().layout_no_wrap(text.to_owned(), FontId::proportional(15.0), theme::TEXT);
+        let room = field.width() - width(code).size().x - 30.0;
+        let left = field.right() - (width(name).size().x + 1.0).min(room);
+        widgets::line_of(ui, theme::body(name).color(theme::FAINT), pos2(left, field.center().y), room);
+    }
     let button = within(ui, button, |ui| widgets::icon_button(ui, Icon::Down, t.common_languages()));
     widgets::menu(&button, RectAlign::BOTTOM_END, |ui| {
         ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
@@ -239,7 +246,7 @@ fn show_agent(ui: &Ui, t: Language, folder: &Path, actions: &mut Vec<Action>) ->
         for (name, text) in [(t.for_claude_code(), &command), (t.for_other_agents(), &settings)] {
             let line = vec2(ui.available_width(), 36.0);
             ui.allocate_ui_with_layout(line, Layout::right_to_left(Align::Center), |ui| {
-                if theme::button(ui, Kind::Quiet, t.copy()).clicked() {
+                if theme::button(ui, Kind::Secondary, t.copy()).clicked() {
                     copied = Some(text.clone());
                 }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {

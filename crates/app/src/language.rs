@@ -33,6 +33,7 @@ texts! {
     original: "Original version", "Version originale";
     nothing_installed: "No translation installed", "Aucune traduction installée";
     incomplete: "Incomplete installation", "Installation incomplète";
+    is_incomplete: "Incomplete", "Incomplète";
     incomplete_help: "Steam replaced some of the files. Install the translation again, or restore the original.",
         "Steam a remplacé une partie des fichiers. Réinstallez la traduction ou remettez la version originale.";
     restore: "Restore the original", "Remettre la version originale";
@@ -54,20 +55,25 @@ texts! {
     choose_zip: "Choose a .zip file…", "Choisir un fichier .zip…";
     choose_folder: "Choose a folder…", "Choisir un dossier…";
     unreadable: "Unreadable", "Illisible";
+    too_recent: "Needs a newer version", "Demande une version plus récente";
+    get_the_latest: "Download the latest version", "Télécharger la dernière version";
     installed: "Installed", "Installée";
 
     install: "Install", "Installer";
-    install_again: "Install again", "Réinstaller";
+    install_again: "Reinstall", "Réinstaller";
     update: "Update", "Mettre à jour";
     cancel: "Cancel", "Annuler";
     close: "Close", "Fermer";
     installing: "Installing", "Installation";
+    is_installing: "Installing…", "Installation…";
     restoring: "Restoring", "Remise en place";
     checking: "Checking…", "Vérification…";
     nothing_translated: "Nothing is translated yet.", "Rien n’est encore traduit.";
-    is_installed: "The translation is installed. El Psy Kongroo.", "La traduction est installée. El Psy Kongroo.";
-    crashed: "SteinsGatePatcher ran into a bug and stopped the operation. Press F5 to look at the game again.",
-        "SteinsGatePatcher a rencontré un bug et arrêté l’opération. Appuyez sur F5 pour examiner le jeu à nouveau.";
+    is_installed: "Translation installed", "Traduction installée";
+    is_installed_help: "Start the game from Steam. El Psy Kongroo.", "Lancez le jeu depuis Steam. El Psy Kongroo.";
+    crashed: "SteinsGatePatcher ran into a bug", "SteinsGatePatcher a rencontré un bug";
+    crashed_help: "The operation stopped. Press F5 to look at the game again.",
+        "L’opération s’est arrêtée. Appuyez sur F5 pour examiner le jeu à nouveau.";
     already_open: "SteinsGatePatcher is already open", "SteinsGatePatcher est déjà ouvert";
     already_open_help: "Use the other window. Once it is closed, this one takes over.",
         "Utilisez l’autre fenêtre. Une fois qu’elle est fermée, celle-ci prend le relais.";
@@ -76,22 +82,22 @@ texts! {
     more: "More", "Plus";
     pictures: "Pictures", "Images";
     copy_list: "Copy the list", "Copier la liste";
-    edit: "Edit", "Modifier";
+    edit: "Edit the texts", "Modifier les textes";
     edit_help: "Extract the .zip file first, then add its folder.",
         "Décompressez d’abord le fichier .zip, puis ajoutez son dossier.";
-    new_translation: "New translation…", "Nouvelle traduction…";
+    new_translation: "Start a translation…", "Commencer une traduction…";
     opening: "Opening", "Ouverture";
     studio: "Studio", "Studio";
 
     leave: "Back to the translations", "Retour aux traductions";
     saved: "Saved", "Enregistré";
     saving: "Saving…", "Enregistrement…";
-    share: "Share", "Partager";
+    export: "Export…", "Exporter…";
     search: "Search the whole game", "Chercher dans tout le jeu";
     clear: "Clear", "Effacer";
     files: "All the texts", "Tous les textes";
     all: "All", "Tout";
-    to_do: "To do", "À traduire";
+    to_do: "To do", "À faire";
     to_review: "To review", "À revoir";
     with_problems: "Problems", "Problèmes";
     nothing_found: "No text has these words.", "Aucun texte ne contient ces mots.";
@@ -103,12 +109,15 @@ texts! {
     former: "The game used to say:", "Avant, le jeu disait :";
     next: "Next", "Suivant";
     next_help: "Enter. Shift + Enter breaks the line.", "Entrée. Maj + Entrée passe à la ligne.";
-    copy_original: "Copy the original", "Copier l’original";
+    copy_original: "Start from the original", "Partir de l’original";
+    copy_original_help: "Puts the original in the field, for you to change.",
+        "Met l’original dans le champ, à vous de le modifier.";
     insert_tag: "Insert this tag", "Insérer cette balise";
     to_review_help: "The game keeps the original until you are done with this text.",
         "Le jeu garde l’original tant que ce texte est à revoir.";
+    on_screen: "On screen", "À l’écran";
     enlarge: "Enlarge the screen", "Agrandir l’écran";
-    reduce: "Reduce the screen", "Réduire l’écran";
+    reduce: "Reduce (Esc)", "Réduire (Échap)";
     texts: "Texts", "Textes";
 
     search_picture: "Search a picture", "Chercher une image";
@@ -117,10 +126,10 @@ texts! {
     all_pictures: "All", "Toutes";
     no_picture: "No picture has this name.", "Aucune image n’a ce nom.";
     nothing_replaced: "No picture is replaced yet.", "Aucune image n’est encore remplacée.";
-    has_words: "Has words", "Contient du texte";
     is_replaced: "Replaced", "Remplacée";
     to_look_at: "To look at", "À vérifier";
     replaced_help: "Your picture takes the place of this one.", "Votre image prend la place de celle-ci.";
+    same_words: "The file “Words in pictures” has the same texts.", "Le fichier « Mots des images » a les mêmes textes.";
     without_words: "This picture has no words to translate. You can put your own in its place.",
         "Cette image n’a pas de texte à traduire. Vous pouvez mettre la vôtre à sa place.";
     replace_picture: "Replace with a PNG…", "Remplacer par un PNG…";
@@ -134,19 +143,19 @@ texts! {
     details_title: "Details", "Fiche de la traduction";
     notes: "Notes…", "Notes…";
     notes_title: "Notes", "Notes";
-    notes_help: "Names, tone, words to keep the same. Players never see them, and agents read them first.",
-        "Noms, ton, mots à garder identiques. Les joueurs ne les voient pas, et les agents les lisent en premier.";
+    notes_help: "Names, tone, words to keep the same. Players never see them. An agent reads them before it translates.",
+        "Noms, ton, mots à garder identiques. Les joueurs ne les voient pas. Un agent les lit avant de traduire.";
     with_an_agent: "Translate with an agent…", "Traduire avec un agent…";
     agent_title: "Translate with an agent", "Traduire avec un agent";
     agent_help: "An agent such as Claude Code can use the studio by itself. It reads the scenes, writes the lines and looks at the screen to check them. What it writes shows here as it goes.",
         "Un agent comme Claude Code peut se servir du studio tout seul. Il lit les scènes, écrit les répliques et regarde l’écran pour les vérifier. Ce qu’il écrit apparaît ici au fur et à mesure.";
     for_claude_code: "Command for Claude Code", "Commande pour Claude Code";
-    for_other_agents: "Settings for the others (MCP)", "Réglages pour les autres (MCP)";
+    for_other_agents: "Settings for another agent (MCP)", "Réglages pour un autre agent (MCP)";
     copy: "Copy", "Copier";
     save: "Save", "Enregistrer";
-    new_title: "New translation", "Nouvelle traduction";
-    new_help: "The program puts every text of the game in a new folder, ready to translate.",
-        "Le programme met tous les textes du jeu dans un nouveau dossier, prêts à traduire.";
+    new_title: "Start a translation", "Commencer une traduction";
+    new_help: "All the texts of the game go in a new folder, ready to translate.",
+        "Tous les textes du jeu vont dans un nouveau dossier, prêts à traduire.";
     choose_place: "Choose where to put it…", "Choisir où la mettre…";
     name_of_it: "Name", "Nom";
     name_hint: "STEINS;GATE in Esperanto", "STEINS;GATE en espéranto";
@@ -246,6 +255,25 @@ impl Language {
         }
     }
 
+    pub fn pictures_replaced(self, count: usize) -> String {
+        match (self, count) {
+            (English, 1) => "1 picture replaced".into(),
+            (English, _) => format!("{count} pictures replaced"),
+            (French, 1) => "1 image remplacée".into(),
+            (French, _) => format!("{count} images remplacées"),
+        }
+    }
+
+    /// The texts of a picture.
+    pub fn words(self, count: usize, translated: usize) -> String {
+        let plural = |count| if count > 1 { "s" } else { "" };
+        match self {
+            English if count == 1 => format!("1 text, {translated} translated"),
+            English => format!("{count} texts, {translated} translated"),
+            French => format!("{count} texte{}, {translated} traduit{}", plural(count), plural(translated)),
+        }
+    }
+
     /// A file was written: only its name and its folder are of interest.
     pub fn written(self, path: &Path) -> String {
         let folder = path.parent().and_then(Path::file_name).unwrap_or_default().to_string_lossy();
@@ -284,18 +312,35 @@ impl Language {
     }
 
     /// What tells a text from the others of its file: `98 title`, or the screen where a picture is.
-    pub fn context(self, context: &str) -> String {
-        let name = |name: &str| {
-            let known = CONTEXTS.iter().find(|(known, ..)| *known == name);
-            known.map_or(name, |&(_, english, french)| if self == English { english } else { french }).to_owned()
-        };
+    pub fn context(self, section: Section, context: &str) -> String {
+        let name = |name: &str| self.kind(section, name).unwrap_or(name).to_owned();
         match (&context.split(' ').collect::<Vec<_>>()[..], self) {
             (["page", page, "line", line], English) => format!("Page {page}, line {line}"),
             (["page", page, "line", line], French) => format!("Page {page}, ligne {line}"),
             ([number, word, page], _) if is_number(number) => format!("{} {number}, page {page}", name(word)),
             ([number, word], _) if is_number(number) => format!("{} {number}", name(word)),
-            _ => name(context),
+            (_, English) => name(context),
+            (_, French) => {
+                let screen = SCREENS.iter().find(|(known, _)| *known == context);
+                screen.map_or_else(|| name(context), |(_, french)| (*french).to_owned())
+            }
         }
+    }
+
+    /// What a text is among those of the glossary and of the phone: a term, a definition, a contact.
+    pub fn kind(self, section: Section, context: &str) -> Option<&'static str> {
+        let word = context.split(' ').find(|word| !is_number(word))?;
+        let known = match (word, section) {
+            ("category", _) => ["Category", "Catégorie"],
+            ("title", _) => ["Term", "Terme"],
+            ("reading", _) => ["Reading", "Prononciation"],
+            ("text", Section::Tips) => ["Definition", "Définition"],
+            ("text", _) => ["Message", "Message"],
+            ("subject", _) => ["Subject", "Objet"],
+            ("contact", _) => ["Contact", "Contact"],
+            _ => return None,
+        };
+        Some(known[usize::from(self == French)])
     }
 
     pub fn and_others(self, count: usize) -> String {
@@ -306,71 +351,102 @@ impl Language {
     }
 
     fn size(self, bytes: u64) -> String {
-        let (value, unit) = if bytes >= 1 << 30 { (bytes as f64 / 1e9, "G") } else { (bytes as f64 / 1e6, "M") };
+        let bytes = bytes as f64;
+        let size = if bytes < 1e9 { format!("{:.0} M", bytes / 1e6) } else { format!("{:.1} G", bytes / 1e9) };
         match self {
-            English => format!("{value:.1} {unit}B"),
-            French => format!("{value:.1} {unit}o").replace('.', ","),
+            English => size + "B",
+            French => size.replace('.', ",") + "o",
         }
     }
 
+    /// What went wrong, in one text.
     pub fn error(self, error: &Error) -> String {
+        let [title, help] = self.failure(error);
+        if help.is_empty() { title } else { format!("{title}. {help}") }
+    }
+
+    /// What went wrong in a few words, then the details and what to do.
+    pub fn failure(self, error: &Error) -> [String; 2] {
         let shown = |path: &Path| path.display().to_string();
+        let texts = |title: &str, help: &str| [title.to_owned(), help.to_owned()];
         match (error, self) {
-            (Error::Io { path, source }, English) => format!("{}: {source}", shown(path)),
-            (Error::Io { path, source }, French) => format!("{} : {source}", shown(path)),
-            (Error::NotAGame(path), English) => format!("STEINS;GATE is not in {}", shown(path)),
-            (Error::NotAGame(path), French) => format!("STEINS;GATE n’est pas dans {}", shown(path)),
-            (Error::GameRunning, English) => "The game is open. Close it, then try again.".into(),
-            (Error::GameRunning, French) => "Le jeu est ouvert. Fermez-le, puis réessayez.".into(),
-            (Error::BadGameFile { file, reason }, English) => {
-                format!(
-                    "{file} is damaged or comes from an unknown version of the game ({reason}). Verify the game files in Steam, then try again."
-                )
+            (Error::Io { path, source }, English) => {
+                texts("A file cannot be read or written", &format!("{}: {source}", shown(path)))
             }
-            (Error::BadGameFile { file, reason }, French) => {
-                format!(
-                    "{file} est abîmé ou vient d’une version inconnue du jeu ({reason}). Vérifiez les fichiers du jeu dans Steam, puis réessayez."
-                )
+            (Error::Io { path, source }, French) => {
+                texts("Un fichier est inaccessible", &format!("{} : {source}", shown(path)))
             }
-            (Error::WrongGameVersion { matching, total }, English) => {
-                format!(
-                    "This translation is for another version of the game: only {matching} of its {total} texts match."
-                )
-            }
-            (Error::WrongGameVersion { matching, total }, French) => {
-                format!(
-                    "Cette traduction vise une autre version du jeu : seuls {matching} de ses {total} textes correspondent."
-                )
-            }
+            (Error::NotAGame(path), English) => texts(
+                "The game is not in this folder",
+                &format!("Choose the folder that contains Game.exe instead of {}.", shown(path)),
+            ),
+            (Error::NotAGame(path), French) => texts(
+                "Le jeu n’est pas dans ce dossier",
+                &format!("Choisissez le dossier qui contient Game.exe à la place de {}.", shown(path)),
+            ),
+            (Error::GameRunning, English) => texts("The game is open", "Close it, then try again."),
+            (Error::GameRunning, French) => texts("Le jeu est ouvert", "Fermez-le, puis réessayez."),
+            (Error::BadGameFile { file, reason }, English) => texts(
+                "A file of the game is damaged",
+                &format!(
+                    "{file} is unreadable, or comes from an unknown version of the game ({reason}). Verify the game files in Steam, then try again."
+                ),
+            ),
+            (Error::BadGameFile { file, reason }, French) => texts(
+                "Un fichier du jeu est abîmé",
+                &format!(
+                    "{file} est illisible, ou vient d’une version inconnue du jeu ({reason}). Vérifiez les fichiers du jeu dans Steam, puis réessayez."
+                ),
+            ),
+            (Error::WrongGameVersion { matching, total }, English) => texts(
+                "This translation is for another version of the game",
+                &format!("Only {matching} of its {total} texts match."),
+            ),
+            (Error::WrongGameVersion { matching, total }, French) => texts(
+                "Cette traduction vise une autre version du jeu",
+                &format!("Seuls {matching} de ses {total} textes correspondent."),
+            ),
             (Error::NotATranslation(path), English) => {
-                format!("There is no translation in {}: it has no patch.toml file.", shown(path))
+                texts("There is no translation there", &format!("{} has no patch.toml file.", shown(path)))
             }
             (Error::NotATranslation(path), French) => {
-                format!("Il n’y a pas de traduction dans {} : le fichier patch.toml manque.", shown(path))
+                texts("Il n’y a pas de traduction là", &format!("Le fichier patch.toml manque dans {}.", shown(path)))
             }
-            (Error::NewerFormat(_), English) => "This translation needs a newer version of SteinsGatePatcher.".into(),
+            (Error::NewerFormat(_), English) => {
+                texts("This translation needs a newer version of SteinsGatePatcher", "")
+            }
             (Error::NewerFormat(_), French) => {
-                "Cette traduction demande une version plus récente de SteinsGatePatcher.".into()
+                texts("Cette traduction demande une version plus récente de SteinsGatePatcher", "")
             }
-            (Error::BadTranslation { file, reason }, English) => format!("{file}: {reason}"),
-            (Error::BadTranslation { file, reason }, French) => format!("{file} : {reason}"),
-            (Error::DiskFull { needed, available, .. }, English) => {
-                format!("The disk of the game needs {} and has {}.", self.size(*needed), self.size(*available))
+            (Error::BadTranslation { file, reason }, English) => {
+                texts("This translation has a mistake", &format!("{file}: {reason}"))
             }
-            (Error::DiskFull { needed, available, .. }, French) => {
-                format!("Il faut {} sur le disque du jeu, et il reste {}.", self.size(*needed), self.size(*available))
+            (Error::BadTranslation { file, reason }, French) => {
+                texts("Cette traduction contient une erreur", &format!("{file} : {reason}"))
             }
+            (Error::DiskFull { needed, available, .. }, English) => texts(
+                "The disk is too full",
+                &format!("The disk of the game needs {} and has {}.", self.size(*needed), self.size(*available)),
+            ),
+            (Error::DiskFull { needed, available, .. }, French) => texts(
+                "Le disque est trop plein",
+                &format!("Il faut {} sur le disque du jeu, et il reste {}.", self.size(*needed), self.size(*available)),
+            ),
             (Error::BackupMissing(_), English) => {
-                "The copy of the original files is gone. Verify the game files in Steam to get them back.".into()
+                texts("The copy of the original files is gone", "Verify the game files in Steam to get them back.")
             }
-            (Error::BackupMissing(_), French) => {
-                "La copie des fichiers d’origine a disparu. Vérifiez les fichiers du jeu dans Steam pour les retrouver."
-                    .into()
+            (Error::BackupMissing(_), French) => texts(
+                "La copie des fichiers d’origine a disparu",
+                "Vérifiez les fichiers du jeu dans Steam pour les retrouver.",
+            ),
+            (Error::FolderNotEmpty(path), English) => {
+                texts("This folder is not empty", &format!("Choose an empty one instead of {}.", shown(path)))
             }
-            (Error::FolderNotEmpty(path), English) => format!("This folder is not empty: {}", shown(path)),
-            (Error::FolderNotEmpty(path), French) => format!("Ce dossier n’est pas vide : {}", shown(path)),
-            (Error::Cancelled, English) => "Cancelled".into(),
-            (Error::Cancelled, French) => "Annulé".into(),
+            (Error::FolderNotEmpty(path), French) => {
+                texts("Ce dossier n’est pas vide", &format!("Choisissez-en un vide à la place de {}.", shown(path)))
+            }
+            (Error::Cancelled, English) => texts("Cancelled", ""),
+            (Error::Cancelled, French) => texts("Annulé", ""),
         }
     }
 
@@ -480,28 +556,22 @@ impl Language {
     }
 }
 
-/// The names that the files of texts use to tell their texts apart.
-const CONTEXTS: [(&str, &str, &str); 20] = [
-    ("category", "Category", "Catégorie"),
-    ("title", "Title", "Titre"),
-    ("reading", "Reading", "Prononciation"),
-    ("text", "Text", "Texte"),
-    ("subject", "Subject", "Objet"),
-    ("contact", "Contact", "Contact"),
-    ("Title screen", "Title screen", "Écran titre"),
-    ("Save screen", "Save screen", "Sauvegarde"),
-    ("Load screen", "Load screen", "Chargement"),
-    ("Quick load screen", "Quick load screen", "Chargement rapide"),
-    ("Menu and key guide", "Menu and key guide", "Menu et touches"),
-    ("Chapter list", "Chapter list", "Liste des chapitres"),
-    ("Picture gallery", "Picture gallery", "Galerie d’images"),
-    ("Movie gallery", "Movie gallery", "Galerie de vidéos"),
-    ("Music player", "Music player", "Musiques"),
-    ("Glossary", "Glossary", "Glossaire"),
-    ("Backlog", "Backlog", "Historique"),
-    ("Phone", "Phone", "Téléphone"),
-    ("Help, keyboard and mouse", "Help, keyboard and mouse", "Aide, clavier et souris"),
-    ("Help, controller", "Help, controller", "Aide, manette"),
+/// The screens where the words of the pictures are, in French.
+const SCREENS: [(&str, &str); 14] = [
+    ("Title screen", "Écran titre"),
+    ("Save screen", "Sauvegarde"),
+    ("Load screen", "Chargement"),
+    ("Quick load screen", "Chargement rapide"),
+    ("Menu and key guide", "Menu et touches"),
+    ("Chapter list", "Liste des chapitres"),
+    ("Picture gallery", "Galerie d’images"),
+    ("Movie gallery", "Galerie de vidéos"),
+    ("Music player", "Musiques"),
+    ("Glossary", "Glossaire"),
+    ("Backlog", "Historique"),
+    ("Phone", "Téléphone"),
+    ("Help, keyboard and mouse", "Aide, clavier et souris"),
+    ("Help, controller", "Aide, manette"),
 ];
 
 /// The languages that most translations are in, in their own words. Arabic and Thai are not there: the
@@ -590,16 +660,30 @@ mod tests {
 
     #[test]
     fn contexts_are_words() {
-        let names = ["98 title", "98 text 2", "subject", "page 9 line 62", "Options", "Title screen"];
-        let french = names.map(|name| French.context(name));
-        assert_eq!(french, ["Titre 98", "Texte 98, page 2", "Objet", "Page 9, ligne 62", "Options", "Écran titre"]);
-        let english = names.map(|name| English.context(name));
-        assert_eq!(english, ["Title 98", "Text 98, page 2", "Subject", "Page 9, line 62", "Options", "Title screen"]);
+        let names = ["98 title", "98 text 2", "category", "page 9 line 62", "Options", "Title screen"];
+        let french = names.map(|name| French.context(Section::Tips, name));
+        assert_eq!(
+            french,
+            ["Terme 98", "Définition 98, page 2", "Catégorie", "Page 9, ligne 62", "Options", "Écran titre"]
+        );
+        let english = names.map(|name| English.context(Section::Tips, name));
+        assert_eq!(
+            english,
+            ["Term 98", "Definition 98, page 2", "Category", "Page 9, line 62", "Options", "Title screen"]
+        );
+        let mail = |name| French.kind(Section::Phone, name);
+        assert_eq!([mail("4 text"), mail("subject"), mail("page 9 line 62")], [Some("Message"), Some("Objet"), None]);
+    }
+
+    #[test]
+    fn the_words_of_a_picture_are_counted() {
+        assert_eq!([English.words(1, 0), English.words(2, 1)], ["1 text, 0 translated", "2 texts, 1 translated"]);
+        assert_eq!([French.words(1, 1), French.words(3, 2)], ["1 texte, 1 traduit", "3 textes, 2 traduits"]);
     }
 
     #[test]
     fn sizes_are_readable() {
-        assert_eq!(English.size(204_800_000), "204.8\u{A0}MB");
+        assert_eq!(English.size(204_800_000), "205\u{A0}MB");
         assert_eq!(French.size(1_500_000_000), "1,5\u{A0}Go");
     }
 }

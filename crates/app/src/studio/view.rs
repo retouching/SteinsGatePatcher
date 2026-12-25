@@ -2,7 +2,7 @@
 
 use eframe::egui::{
     Align, Color32, CursorIcon, FontId, Id, Key, KeyboardShortcut, Label, Layout, Modifiers, Rect, RectAlign, RichText,
-    Role, Sense, Shadow, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
+    Role, Sense, Shadow, Shape, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
 use eframe::epaint::RectShape;
 
@@ -25,6 +25,9 @@ const EDITOR: f32 = 212.0;
 const SMALLEST_EDITOR: f32 = 186.0;
 /// Edge of the simulated screen.
 const BEZEL: f32 = 7.0;
+/// Width of the list: a share of the window, and more when the screen has all it can use.
+const LIST: f32 = 0.29;
+const LISTS: [f32; 3] = [240.0, 350.0, 530.0];
 /// Size of the texts to read and to write.
 const WRITING: f32 = 16.0;
 
@@ -55,31 +58,42 @@ impl View<'_> {
                 if icon_button(ui, Icon::Back, t.leave()).clicked() {
                     self.actions.push(Action::Leave);
                 }
-                let at = pos2(ui.cursor().left() + 2.0, line.center().y);
-                let room = left.right() - at.x;
-                let state = if self.studio.is_saved() { t.saved() } else { t.saving() };
-                caption(ui, theme::strong(&self.studio.project.info().name), at - vec2(0.0, 9.0), room);
-                caption(ui, theme::small(state), at + vec2(0.0, 10.0), room);
+                self.heading(ui, left.with_min_x(ui.cursor().left() - 6.0).shrink2(vec2(0.0, 6.0)));
             });
         });
         let right = Rect::from_min_max(pos2(line.right() - SIDE - room, line.top()), line.max - vec2(SIDE, 0.0));
         within(ui, right, |ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if self.studio.is_large {
+                    if theme::button(ui, Kind::Secondary, t.reduce()).clicked() {
+                        self.studio.is_large = false;
+                    }
+                    return;
+                }
                 ui.add_enabled_ui(self.studio.has_content(), |ui| {
-                    if theme::button(ui, Kind::Primary, t.install()).clicked() {
+                    if theme::button(ui, Kind::Secondary, t.install()).clicked() {
                         self.actions.push(Action::InstallProject);
                     }
                 });
-                let share = theme::button(ui, Kind::Secondary, t.share());
-                widgets::menu(&share, RectAlign::BOTTOM_END, |ui| {
-                    self.menu_item(ui, t.export_zip(), Action::Choose(Choice::Export));
-                    self.menu_item(ui, t.open_folder(), Action::Open(self.studio.folder().to_owned()));
-                    ui.separator();
-                    self.menu_item(ui, t.details(), Action::Details);
-                    self.menu_item(ui, t.notes(), Action::Notes);
-                    self.menu_item(ui, t.with_an_agent(), Action::Agent);
-                });
+                if theme::button(ui, Kind::Quiet, t.export()).clicked() {
+                    self.actions.push(Action::Choose(Choice::Export));
+                }
             });
+        });
+    }
+
+    /// The name of the translation, which opens what concerns all of it.
+    fn heading(&mut self, ui: &mut Ui, area: Rect) {
+        let t = self.t;
+        let state = if self.studio.is_saved() { t.saved() } else { t.saving() };
+        let state = format!("{} · {state}", t.translated(self.studio.share()));
+        let heading = widgets::heading(ui, area, &self.studio.project.info().name, &state);
+        widgets::menu(&heading, RectAlign::BOTTOM_START, |ui| {
+            self.menu_item(ui, t.details(), Action::Details);
+            self.menu_item(ui, t.notes(), Action::Notes);
+            self.menu_item(ui, t.with_an_agent(), Action::Agent);
+            ui.separator();
+            self.menu_item(ui, t.open_folder(), Action::Open(self.studio.folder().to_owned()));
         });
     }
 
@@ -93,40 +107,63 @@ impl View<'_> {
         if !self.is_behind {
             self.shortcuts(ui);
         }
-        let mut area = area.shrink2(vec2(SIDE, GAP + 2.0));
+        let area = area.shrink2(vec2(SIDE, GAP + 2.0));
+        let screen = if self.studio.is_large {
+            self.screen(ui, area)
+        } else {
+            let (list, rest) = area.split_left_right_at_x((area.left() + width_of_the_list(area)).round());
+            theme::well(ui.painter(), list);
+            within(ui, list, |ui| self.browser(ui));
+            self.workspace(ui, rest.with_min_x(rest.left() + GAP))
+        };
         if self.studio.message.is_some() {
-            let height = self.message(ui, area);
-            area = area.with_min_y(area.top() + height + GAP);
+            self.message(ui, screen.shrink(BEZEL + GAP));
         }
-        if self.studio.is_large {
-            self.screen(ui, area);
-            return;
-        }
-        let list = (area.width() * 0.29).clamp(240.0, 350.0);
-        let (list, rest) = area.split_left_right_at_x(area.left() + list);
-        theme::well(ui.painter(), list);
-        within(ui, list, |ui| self.browser(ui));
-        self.workspace(ui, rest.with_min_x(rest.left() + GAP));
     }
 
-    /// How the last action went. Returns the height it takes.
-    fn message(&mut self, ui: &mut Ui, area: Rect) -> f32 {
+    /// How the last action went, over the top of the screen: nothing moves when it comes or leaves.
+    fn message(&mut self, ui: &mut Ui, area: Rect) {
         let t = self.t;
-        let (text, folder) = match &self.studio.message {
-            Some(Message::Failed(error)) => (t.error(error), None),
-            Some(Message::Refused(problem)) => (t.problem(problem), None),
-            Some(Message::Written(path)) => (t.written(path), path.parent()),
-            None => return 0.0,
+        let ([title, help], folder) = match &self.studio.message {
+            Some(Message::Failed(error)) => (t.failure(error), None),
+            Some(Message::Refused(problem)) => ([t.problem(problem), String::new()], None),
+            Some(Message::Written(path)) => ([t.written(path), String::new()], path.parent()),
+            None => return,
         };
-        let button = folder.is_some().then(|| t.open_folder());
-        let answer = widgets::message(ui, area, &text, folder.is_none(), button, t.close());
-        if answer.is_button_clicked {
-            self.actions.extend(folder.map(|folder| Action::Open(folder.to_owned())));
-        }
-        if answer.is_closed || answer.is_button_clicked {
+        let background = ui.painter().add(Shape::Noop);
+        let mut is_closed = ui.input(|input| input.key_pressed(Key::Escape));
+        let content = Rect::from_min_max(area.min + vec2(14.0, 5.0), pos2(area.right() - 6.0, area.bottom()));
+        let bottom = within(ui, content, |ui| {
+            ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                is_closed |= icon_button(ui, Icon::Cross, t.close()).clicked();
+                if let Some(folder) = folder
+                    && theme::button(ui, Kind::Quiet, t.open_folder()).clicked()
+                {
+                    self.actions.push(Action::Open(folder.to_owned()));
+                    is_closed = true;
+                }
+                ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                    ui.spacing_mut().item_spacing.y = 3.0;
+                    ui.add_space(8.0);
+                    ui.add(Label::new(theme::strong(title)).wrap());
+                    if !help.is_empty() {
+                        ui.add(Label::new(theme::body(help)).wrap());
+                    }
+                });
+            });
+            ui.min_rect().bottom()
+        });
+        let rect = area.with_max_y(bottom + 5.0);
+        let (fill, edge) = match folder {
+            Some(_) => (theme::CASE_TOP, theme::CASE_EDGE),
+            None => (theme::BAD_BACK, theme::BAD.gamma_multiply(0.45)),
+        };
+        let shadow = ui.visuals().popup_shadow.as_shape(rect, 11);
+        let front = RectShape::new(rect, 11, fill, Stroke::new(1.0, edge), StrokeKind::Inside);
+        ui.painter().set(background, Shape::Vec(vec![shadow.into(), front.into()]));
+        if is_closed {
             self.studio.message = None;
         }
-        answer.height
     }
 
     /// The keys that work wherever the keyboard is.
@@ -148,7 +185,9 @@ impl View<'_> {
             self.studio.is_choosing = false;
             ui.memory_mut(|memory| memory.request_focus(search_id()));
         }
-        if self.studio.is_large && ui.input(|input| input.key_pressed(Key::Escape)) {
+        // The message leaves first.
+        let is_reduced = self.studio.is_large && self.studio.message.is_none();
+        if is_reduced && ui.input(|input| input.key_pressed(Key::Escape)) {
             self.studio.is_large = false;
         }
     }
@@ -168,8 +207,8 @@ impl View<'_> {
         }
     }
 
-    /// The screen, and what goes under it.
-    fn workspace(&mut self, ui: &mut Ui, area: Rect) {
+    /// The screen, and what goes under it. Returns where the screen is.
+    fn workspace(&mut self, ui: &mut Ui, area: Rect) -> Rect {
         let section = self.studio.project.documents()[self.studio.current.file].section;
         // The texts that have no scene are often long, and need room.
         let needs_room = self.studio.tab == Tab::Texts && !has_scenes(section);
@@ -179,16 +218,17 @@ impl View<'_> {
         let room = area.height() - GAP - editor;
         let height = if widest <= room + EDITOR - SMALLEST_EDITOR { widest } else { room.max(80.0) };
         let (screen, rest) = area.split_top_bottom_at_y((area.top() + height).round());
-        self.screen(ui, screen);
+        let screen = self.screen(ui, screen);
         let rest = rest.with_min_y(rest.top() + 8.0);
         match self.studio.tab {
             Tab::Texts => self.editor(ui, rest),
             Tab::Pictures => self.picture_panel(ui, rest),
         }
+        screen
     }
 
-    /// The simulated screen, as large as it can be. A click enlarges it.
-    fn screen(&mut self, ui: &mut Ui, area: Rect) {
+    /// The simulated screen, as large as it can be. A click enlarges it. Returns where it is.
+    fn screen(&mut self, ui: &mut Ui, area: Rect) -> Rect {
         let room = area.shrink(BEZEL).size();
         let width = room.x.min(room.y * 16.0 / 9.0).max(16.0);
         let inner = Rect::from_center_size(area.center(), vec2(width, width * 9.0 / 16.0));
@@ -225,17 +265,35 @@ impl View<'_> {
         if response.on_hover_cursor(cursor).clicked() {
             self.studio.is_large = !self.studio.is_large;
         }
+        rect
     }
 
     /// Chooses what the screen shows, at the right of a line. Returns what is left of the line.
     pub(super) fn screen_choice(&mut self, ui: &mut Ui, line: Rect) -> Rect {
         const WIDTH: f32 = 178.0;
+        /// Room for the name of the text, which comes first.
+        const NAME: f32 = 300.0;
         let area = Rect::from_min_max(pos2(line.right() - WIDTH, line.top()), line.max);
         let choices = [(false, self.t.official()), (true, self.t.translation())];
         let chosen = within(ui, area, |ui| choice(ui, area, self.studio.is_translated, &choices));
         self.studio.is_translated = chosen.unwrap_or(self.studio.is_translated);
-        line.with_max_x(area.left() - GAP)
+        let font = FontId::proportional(13.0);
+        let width = ui.painter().layout_no_wrap(self.t.on_screen().into(), font, theme::FAINT).size().x.ceil() + 1.0;
+        let rest = line.with_max_x(area.left() - GAP);
+        if rest.width() - width < NAME {
+            return rest;
+        }
+        caption(ui, theme::small(self.t.on_screen()), pos2(rest.right() - width, line.center().y), width);
+        rest.with_max_x(rest.right() - width - GAP)
     }
+}
+
+/// The list takes its share of the window, then what the screen cannot use because of its shape.
+fn width_of_the_list(area: Rect) -> f32 {
+    let [smallest, usual, largest] = LISTS;
+    let height = area.height() - GAP - EDITOR - 2.0 * BEZEL;
+    let left = area.width() - GAP - (height * 16.0 / 9.0 + 2.0 * BEZEL);
+    left.clamp((area.width() * LIST).clamp(smallest, usual), largest)
 }
 
 /// A text to read or to write.

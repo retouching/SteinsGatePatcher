@@ -68,14 +68,19 @@ fn paint(width: f32, shade: impl Fn(Point) -> Shade) -> ColorImage {
     ColorImage::new(size, pixels)
 }
 
+/// Strength of a light, from its middle to the distance 1 where it ends.
+pub fn fade(distance: f32) -> f32 {
+    let distance = distance.min(1.0);
+    (1.0 - distance).powi(2) * (1.0 + 2.0 * distance)
+}
+
 fn light() -> ColorImage {
     const SIDE: usize = 128;
     let position = |pixel: usize| (pixel as f32 + 0.5) / SIDE as f32 * 2.0 - 1.0;
     let pixels = (0..SIDE * SIDE)
         .map(|index| {
             let distance = length([position(index % SIDE), position(index / SIDE)]);
-            let value = (1.0 - distance.min(1.0)).powi(2) * (1.0 + 2.0 * distance.min(1.0));
-            Color32::from_additive_luminance((value * 255.0).round() as u8)
+            Color32::from_additive_luminance((fade(distance) * 255.0).round() as u8)
         })
         .collect();
     ColorImage::new([SIDE, SIDE], pixels)

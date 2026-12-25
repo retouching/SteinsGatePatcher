@@ -6,11 +6,12 @@ use eframe::egui::{
 use eframe::epaint::RectShape;
 
 use super::WantedPictures;
+use super::texts::column;
 use super::view::{View, search_id};
 use crate::app::Action;
 use crate::system::Choice;
 use crate::theme::{self, Kind};
-use crate::widgets::{self, caption, choice, line_of, within};
+use crate::widgets::{self, caption, line_of, within};
 
 /// Height of a line of the list, and size of its thumbnail.
 const ROW: f32 = 62.0;
@@ -22,7 +23,7 @@ impl View<'_> {
         let (search, rest) = area.split_top_bottom_at_y(area.top() + 36.0);
         let gallery = &mut self.studio.gallery;
         let mut has_changed =
-            widgets::search_field(ui, search, search_id(), &mut gallery.words, t.search_picture(), t.clear());
+            widgets::search_field(ui, search, search_id(), &mut gallery.search, t.search_picture(), t.clear());
         let rest = rest.with_min_y(rest.top() + 6.0);
         let (filters, rows) = rest.split_top_bottom_at_y(rest.top() + 30.0);
         let names = [
@@ -30,7 +31,7 @@ impl View<'_> {
             (WantedPictures::Replaced, t.replaced()),
             (WantedPictures::All, t.all_pictures()),
         ];
-        if let Some(wanted) = within(ui, filters, |ui| choice(ui, filters, gallery.wanted, &names)) {
+        if let Some(wanted) = within(ui, filters, |ui| widgets::filters(ui, filters, gallery.wanted, &names)) {
             gallery.wanted = wanted;
             has_changed = true;
         }
@@ -44,7 +45,7 @@ impl View<'_> {
     fn picture_rows(&mut self, ui: &mut Ui) {
         let gallery = &self.studio.gallery;
         if gallery.rows.is_empty() {
-            let is_searching = !gallery.words.trim().is_empty();
+            let is_searching = !gallery.search.trim().is_empty();
             widgets::nothing(ui, if is_searching { self.t.no_picture() } else { self.t.nothing_replaced() });
             return;
         }
@@ -53,15 +54,19 @@ impl View<'_> {
         let mut selected = None;
         ui.spacing_mut().item_spacing.y = 0.0;
         let list = ScrollArea::vertical().auto_shrink(false).id_salt("pictures");
-        list.show_rows(ui, ROW, gallery.rows.len(), |ui, range| {
-            if let Some(row) = current.filter(|_| is_away) {
-                widgets::scroll_to_row(ui, ROW, row, range.start);
-            }
-            for &number in &self.studio.gallery.rows[range] {
-                if self.picture_row(ui, number).clicked() {
-                    selected = Some(number);
+        let count = gallery.rows.len();
+        within(ui, widgets::whole_rows(ui.max_rect(), ROW), |ui| {
+            list.show_rows(ui, ROW, count, |ui, range| {
+                if let Some(row) = current.filter(|_| is_away) {
+                    widgets::scroll_to_row(ui, ROW, row, range.start);
                 }
-            }
+                for row in range {
+                    let number = self.studio.gallery.rows[row];
+                    if self.picture_row(ui, number).clicked() {
+                        selected = Some(number);
+                    }
+                }
+            });
         });
         if let Some(number) = selected {
             self.studio.gallery.select(number);
@@ -69,19 +74,20 @@ impl View<'_> {
     }
 
     /// A picture of the list: its thumbnail, its name and its state.
-    fn picture_row(&self, ui: &mut Ui, number: usize) -> Response {
+    fn picture_row(&mut self, ui: &mut Ui, number: usize) -> Response {
         let t = self.t;
+        let (words, translated) = self.studio.gallery.count(&self.studio.project, number);
         let gallery = &self.studio.gallery;
         let picture = gallery.picture(number);
         let is_current = gallery.is_selected(number);
         let sense = if is_current { Sense::click() } else { Sense::CLICK };
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), sense);
         let name = picture.name.rsplit('/').next().unwrap_or(&picture.name);
-        let (state, color) = match (&picture.problem, &picture.own, picture.has_words) {
-            (Some(_), ..) => (t.to_look_at(), theme::BAD),
-            (None, Some(_), _) => (t.is_replaced(), theme::SOFT),
-            (None, None, true) => (t.has_words(), theme::FAINT),
-            (None, None, false) => ("", theme::FAINT),
+        let (state, color) = match (&picture.problem, &picture.own, words) {
+            (Some(_), ..) => (t.to_look_at().to_owned(), theme::BAD),
+            (None, Some(_), _) => (t.is_replaced().to_owned(), theme::SOFT),
+            (None, None, 0) => (String::new(), theme::FAINT),
+            (None, None, _) => (t.words(words, translated), theme::FAINT),
         };
         response.widget_info(|| WidgetInfo::selected(Role::ListItem, true, is_current, format!("{name} {state}")));
         if is_current || response.hovered() {
@@ -109,7 +115,7 @@ impl View<'_> {
         let down = if state.is_empty() { 0.0 } else { 9.0 };
         line_of(ui, theme::strong(name), pos2(left, rect.center().y - down), room);
         line_of(ui, theme::small(state).color(color), pos2(left, rect.center().y + 11.0), room);
-        theme::focus_ring(ui, &response, 9);
+        theme::focus_ring_inside(ui, &response, 9);
         response
     }
 
@@ -140,8 +146,10 @@ impl View<'_> {
                     ui.add(Label::new(theme::body(t.without_words())).wrap());
                 } else {
                     for &place in &words {
-                        self.word(ui, place);
+                        self.word(ui, place, column(panel));
                     }
+                    ui.add_space(2.0);
+                    ui.add(Label::new(theme::small(t.same_words())).wrap());
                 }
             });
         });
@@ -160,8 +168,8 @@ impl View<'_> {
         });
     }
 
-    /// One of the words of a picture, and its translation.
-    fn word(&mut self, ui: &mut Ui, place: sgp_engine::Place) {
+    /// One of the words of a picture, and its translation that starts at `middle`.
+    fn word(&mut self, ui: &mut Ui, place: sgp_engine::Place, middle: f32) {
         const HEIGHT: f32 = 32.0;
         let line = self.studio.project.line(place);
         let mut text = line.translation.clone();
@@ -169,7 +177,6 @@ impl View<'_> {
         let problem = line.problem.as_ref().map(|problem| self.t.problem(problem));
         let original = self.studio.project.original(place).text.to_owned();
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEIGHT), Sense::hover());
-        let middle = rect.left() + (rect.width() * 0.4).round();
         caption(ui, theme::body(&original), rect.left_center(), middle - rect.left() - 12.0);
         let edit = widgets::line_edit(&mut text, &original).id_salt(place);
         let response = widgets::write_line(ui, rect.with_min_x(middle), (10, 10), edit).accessible_name(&original);
