@@ -1,7 +1,5 @@
 //! What the window shows.
 
-use std::path::Path;
-
 use eframe::egui::{
     Align, Align2, Color32, FontId, Frame, Id, Key, Label, LayerId, Layout, Order, Popup, Rect, RectAlign, Response,
     RichText, Role, ScrollArea, Sense, Stroke, StrokeKind, TextStyle, TextWrapMode, Ui, WidgetInfo, WidgetText, lerp,
@@ -456,7 +454,7 @@ impl View<'_> {
                     ui.label(theme::small(t.game()));
                     ui.scope(|ui| {
                         ui.set_max_width(ui.available_width() - 110.0);
-                        ui.add(Label::new(theme::small(short(game.root())).color(theme::SOFT)).truncate());
+                        ui.add(Label::new(theme::small(language::short(game.root())).color(theme::SOFT)).truncate());
                     });
                     ui.add_enabled_ui(app.work().is_none(), |ui| {
                         let label = RichText::new(t.change()).small();
@@ -606,13 +604,4 @@ fn failure(t: Language, notice: &Notice) -> Option<[String; 2]> {
 /// Translations come from anyone: only links to the web are opened.
 fn is_web_address(address: &str) -> bool {
     ["https://", "http://"].iter().any(|scheme| address.starts_with(scheme))
-}
-
-/// A path, with `~` for the folder of the player.
-fn short(path: &Path) -> String {
-    let home = std::env::home_dir().filter(|home| home.parent().is_some());
-    match home.and_then(|home| path.strip_prefix(home).ok().map(Path::to_owned)) {
-        Some(rest) if !cfg!(windows) => Path::new("~").join(rest).display().to_string(),
-        _ => path.display().to_string(),
-    }
 }

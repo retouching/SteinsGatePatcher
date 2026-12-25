@@ -130,7 +130,7 @@ impl View<'_> {
     fn message(&mut self, ui: &mut Ui, area: Rect) {
         let t = self.t;
         let ([title, help], folder) = match &self.studio.message {
-            Some(Message::Failed(error)) => (t.failure(error), None),
+            Some(Message::Failed(error)) => (t.failure_in_the_studio(error), None),
             Some(Message::NotExported(error)) => (t.export_failure(error), None),
             Some(Message::Refused(problem)) => ([t.problem(problem), String::new()], None),
             Some(Message::Written(path)) => ([t.written(path), String::new()], path.parent()),
@@ -280,7 +280,7 @@ impl View<'_> {
     /// Why nothing can be drawn.
     fn failure(&self, ui: &mut Ui, area: Rect) {
         if let Some(error) = &self.studio.stage.failure {
-            let text = RichText::new(self.t.error(error)).color(theme::BAD);
+            let text = RichText::new(self.t.error_in_the_studio(error)).color(theme::BAD);
             within(ui, area.shrink(20.0), |ui| ui.add(Label::new(text).wrap()));
         }
     }

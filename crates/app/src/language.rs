@@ -4,7 +4,7 @@ use std::io::{self, ErrorKind};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
-use sgp_engine::{Error, Mistake, Problem, ProblemKind, Section};
+use sgp_engine::{Error, Mistake, Problem, ProblemKind, Section, is_held};
 
 use crate::system::Choice;
 
@@ -237,6 +237,14 @@ impl Language {
         }
     }
 
+    /// A number whose thousands are apart: `33,170`.
+    pub fn number(self, number: usize) -> String {
+        let digits = number.to_string();
+        let separator = if self == English { "," } else { "\u{A0}" };
+        let groups: Vec<_> = digits.as_bytes().rchunks(3).rev().map(String::from_utf8_lossy).collect();
+        groups.join(separator)
+    }
+
     pub fn by(self, authors: &[String]) -> String {
         match self {
             English => format!("by {}", authors.join(", ")),
@@ -289,9 +297,9 @@ impl Language {
     pub fn texts_found(self, count: usize) -> String {
         match (self, count) {
             (English, 1) => "1 text found".into(),
-            (English, _) => format!("{count} texts found"),
+            (English, _) => format!("{} texts found", self.number(count)),
             (French, 0 | 1) => format!("{count} texte trouvé"),
-            (French, _) => format!("{count} textes trouvés"),
+            (French, _) => format!("{} textes trouvés", self.number(count)),
         }
     }
 
@@ -363,13 +371,30 @@ impl Language {
 
     /// What went wrong, in one text.
     pub fn error(self, error: &Error) -> String {
-        let [title, help] = self.failure(error);
-        if help.is_empty() { title } else { format!("{title}. {help}") }
+        in_one_text(self.failure(error))
     }
 
-    /// What went wrong in a few words, then the details and what to do.
+    /// The same for the author of the translation, who can repair it.
+    pub fn error_in_the_studio(self, error: &Error) -> String {
+        in_one_text(self.failure_in_the_studio(error))
+    }
+
+    pub fn failure_in_the_studio(self, error: &Error) -> [String; 2] {
+        let [title, help] = self.failure(error);
+        let help = match (error, self) {
+            (Error::BadTranslation { file, reason }, English) => {
+                format!("Repair this file, and the studio reads it again by itself: {}, {reason}", short_name(file))
+            }
+            (Error::BadTranslation { file, reason }, French) => {
+                format!("Réparez ce fichier, et le studio le relit tout seul : {}, {reason}", short_name(file))
+            }
+            _ => help,
+        };
+        [title, help]
+    }
+
+    /// What went wrong in a few words, then what to do, and the details last: they are cut if there is no room.
     pub fn failure(self, error: &Error) -> [String; 2] {
-        let shown = |path: &Path| path.display().to_string();
         let texts = |title: &str, help: &str| [title.to_owned(), help.to_owned()];
         match (error, self) {
             (Error::Io { path, source }, English) => {
@@ -378,94 +403,144 @@ impl Language {
             (Error::Io { path, source }, French) => texts("Un fichier est inaccessible", &self.refusal(path, source)),
             (Error::NotAGame(path), English) => texts(
                 "The game is not in this folder",
-                &format!("Choose the folder that contains Game.exe instead of {}.", shown(path)),
+                &format!("Choose the folder that contains Game.exe. It is not in {}.", short(path)),
             ),
             (Error::NotAGame(path), French) => texts(
                 "Le jeu n’est pas dans ce dossier",
-                &format!("Choisissez le dossier qui contient Game.exe à la place de {}.", shown(path)),
+                &format!("Choisissez le dossier qui contient Game.exe. Il n’est pas dans {}.", short(path)),
             ),
             (Error::GameRunning, English) => texts("The game is open", "Close it, then try again."),
             (Error::GameRunning, French) => texts("Le jeu est ouvert", "Fermez-le, puis réessayez."),
-            (Error::BadGameFile { file, reason }, English) => texts(
+            (Error::BadGameFile { file, .. }, English) => texts(
                 "A file of the game is damaged",
                 &format!(
-                    "{file} is unreadable, or comes from an unknown version of the game ({reason}). Verify the game files in Steam, then try again."
+                    "{file} is unreadable, or comes from an unknown version of the game. In Steam, verify the integrity of the game files, then try again."
                 ),
             ),
-            (Error::BadGameFile { file, reason }, French) => texts(
+            (Error::BadGameFile { file, .. }, French) => texts(
                 "Un fichier du jeu est abîmé",
                 &format!(
-                    "{file} est illisible, ou vient d’une version inconnue du jeu ({reason}). Vérifiez les fichiers du jeu dans Steam, puis réessayez."
+                    "{file} est illisible, ou vient d’une version inconnue du jeu. Dans Steam, vérifiez l’intégrité des fichiers du jeu, puis réessayez."
                 ),
             ),
             (Error::WrongGameVersion { matching, total }, English) => texts(
                 "This translation is for another version of the game",
-                &format!("Only {matching} of its {total} texts match."),
+                &format!(
+                    "Look for a newer version of it, or ask its author. Texts that match: {} of {}.",
+                    self.number(*matching),
+                    self.number(*total)
+                ),
             ),
             (Error::WrongGameVersion { matching, total }, French) => texts(
                 "Cette traduction vise une autre version du jeu",
-                &format!("Seuls {matching} de ses {total} textes correspondent."),
+                &format!(
+                    "Cherchez-en une version plus récente, ou demandez à son auteur. Textes qui correspondent : {} sur {}.",
+                    self.number(*matching),
+                    self.number(*total)
+                ),
             ),
-            (Error::NotATranslation(path), English) => {
-                texts("There is no translation there", &format!("{} has no patch.toml file.", shown(path)))
-            }
-            (Error::NotATranslation(path), French) => {
-                texts("Il n’y a pas de traduction là", &format!("Le fichier patch.toml manque dans {}.", shown(path)))
-            }
+            (Error::NotATranslation(path), English) => texts(
+                "This is not a translation",
+                &format!(
+                    "Choose the .zip file or the folder of a translation. There is no patch.toml in {}.",
+                    short(path)
+                ),
+            ),
+            (Error::NotATranslation(path), French) => texts(
+                "Ce n’est pas une traduction",
+                &format!(
+                    "Choisissez le .zip ou le dossier d’une traduction. Il n’y a pas de patch.toml dans {}.",
+                    short(path)
+                ),
+            ),
             (Error::NewerFormat(_), English) => {
                 texts("This translation needs a newer version of SteinsGatePatcher", "")
             }
             (Error::NewerFormat(_), French) => {
                 texts("Cette traduction demande une version plus récente de SteinsGatePatcher", "")
             }
-            (Error::BadTranslation { file, reason }, English) => {
-                texts("This translation has a mistake", &format!("{file}: {reason}"))
-            }
-            (Error::BadTranslation { file, reason }, French) => {
-                texts("Cette traduction contient une erreur", &format!("{file} : {reason}"))
-            }
+            (Error::BadTranslation { file, reason }, English) => texts(
+                "This translation cannot be read",
+                &format!("Download it again, or send this to its author: {}, {reason}", short_name(file)),
+            ),
+            (Error::BadTranslation { file, reason }, French) => texts(
+                "Cette traduction est illisible",
+                &format!("Téléchargez-la à nouveau, ou envoyez ceci à son auteur : {}, {reason}", short_name(file)),
+            ),
+            (Error::BadText { file, line }, English) => texts(
+                "A file of texts cannot be read",
+                &format!("Repair {} in a text editor, and the studio reads it again by itself.", place_of(file, *line)),
+            ),
+            (Error::BadText { file, line }, French) => texts(
+                "Un fichier de textes est illisible",
+                &format!(
+                    "Réparez {} dans un éditeur de texte, et le studio le relit tout seul.",
+                    place_of(file, *line)
+                ),
+            ),
             (Error::DiskFull { needed, available, .. }, English) => texts(
                 "Not enough disk space",
                 &format!(
-                    "The translation needs {}. The game’s disk has {} left.",
+                    "The translation needs {}. The game’s disk has {} left. Free some space, then try again.",
                     self.size(*needed),
                     self.size(*available)
                 ),
             ),
             (Error::DiskFull { needed, available, .. }, French) => texts(
                 "Le disque est trop plein",
-                &format!("Il faut {} sur le disque du jeu, et il reste {}.", self.size(*needed), self.size(*available)),
+                &format!(
+                    "Il faut {} sur le disque du jeu, et il reste {}. Libérez de la place, puis réessayez.",
+                    self.size(*needed),
+                    self.size(*available)
+                ),
             ),
-            (Error::BackupMissing(_), English) => {
-                texts("The copy of the original files is gone", "Verify the game files in Steam to get them back.")
-            }
+            (Error::BackupMissing(_), English) => texts(
+                "The copy of the original files is gone",
+                "In Steam, verify the integrity of the game files to get them back.",
+            ),
             (Error::BackupMissing(_), French) => texts(
                 "La copie des fichiers d’origine a disparu",
-                "Vérifiez les fichiers du jeu dans Steam pour les retrouver.",
+                "Dans Steam, vérifiez l’intégrité des fichiers du jeu pour les retrouver.",
             ),
             (Error::FolderNotEmpty(path), English) => {
-                texts("This folder is not empty", &format!("Choose an empty one instead of {}.", shown(path)))
+                texts("This folder is not empty", &format!("Choose an empty one instead of {}.", short(path)))
             }
             (Error::FolderNotEmpty(path), French) => {
-                texts("Ce dossier n’est pas vide", &format!("Choisissez-en un vide à la place de {}.", shown(path)))
+                texts("Ce dossier n’est pas vide", &format!("Choisissez-en un vide à la place de {}.", short(path)))
             }
             (Error::Cancelled, English) => texts("Cancelled", ""),
             (Error::Cancelled, French) => texts("Annulé", ""),
         }
     }
 
-    /// Why the system refused a file. Its own words are only for what is rare: they can be in another language.
+    /// What to do about a file that the system refused. The words of the system are only for what is rare: they
+    /// can be in another language.
     fn refusal(self, path: &Path, source: &io::Error) -> String {
-        let path = path.display();
-        match (source.kind(), self) {
-            (ErrorKind::NotFound, English) => format!("{path} does not exist."),
-            (ErrorKind::NotFound, French) => format!("{path} n’existe pas."),
-            (ErrorKind::PermissionDenied, English) => format!("You do not have access to {path}."),
-            (ErrorKind::PermissionDenied, French) => format!("Vous n’avez pas accès à {path}."),
-            (ErrorKind::StorageFull, English) => format!("There is no space left for {path}."),
-            (ErrorKind::StorageFull, French) => format!("Il n’y a plus de place sur le disque pour {path}."),
-            (_, English) => format!("{path}: {source}"),
-            (_, French) => format!("{path} : {source}"),
+        let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
+        let place = match (path.parent().map(short), self) {
+            (Some(folder), English) => format!("{name}, in {folder}"),
+            (Some(folder), French) => format!("{name}, dans {folder}"),
+            (None, _) => name.into_owned(),
+        };
+        match (kind_of(source), self) {
+            (ErrorKind::NotFound, English) => {
+                format!("Put it back where it was, or choose it again where it is now: {place}")
+            }
+            (ErrorKind::NotFound, French) => {
+                format!("Remettez-le à sa place, ou choisissez-le à nouveau là où il est : {place}")
+            }
+            (ErrorKind::PermissionDenied, English) => format!(
+                "Close the programs that use this file and check that you have access to it, then try again: {place}"
+            ),
+            (ErrorKind::PermissionDenied, French) => format!(
+                "Fermez les programmes qui utilisent ce fichier et vérifiez que vous y avez accès, puis réessayez : {place}"
+            ),
+            (ErrorKind::StorageFull, English) => format!("Free some space on the disk, then try again: {place}"),
+            (ErrorKind::StorageFull, French) => {
+                format!("Libérez de la place sur le disque, puis réessayez : {place}")
+            }
+            (_, English) => format!("Try again. The system says: {source} ({place})"),
+            (_, French) => format!("Réessayez. Le système dit : {source} ({place})"),
         }
     }
 
@@ -477,8 +552,8 @@ impl Language {
         };
         let help = match error {
             Error::Io { path, source } => {
-                let folder = path.parent().unwrap_or(path).display();
-                match (source.kind(), self) {
+                let folder = short(path.parent().unwrap_or(path));
+                match (kind_of(source), self) {
                     (ErrorKind::NotFound, English) => {
                         format!("The folder {folder} does not exist. Choose another one.")
                     }
@@ -554,19 +629,31 @@ impl Language {
             (ProblemKind::MissingCharacter(c), French) => {
                 format!("La police n’a pas de « {c} ». Ajoutez un fichier de police à la traduction.")
             }
-            (ProblemKind::BadPicture(reason), English) => format!("This picture cannot be read: {reason}"),
-            (ProblemKind::BadPicture(reason), French) => format!("Cette image est illisible : {reason}"),
+            (ProblemKind::BadPicture(_), English) => "This picture cannot be read. Save it again as a PNG.".into(),
+            (ProblemKind::BadPicture(_), French) => {
+                "Cette image est illisible. Enregistrez-la à nouveau en PNG.".into()
+            }
             (ProblemKind::PictureSize(official, own), English) => {
-                format!("This picture is {} × {}, the original is {} × {}.", own.0, own.1, official.0, official.1)
+                format!(
+                    "This picture is {} × {}. Resize it to {} × {}, like the original.",
+                    own.0, own.1, official.0, official.1
+                )
             }
             (ProblemKind::PictureSize(official, own), French) => {
-                format!("Cette image fait {} × {}, l’originale {} × {}.", own.0, own.1, official.0, official.1)
+                format!(
+                    "Cette image fait {} × {}. Redimensionnez-la en {} × {}, comme l’originale.",
+                    own.0, own.1, official.0, official.1
+                )
             }
             (ProblemKind::PictureChanged(name), English) => {
-                format!("The game has another version of the picture {name}. The official one is kept.")
+                format!(
+                    "The game has another version of the picture {name}, and keeps it. Save it as a PNG, draw yours from it, then replace it."
+                )
             }
             (ProblemKind::PictureChanged(name), French) => {
-                format!("Le jeu a une autre version de l’image {name}. L’officielle est gardée.")
+                format!(
+                    "Le jeu a une autre version de l’image {name}, et la garde. Enregistrez-la en PNG, dessinez la vôtre à partir d’elle, puis remplacez-la."
+                )
             }
             (ProblemKind::WordsTooLong(percent), English) => {
                 format!("These words are {percent}% too long: the letters get very small.")
@@ -658,6 +745,20 @@ pub fn own_name(code: &str) -> &str {
     COMMON.into_iter().find(|(known, _)| known.eq_ignore_ascii_case(&wanted)).map_or(code, |(_, name)| name)
 }
 
+/// A path, with `~` for the folder of the player.
+pub fn short(path: &Path) -> String {
+    let home = std::env::home_dir().filter(|home| home.parent().is_some());
+    match home.and_then(|home| path.strip_prefix(home).ok().map(Path::to_owned)) {
+        Some(rest) if !cfg!(windows) => Path::new("~").join(rest).display().to_string(),
+        _ => path.display().to_string(),
+    }
+}
+
+/// The same for a file that the engine names.
+fn short_name(file: &str) -> String {
+    short(Path::new(file))
+}
+
 /// Title of a chapter, from the name of its folder: `01-time-travel-paranoia`.
 pub fn chapter(folder: &str) -> String {
     let (number, words) = folder.split_once('-').unwrap_or(("", folder));
@@ -683,7 +784,21 @@ fn is_number(text: &str) -> bool {
 
 /// File and line of a problem.
 pub fn place(problem: &Problem) -> String {
-    if problem.line == 0 { problem.file.clone() } else { format!("{}:{}", problem.file, problem.line) }
+    place_of(&problem.file, problem.line)
+}
+
+/// Line 0 stands for all of the file.
+fn place_of(file: &str, line: usize) -> String {
+    if line == 0 { file.to_owned() } else { format!("{file}:{line}") }
+}
+
+/// The title of an error and what to do, one after the other.
+fn in_one_text([title, help]: [String; 2]) -> String {
+    if help.is_empty() { title } else { format!("{title}. {help}") }
+}
+
+fn kind_of(error: &io::Error) -> ErrorKind {
+    if is_held(error) { ErrorKind::PermissionDenied } else { error.kind() }
 }
 
 #[cfg(test)]
@@ -728,6 +843,26 @@ mod tests {
     fn the_words_of_a_picture_are_counted() {
         assert_eq!([English.words(1, 0), English.words(2, 1)], ["1 text, 0 translated", "2 texts, 1 translated"]);
         assert_eq!([French.words(1, 1), French.words(3, 2)], ["1 texte, 1 traduit", "3 textes, 2 traduits"]);
+    }
+
+    #[test]
+    fn thousands_are_apart() {
+        assert_eq!([0, 412, 33_170].map(|number| English.number(number)), ["0", "412", "33,170"]);
+        assert_eq!(French.number(1_234_567), "1\u{A0}234\u{A0}567");
+    }
+
+    #[test]
+    fn errors_say_what_to_do() {
+        let broken = Error::BadText { file: "story/SG00_01.po".into(), line: 12 };
+        assert!(English.error(&broken).contains("Repair story/SG00_01.po:12 in a text editor"));
+        // The player downloads the translation again. Its author repairs it.
+        let unreadable = Error::BadTranslation { file: "patch.toml".into(), reason: "line 2: expected a value".into() };
+        assert!(English.error(&unreadable).contains("Download it again"));
+        let help = English.error_in_the_studio(&unreadable);
+        assert!(help.ends_with("reads it again by itself: patch.toml, line 2: expected a value"), "{help}");
+        // Another program uses the file.
+        let held = Error::Io { path: "script.mpk".into(), source: io::Error::from_raw_os_error(32) };
+        assert_eq!(English.error(&held).contains("Close the programs"), cfg!(windows));
     }
 
     #[test]

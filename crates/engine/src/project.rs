@@ -715,6 +715,10 @@ impl Document {
         let path = folder.join(&self.path);
         let text = match fs::read_to_string(&path) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => text_file(file, language),
+            Err(error) if error.kind() == io::ErrorKind::InvalidData => {
+                self.error = Some((0, ProblemKind::NotUtf8));
+                return Err(Error::BadText { file: self.path.clone(), line: 0 });
+            }
             text => text.at(&path)?,
         };
         let entries: Vec<_> = file
@@ -733,7 +737,7 @@ impl Document {
             .collect();
         let updated = po::update(&text, &entries, |number| self.lines[number].is_changed).map_err(|error| {
             self.error = Some((error.line, ProblemKind::Syntax(error.mistake)));
-            Error::translation(&self.path, format!("line {} cannot be read", error.line))
+            Error::BadText { file: self.path.clone(), line: error.line }
         })?;
         create_parent(&path)?;
         let is_known = self.stamp == stamp(&path);
@@ -954,7 +958,7 @@ mod tests {
         assert!(project.refresh().unwrap());
         assert_eq!(project.documents()[0].error, Some((1, ProblemKind::Syntax(po::Mistake::Quotes))));
         project.write(place(1), "Je sors.", false).unwrap();
-        assert!(project.save().is_err());
+        assert!(matches!(project.save(), Err(Error::BadText { line: 1, .. })));
         assert_eq!(bench.scene(), "msgid \"broken");
         assert!(project.is_changed());
         bench.folder.write("fr/text/story/SG00_01.po", SCENE);

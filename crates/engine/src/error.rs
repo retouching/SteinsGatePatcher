@@ -23,6 +23,9 @@ pub enum Error {
     NewerFormat(PathBuf),
     #[error("{file}: {reason}")]
     BadTranslation { file: String, reason: String },
+    /// A file of texts that someone has to repair before anything is written in it. Line 0 is all of the file.
+    #[error("{file}: line {line} cannot be read")]
+    BadText { file: String, line: usize },
     #[error("{}: {needed} bytes needed, {available} available", path.display())]
     DiskFull { path: PathBuf, needed: u64, available: u64 },
     #[error("the original files are missing from {}", .0.display())]

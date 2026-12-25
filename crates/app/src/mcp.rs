@@ -73,7 +73,7 @@ struct Refusal(String);
 
 impl From<Error> for Refusal {
     fn from(error: Error) -> Self {
-        Self(ENGLISH.error(&error))
+        Self(ENGLISH.error_in_the_studio(&error))
     }
 }
 
