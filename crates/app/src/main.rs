@@ -63,24 +63,27 @@ fn main() -> eframe::Result {
     }
     // What the file manager opens with the program.
     let given: Vec<_> = arguments.filter_map(|path| std::path::absolute(path).ok()).collect();
+    let config = Config::load();
+    let zoom = config.zoom() as f32 / 100.0;
     let viewport = ViewportBuilder::default()
         .with_title(NAME)
         .with_app_id("steins-gate-patcher")
         .with_icon(eframe::icon_data::from_png_bytes(ICON).unwrap_or_default())
-        .with_inner_size([980.0, 720.0])
+        .with_inner_size(view::USUAL * zoom)
         .with_min_inner_size(view::SMALLEST);
     let options = eframe::NativeOptions { viewport, system_font_fallback: false, ..Default::default() };
     eframe::run_native(
         NAME,
         options,
-        Box::new(|creation| {
+        Box::new(move |creation| {
             theme::install(&creation.egui_ctx);
+            creation.egui_ctx.set_zoom_factor(zoom);
             system::respect_the_wish_for_calm(&creation.egui_ctx);
             #[cfg(windows)]
             if let Some(window) = creation.winit_window() {
                 theme::paint_title_bar(window);
             }
-            Ok(Box::new(Window::open(&creation.egui_ctx, given)))
+            Ok(Box::new(Window::open(&creation.egui_ctx, config, given)))
         }),
     )
 }
@@ -92,8 +95,7 @@ enum Window {
 }
 
 impl Window {
-    fn open(ctx: &Context, given: Vec<PathBuf>) -> Self {
-        let mut config = Config::load();
+    fn open(ctx: &Context, mut config: Config, given: Vec<PathBuf>) -> Self {
         match Lock::take() {
             Some(lock) => {
                 let mut app = App::new(config);
@@ -121,7 +123,7 @@ impl eframe::App for Window {
             Self::App(app, _) => app.update(ctx),
             Self::Second(_, has_given) if is_back => {
                 let had_given = *has_given;
-                *self = Self::open(ctx, Vec::new());
+                *self = Self::open(ctx, Config::load(), Vec::new());
                 if let Self::Second(_, has_given) = self {
                     *has_given = had_given;
                 }

@@ -44,6 +44,8 @@ const ENOUGH: f32 = 384.0;
 const LEAST: f32 = HEADER + 3.0 * (ROW + ROW_GAP) + 8.0;
 /// Width of the texts to read: the eye loses its place in longer lines.
 const READABLE: f32 = 520.0;
+/// The window when it opens.
+pub const USUAL: Vec2 = vec2(980.0, 720.0);
 /// Under this size, the content scrolls: nothing would be left of it otherwise.
 pub const SMALLEST: Vec2 = vec2(640.0, 420.0);
 

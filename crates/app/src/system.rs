@@ -9,6 +9,7 @@ use eframe::egui::{Context, Id, ViewportCommand};
 use sgp_engine::EXTENSION;
 
 use crate::theme;
+use crate::view;
 
 /// What the player is choosing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -122,7 +123,7 @@ pub fn open_folder(path: &Path) {
 /// The window takes all of a small screen when it opens: its bottom would go under the bar of the desktop.
 pub fn fit_a_small_screen(ctx: &Context) {
     /// Height that the usual window needs, with its title and the bar of the desktop.
-    const ENOUGH: f32 = 820.0;
+    const ENOUGH: f32 = view::USUAL.y + 100.0;
     let known = Id::unique("screen");
     // The size of the screen comes with the first pictures.
     let Some(screen) = ctx.input(|input| input.viewport().monitor_size) else { return };

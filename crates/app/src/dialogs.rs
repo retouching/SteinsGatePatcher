@@ -515,6 +515,8 @@ fn show_about(ui: &Ui, t: Language, around: &Around, view: &mut Option<Work>, ac
             follow = Some(Action::Follow(!follows_updates));
         }
         ui.add_space(8.0);
+        ui.add(Label::new(theme::body(t.zoom_help())).wrap());
+        ui.add_space(8.0);
         ui.add(Label::new(theme::body(t.about_help())).wrap());
         widgets::link(ui, t.source_code(), env!("CARGO_PKG_REPOSITORY"));
         None

@@ -47,6 +47,17 @@ fn a_double_click_is_one_answer() {
 }
 
 #[test]
+fn what_someone_enlarged_is_still_large_the_next_time() {
+    let bench = Bench::new();
+    let mut window = open(bench.app(Language::English, vec![]), USUAL, true);
+    settle(&mut window);
+    for (key, zoom) in [(Key::Plus, Some(110)), (Key::Plus, Some(120)), (Key::Minus, Some(110)), (Key::Num0, None)] {
+        press_with(&mut window, Modifiers::COMMAND, key);
+        assert_eq!(window.state().config.zoom, zoom, "after {key:?}");
+    }
+}
+
+#[test]
 fn every_translation_that_left_the_list_can_come_back() {
     let bench = Bench::new();
     let names = ["Esperanto", "Lojban", "Volapük"];

@@ -10,7 +10,7 @@ use eframe::egui::util::IdTypeMap;
 use eframe::egui::{Context, Event, Id, Key, Memory, OpenUrl, ViewportCommand};
 use sgp_engine::{Error, Game, Info, Location, Project, Report, Snapshot, State, find_translations};
 
-use crate::config::Config;
+use crate::config::{Config, USUAL_ZOOM};
 use crate::dialogs::{Dialog, Form};
 use crate::language::Language;
 use crate::meter::{Meter, Reading};
@@ -134,6 +134,8 @@ pub struct App {
     closing: bool,
     /// The window closes even if something cannot be saved.
     gives_up: bool,
+    /// How large everything was in the last picture, in percent.
+    zoom: u32,
 }
 
 impl App {
@@ -166,6 +168,7 @@ impl App {
             choice: None,
             closing: false,
             gives_up: false,
+            zoom: USUAL_ZOOM,
         }
     }
 
@@ -246,6 +249,7 @@ impl App {
             self.finish(ctx, outcome);
         }
         self.update.follow();
+        self.remember_the_zoom(ctx);
         if let Some(studio) = &mut self.studio {
             if self.is_in_studio { studio.update(ctx) } else { studio.wait(ctx) }
         }
@@ -291,6 +295,14 @@ impl App {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
         self.start_next(ctx);
+    }
+
+    /// What someone enlarged is still large the next time.
+    fn remember_the_zoom(&mut self, ctx: &Context) {
+        let zoom = (ctx.zoom_factor() * 100.0).round() as u32;
+        if std::mem::replace(&mut self.zoom, zoom) != zoom && zoom != self.config.zoom() {
+            self.config.change(|config| config.zoom = Some(zoom).filter(|&zoom| zoom != USUAL_ZOOM));
+        }
     }
 
     /// The details that were changed are not lost without a word, and their dialog asks what to do.

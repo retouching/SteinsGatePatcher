@@ -35,9 +35,8 @@ use crate::task::{Found, Job};
 use crate::theme;
 use crate::update::tests::out;
 use crate::update::{Failure, Update};
-use crate::view::SMALLEST;
+use crate::view::{SMALLEST, USUAL};
 
-const USUAL: Vec2 = vec2(980.0, 720.0);
 const SCENE: &str = "msgctxt \"0\"\nmsgid \"“Who is it?”\"\nmsgstr \"“Qui est là ?”\"\n";
 
 struct Bench {

@@ -11,11 +11,15 @@ use sgp_engine::{Game, Info, Progress, Result};
 use crate::language::Language;
 
 const FOLDER: &str = "SteinsGatePatcher";
+/// Nothing is enlarged, in percent.
+pub const USUAL_ZOOM: u32 = 100;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
     pub language: Option<Language>,
+    /// How large everything is in the window, in percent, once someone has changed it.
+    pub zoom: Option<u32>,
     /// Folder of the game, when the player chose it.
     pub game: Option<PathBuf>,
     /// Translations added by the player: files, and the folders where some are written.
@@ -70,6 +74,11 @@ impl Config {
         let draft = file.with_extension("tmp");
         let write = |text| fs::write(&draft, text).and_then(|()| fs::rename(&draft, file)).is_ok();
         self.is_ahead = !toml::to_string(self).is_ok_and(write);
+    }
+
+    /// How large everything is, within what the window accepts.
+    pub fn zoom(&self) -> u32 {
+        self.zoom.unwrap_or(USUAL_ZOOM).clamp(20, 500)
     }
 
     /// The game that the player chose, or the one of the Steam libraries.
@@ -235,6 +244,7 @@ mod tests {
     fn keeps_every_setting() {
         let mut config = Config {
             language: Some(Language::French),
+            zoom: Some(150),
             game: Some("/games/STEINS;GATE".into()),
             translations: vec!["/home/me/fr.sgpatch".into()],
             ..Config::default()

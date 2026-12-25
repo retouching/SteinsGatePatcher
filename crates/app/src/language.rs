@@ -103,6 +103,8 @@ texts! {
     about: "About", "À propos";
     about_help: "© 2026 retouching. You can copy, change and share this program under its license, the GNU AGPL version 3. It comes without any warranty.",
         "© 2026 retouching. Vous pouvez copier, modifier et partager ce programme selon sa licence, la GNU AGPL version 3. Il est fourni sans aucune garantie.";
+    zoom_help: "Ctrl\u{a0}+\u{a0}+ makes everything larger, Ctrl\u{a0}+\u{a0}− smaller. Ctrl\u{a0}+\u{a0}0 goes back to the usual size.",
+        "Ctrl\u{a0}+\u{a0}+ agrandit tout, Ctrl\u{a0}+\u{a0}− réduit tout. Ctrl\u{a0}+\u{a0}0 revient à la taille habituelle.";
     source_code: "Source code", "Code source";
     new_version: "New version", "Nouvelle version";
     what_is_new: "What is new", "Nouveautés";
