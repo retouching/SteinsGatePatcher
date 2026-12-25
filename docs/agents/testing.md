@@ -19,6 +19,7 @@ The window is tested with egui_kittest: `Bench` opens it on the small game, find
 
 - `SGP_PICTURES`: folder where they go. The default is the temporary folder
 - `SGP_ONLY`: names to draw, separated by commas. The default is all of them
+- `SGP_SCALE`: scale of the display, for example `1.5`. The default is `1`
 
 Two tests of the engine use them too: `pictures_of_the_scenes` draws texts of the game (`SGP_ONLY=SG01_13:10,SG05_03:120`), and `pictures_with_words` the pictures of the captions with other words.
 

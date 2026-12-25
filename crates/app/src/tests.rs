@@ -50,7 +50,9 @@ impl Bench {
 fn open(app: App, size: Vec2, is_live: bool) -> Harness<'static, App> {
     // Rendered like the real window: the gradients need the dithering.
     let renderer = LazyRenderer::new(|| WgpuTestRenderer::with_render_options(Default::default()));
-    let builder = Harness::builder().with_size(size).renderer(renderer);
+    // Windows often enlarges everything on the small screens.
+    let scale = std::env::var("SGP_SCALE").map_or(1.0, |scale| scale.parse().unwrap());
+    let builder = Harness::builder().with_size(size).with_pixels_per_point(scale).renderer(renderer);
     let show = move |ui: &mut eframe::egui::Ui, app: &mut App| {
         if is_live {
             app.update(ui.ctx());
