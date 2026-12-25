@@ -206,6 +206,14 @@ pub fn game_with_a_phone(folder: &Folder) -> crate::Game {
     make(folder, "I open the door.", &scripts_of_the_phone())
 }
 
+/// Whether the scene of a small game has these words now. The letters that a translation adds have no number of their
+/// own: they are not to be asked for.
+pub fn says(game: &crate::Game, words: &str) -> bool {
+    let scripts = fs::read(game.root().join("USRDIR/script.mpk")).unwrap();
+    let words = letters(words, Style::Proportional);
+    scripts.windows(words.len()).any(|part| part == words)
+}
+
 /// A folder that looks like the game, with one scene, one font and one picture.
 pub fn game(folder: &Folder) -> crate::Game {
     make(folder, "I open the door.", &[])

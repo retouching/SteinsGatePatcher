@@ -692,6 +692,9 @@ impl App {
                 } else if let Some(game) = self.game().cloned() {
                     self.ask(Job::Edit(game, draft.path.clone()));
                 }
+                // On the way back, what can be installed is what was written, and not the file that it comes from.
+                self.selected = Some(draft);
+                self.notice.take_if(|notice| matches!(notice, Notice::Installed));
             }
             Action::Leave => self.leave(),
             Action::InstallProject => {
