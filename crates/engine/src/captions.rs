@@ -220,9 +220,31 @@ pub fn fingerprint(mut content: impl Read) -> io::Result<String> {
     let (mut hasher, mut buffer) = (Sha256::new(), vec![0; 1 << 16]);
     loop {
         match content.read(&mut buffer)? {
-            0 => return Ok(hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect()),
+            0 => return Ok(written(hasher)),
             length => hasher.update(&buffer[..length]),
         }
+    }
+}
+
+fn written(hasher: Sha256) -> String {
+    hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// The fingerprint of many small things, one after the other.
+#[derive(Default)]
+pub struct Seal(Sha256);
+
+impl Seal {
+    /// The same letters cut elsewhere are something else.
+    pub fn add<const PARTS: usize>(&mut self, parts: [&str; PARTS]) {
+        for part in parts {
+            self.0.update((part.len() as u64).to_le_bytes());
+            self.0.update(part);
+        }
+    }
+
+    pub fn close(self) -> String {
+        written(self.0)
     }
 }
 

@@ -55,8 +55,14 @@ impl Patch {
                 report.add(path, 0, ProblemKind::BadFont);
             }
         }
-        let texts = Texts::build(&catalog, &files, &sheet, &fonts, &replaced, &mut report)?;
+        let mut texts = Texts::build(&catalog, &files, &sheet, &fonts, &replaced, &mut report)?;
         report.problems.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
+        // The pictures and the fonts are long to read: their sizes are enough.
+        let mut seal = std::mem::take(&mut texts.seal);
+        for path in pictures.iter().map(|picture| &*picture.path).chain(files.list("font", &["ttf", "otf"])) {
+            seal.add([path, &files.size(path)?.to_string()]);
+        }
+        report.content = seal.close();
         progress.advance(1)?;
         Ok(Self { report, files, catalog, texts, pictures, fonts })
     }

@@ -1248,7 +1248,12 @@ fn open_as_at(bench: &Bench, picture: &Picture, pace: f32) -> Harness<'static, A
     let mut app = bench.app(picture.language, list.to_vec());
     app.found = Some(Found {
         game: Some(testing::game_at(r"C:\Program Files (x86)\Steam\steamapps\common\STEINS;GATE")),
-        state: State::Translated(Installed { translation: french.clone(), share: 0.571_046 }),
+        state: State::Translated(Installed {
+            translation: french.clone(),
+            share: 0.571_046,
+            source: None,
+            content: None,
+        }),
         translations: vec![
             (shared(FRENCH), Ok(french)),
             (shared(brazilian), Ok(sample("Tradução brasileira", "pt-BR", "1.2"))),

@@ -12,6 +12,9 @@ pub struct Report {
     /// Texts that are written and still to review: the game keeps the original.
     pub to_review: usize,
     pub problems: Vec<Problem>,
+    /// What tells what goes in the game from what another state of the translation puts there. A folder and the file
+    /// made from it have the same one.
+    pub content: String,
 }
 
 /// Counted in letters of the official texts.

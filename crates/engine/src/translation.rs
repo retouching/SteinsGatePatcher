@@ -287,6 +287,10 @@ impl Files {
         })
     }
 
+    pub fn size(&self, path: &str) -> Result<u64> {
+        self.open_one(path, |_, size, _| Ok(size))
+    }
+
     /// Gives a file, its size and its whole path.
     fn open_one<T>(&self, path: &str, read: impl FnOnce(&mut dyn Read, u64, &Path) -> Result<T>) -> Result<T> {
         let full = self.location.path.join(path);

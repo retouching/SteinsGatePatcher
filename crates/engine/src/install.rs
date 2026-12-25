@@ -50,12 +50,18 @@ pub struct Installed {
     pub translation: Info,
     /// Translated part of the texts, from 0 to 1.
     pub share: f64,
+    /// The folder or the file that it comes from.
+    pub source: Option<PathBuf>,
+    /// What tells it from another state of the same translation, as in its `Report`.
+    pub content: Option<String>,
 }
 
-/// Content of `installed.toml`.
+/// Content of `installed.toml`. The first patchers did not write all of it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Record {
     share: f64,
+    source: Option<PathBuf>,
+    content: Option<String>,
     translation: Info,
     archives: Vec<Written>,
 }
@@ -104,7 +110,8 @@ pub fn state(game: &Game) -> Result<State> {
     }
     let _ = workspace.clean();
     let Some(record) = &workspace.record else { return Ok(State::Incomplete(None)) };
-    let installed = Installed { translation: record.translation.clone(), share: record.share };
+    let Record { share, source, content, translation, .. } = record.clone();
+    let installed = Installed { translation, share, source, content };
     let complete = ours == names.len() && names.len() == record.archives.len();
     Ok(if complete { State::Translated(installed) } else { State::Incomplete(Some(installed)) })
 }
@@ -123,7 +130,10 @@ pub fn install(game: &Game, translation: &Location, info: &Info, progress: &Prog
         let _ = workspace.clean();
     }
     let (archives, report) = written?;
-    workspace.replace(&Record { share: report.coverage().share(), translation: info.clone(), archives })?;
+    // A TOML file only has text, and the name of a folder can be something else.
+    let source = translation.path.to_str().map(PathBuf::from);
+    let (share, content) = (report.coverage().share(), Some(report.content.clone()));
+    workspace.replace(&Record { share, source, content, translation: info.clone(), archives })?;
     Ok(report)
 }
 
@@ -366,6 +376,7 @@ fn hash(path: &Path) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::image::Image;
     use crate::testing::{self, Folder, strings};
 
     const SCENE: &str = "msgctxt \"0\"\nmsgid \"“Who is it?”\"\nmsgstr \"“Qui est là ?”\"\n";
@@ -443,6 +454,54 @@ mod tests {
         assert!(bench.is_clean());
         restore(&bench.game).unwrap();
         assert!(bench.is_clean());
+    }
+
+    /// Authors change their texts without changing the number of the version.
+    #[test]
+    fn remembers_what_was_installed() {
+        const TEXTS: &str = "fr/text/story/SG00_01.po";
+        let bench = Bench::new();
+        let content = |translation: &Location| check(&bench.game, translation, &Progress::default()).unwrap().content;
+        let report = bench.install(&bench.translation).unwrap();
+        let State::Translated(installed) = state(&bench.game).unwrap() else { panic!("not installed") };
+        assert_eq!(installed.source.as_ref(), Some(&bench.translation.path));
+        assert_eq!(installed.content.as_ref(), Some(&report.content));
+        let file = testing::share(&bench.game, &bench.translation);
+        assert_eq!(content(&testing::file_at(&file)), report.content);
+
+        // Only what goes in the game counts.
+        let draft =
+            SCENE.replace("0", "1").replace("“Who is it?”", "I open the door.").replace("“Qui est là ?”", "J’ouvre.");
+        bench.folder.write(TEXTS, format!("# A remark.\n{SCENE}\n#, fuzzy\n{draft}"));
+        assert_eq!(content(&bench.translation), report.content);
+        bench.folder.write(TEXTS, SCENE.replace("là ?", "là-bas ?"));
+        assert_ne!(content(&bench.translation), report.content);
+        bench.folder.write(TEXTS, SCENE);
+        assert_eq!(content(&bench.translation), report.content);
+        bench.folder.write("fr/images/system/SIGN.png", Image::filled(320, 160, [9; 4]).to_png());
+        assert_ne!(content(&bench.translation), report.content);
+
+        // The record of the first patchers.
+        let record = bench.game.root().join(FOLDER).join(RECORD);
+        let text = fs::read_to_string(&record).unwrap();
+        let old: Vec<_> =
+            text.lines().filter(|line| !line.starts_with("source =") && !line.starts_with("content =")).collect();
+        fs::write(&record, old.join("\n")).unwrap();
+        let State::Translated(installed) = state(&bench.game).unwrap() else { panic!("not installed") };
+        assert_eq!((installed.source, installed.content), (None, None));
+    }
+
+    /// The record is text, and the name of a folder can be something else.
+    #[cfg(unix)]
+    #[test]
+    fn installs_from_a_folder_whose_name_is_no_text() {
+        use std::os::unix::ffi::OsStrExt;
+        let bench = Bench::new();
+        let folder = bench.folder.path.join(std::ffi::OsStr::from_bytes(b"fran\xE7ais"));
+        fs::rename(&bench.translation.path, &folder).unwrap();
+        let report = bench.install(&Location::new(folder)).unwrap();
+        let State::Translated(installed) = state(&bench.game).unwrap() else { panic!("not installed") };
+        assert_eq!((installed.source, installed.content), (None, Some(report.content)));
     }
 
     /// The game keeps its texts until someone accepts their translation. It does not have the last one.

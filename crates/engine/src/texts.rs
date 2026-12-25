@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use unicode_normalization::{IsNormalized, UnicodeNormalization, is_nfc_quick};
 
-use crate::captions;
+use crate::captions::{self, Seal};
 use crate::catalog::{Catalog, Finder, Lines, Section, StringId, Target, TextFile, Unit, style_of_name};
 use crate::charset::{self, FULL_WIDTH, Style};
 use crate::drawing::{self, Fonts, Sheet};
@@ -42,6 +42,8 @@ pub struct Texts {
     boards: Vec<(Lines, usize)>,
     pub glyphs: Glyphs,
     pub words: Words,
+    /// All of them, for the fingerprint of the translation.
+    pub seal: Seal,
 }
 
 /// Translated words of each picture of the table of the captions.
@@ -191,6 +193,7 @@ impl Texts {
                 match added {
                     Ok(()) => {
                         translated[number][found] = true;
+                        self.seal.add([&file.path, unit.context.unwrap_or_default(), unit.source, translation]);
                         if let Target::Words(places) = unit.target
                             && let Some(problem) = words_problem(places, translation, fonts)
                         {
