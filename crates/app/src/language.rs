@@ -171,15 +171,22 @@ texts! {
     copy: "Copy", "Copier";
     copied: "Copied", "Copié";
     save: "Save", "Enregistrer";
+    save_changes: "Save the changes?", "Enregistrer les changements ?";
+    do_not_save: "Don’t save", "Ne pas enregistrer";
     new_title: "Start a translation", "Commencer une traduction";
     new_help: "All the texts of the game go in a new folder, ready to translate.",
         "Tous les textes du jeu vont dans un nouveau dossier, prêts à traduire.";
     choose_place: "Choose where to put it…", "Choisir où la mettre…";
     name_of_it: "Name", "Nom";
     name_hint: "STEINS;GATE in Esperanto", "STEINS;GATE en espéranto";
+    write_a_name: "Write a name.", "Écrivez un nom.";
     language_of_it: "Language", "Langue";
+    write_a_code: "Write a code, such as fr.", "Écrivez un code, comme fr.";
     common_languages: "Common languages", "Langues courantes";
     version_of_it: "Version", "Version";
+    write_a_version: "Write a number.", "Écrivez un numéro.";
+    same_name_help: "Keep this name and this language: SteinsGatePatcher uses them to recognize your updates.",
+        "Gardez ce nom et cette langue : ils servent à reconnaître vos mises à jour.";
     authors: "Authors", "Auteurs";
     website: "Website", "Site web";
     description: "Description", "Description";
@@ -839,6 +846,12 @@ pub fn own_name(code: &str) -> &str {
     COMMON.into_iter().find(|(known, _)| known.eq_ignore_ascii_case(&wanted)).map_or(code, |(_, name)| name)
 }
 
+/// The code of a language that someone wrote in its own words.
+pub fn code_of(name: &str) -> Option<&'static str> {
+    let wanted = name.trim().to_lowercase();
+    COMMON.into_iter().find(|(_, known)| known.to_lowercase() == wanted).map(|(code, _)| code)
+}
+
 /// A path, with `~` for the folder of the player.
 pub fn short(path: &Path) -> String {
     let home = std::env::home_dir().filter(|home| home.parent().is_some());
@@ -944,6 +957,12 @@ mod tests {
     fn thousands_are_apart() {
         assert_eq!([0, 412, 33_170].map(|number| English.number(number)), ["0", "412", "33,170"]);
         assert_eq!(French.number(1_234_567), "1\u{A0}234\u{A0}567");
+    }
+
+    #[test]
+    fn a_language_is_known_by_its_own_name() {
+        assert_eq!([code_of(" français "), code_of("Português (Brasil)")], [Some("fr"), Some("pt-BR")]);
+        assert_eq!([code_of("fr"), code_of("Esperanto")], [None, None]);
     }
 
     #[test]

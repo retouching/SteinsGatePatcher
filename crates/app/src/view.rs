@@ -115,8 +115,10 @@ impl App {
         if let Some(mut dialog) = self.dialog.take() {
             let report = self.selected.as_ref().and_then(|selected| self.reports.get(selected));
             let problems = report.and_then(|report| report.as_ref().ok()).map_or(&[][..], |report| &report.problems);
-            if dialogs::show(ui, t, &mut dialog, problems, self.studio.as_ref(), &mut actions) {
+            if dialogs::show(ui, t, &mut dialog, problems, self.studio.as_mut(), &mut actions) {
                 self.dialog = Some(dialog);
+            } else {
+                self.keep_what_was_written(dialog);
             }
         }
         if !is_in_studio && ui.input(|input| !input.raw.hovered_files.is_empty()) {

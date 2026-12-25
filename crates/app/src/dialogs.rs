@@ -4,7 +4,8 @@ use std::path::Path;
 
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{
-    Align, FontId, Frame, Label, Layout, Margin, Response, RichText, ScrollArea, Sense, Shape, TextEdit, Ui, pos2, vec2,
+    Align, FontId, Frame, Key, Label, Layout, Margin, Response, RichText, ScrollArea, Sense, Shape, TextEdit, Ui, pos2,
+    vec2,
 };
 use sgp_engine::{Info, Problem};
 
@@ -12,7 +13,7 @@ use crate::app::Action;
 use crate::language::{self, COMMON, Language};
 use crate::studio::Studio;
 use crate::theme::{self, Kind};
-use crate::widgets::{self, Icon, dialog, field, line_edit};
+use crate::widgets::{self, Icon, dialog, field};
 
 /// Problems shown in each group. The copied list has them all.
 const MOST_PROBLEMS: usize = 200;
@@ -41,36 +42,75 @@ pub struct Form {
     pub authors: String,
     pub website: String,
     pub description: String,
+    /// What the form had when it opened.
+    opened: Info,
+    /// Someone tried to go on: what is missing shows.
+    is_tried: bool,
+    /// Someone is leaving: what was changed is about to be lost.
+    is_leaving: bool,
+    /// Why the details could not be saved.
+    failure: Option<String>,
+    /// This has just come, and may be out of view.
+    is_new_failure: bool,
+}
+
+/// What a form cannot do without.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Needed {
+    Name,
+    Language,
+    Version,
 }
 
 impl Form {
+    /// The form of a translation that does not exist yet.
+    pub fn blank() -> Self {
+        Self { version: "0.1".into(), ..Self::default() }
+    }
+
     pub fn of(info: &Info) -> Self {
-        Self {
+        let form = Self {
             name: info.name.clone(),
             language: info.language.clone(),
             version: info.version.clone(),
             authors: info.authors.join(", "),
             website: info.website.clone().unwrap_or_default(),
             description: info.description.clone(),
+            ..Self::default()
+        };
+        Self { opened: form.written(), ..form }
+    }
+
+    /// What was written. A language in its own words gives its code.
+    fn written(&self) -> Info {
+        let text = |text: &str| text.trim().to_owned();
+        Info {
+            name: text(&self.name),
+            language: language::code_of(&self.language).map_or_else(|| text(&self.language), str::to_owned),
+            version: text(&self.version),
+            authors: self.authors.split(',').map(text).filter(|author| !author.is_empty()).collect(),
+            description: text(&self.description),
+            website: Some(text(&self.website)).filter(|address| !address.is_empty()),
+        }
+    }
+
+    /// The first needed detail that is not there, or is not right.
+    fn missing(&self) -> Option<Needed> {
+        let info = self.written();
+        let is_code = |code: &str| code.split(['-', '_']).all(|part| !part.is_empty() && part.len() <= 8);
+        let is_language = info.language.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'));
+        if info.name.is_empty() {
+            Some(Needed::Name)
+        } else if !is_language || !is_code(&info.language) {
+            Some(Needed::Language)
+        } else {
+            info.version.is_empty().then_some(Needed::Version)
         }
     }
 
     /// The details, once the needed ones are there.
     pub fn info(&self) -> Option<Info> {
-        let text = |text: &str| text.trim().to_owned();
-        let authors = self.authors.split(',').map(text).filter(|author| !author.is_empty()).collect();
-        let info = Info {
-            name: text(&self.name),
-            language: text(&self.language),
-            version: text(&self.version),
-            authors,
-            description: text(&self.description),
-            website: Some(text(&self.website)).filter(|address| !address.is_empty()),
-        };
-        let is_code = |code: &str| code.split(['-', '_']).all(|part| !part.is_empty() && part.len() <= 8);
-        let is_language = info.language.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'));
-        let is_complete = !info.name.is_empty() && !info.version.is_empty();
-        (is_complete && is_language && is_code(&info.language)).then_some(info)
+        self.missing().is_none().then(|| self.written())
     }
 }
 
@@ -80,16 +120,16 @@ pub fn show(
     t: Language,
     dialog: &mut Dialog,
     problems: &[Problem],
-    studio: Option<&Studio>,
+    studio: Option<&mut Studio>,
     actions: &mut Vec<Action>,
 ) -> bool {
     match (dialog, studio) {
         (Dialog::Problems, _) => show_problems(ui, t, problems),
-        (Dialog::New(form), _) => show_form(ui, t, form, true, actions),
-        (Dialog::Details(form), _) => show_form(ui, t, form, false, actions),
+        (Dialog::New(form), _) => show_form(ui, t, form, None, actions),
+        (Dialog::Details(form), Some(studio)) => show_form(ui, t, form, Some(studio), actions),
         (Dialog::Notes(notes), _) => show_notes(ui, t, notes, actions),
         (Dialog::Agent, Some(studio)) => show_agent(ui, t, studio.folder()),
-        (Dialog::Agent, None) => false,
+        (Dialog::Details(_) | Dialog::Agent, None) => false,
     }
 }
 
@@ -130,62 +170,135 @@ fn show_problems(ui: &Ui, t: Language, problems: &[Problem]) -> bool {
     !is_left && !is_closed
 }
 
-/// A new translation, or the details of one that exists.
-fn show_form(ui: &Ui, t: Language, form: &mut Form, is_new: bool, actions: &mut Vec<Action>) -> bool {
+/// What someone answers to a form.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Answer {
+    Accept,
+    GiveUp,
+}
+
+/// A new translation, or the details of the one of the studio.
+fn show_form(ui: &Ui, t: Language, form: &mut Form, studio: Option<&mut Studio>, actions: &mut Vec<Action>) -> bool {
+    let is_new = studio.is_none();
     let title = if is_new { t.new_title() } else { t.details_title() };
-    let is_ready = form.info().is_some();
+    let is_leaving = form.is_leaving;
+    let missing = form.missing().filter(|_| form.is_tried);
+    let wrong = |needed, words| (missing == Some(needed)).then_some(words);
+    let [mut name, mut language, mut version] = [None, None, None];
+    // Whether the keyboard is on a line, and whether something was typed.
+    let (mut is_on_a_line, mut is_typed) = (false, false);
     let content = |ui: &mut Ui| {
+        let mut line = |ui: &mut Ui, about: &str, wrong: Option<&str>, text: &mut String, hint: &str| {
+            let response = field(ui, about, wrong, widgets::line_edit(text, hint).return_key(None));
+            is_on_a_line |= response.has_focus();
+            is_typed |= response.changed();
+            response
+        };
         ui.set_width(ui.available_width());
+        if !is_new {
+            ui.add(Label::new(theme::body(t.same_name_help())).wrap());
+        }
         ui.add_space(6.0);
-        let first = field(ui, t.name_of_it(), None, line_edit(&mut form.name, t.name_hint()));
+        let first = line(ui, t.name_of_it(), wrong(Needed::Name, t.write_a_name()), &mut form.name, t.name_hint());
+        name = Some(first.clone());
         ui.horizontal_top(|ui| {
             let half = (ui.available_width() - 12.0) / 2.0;
             ui.vertical(|ui| {
                 ui.set_width(half);
-                let edit = line_edit(&mut form.language, "fr, de, pt-BR");
-                let area = field(ui, t.language_of_it(), None, edit).rect;
-                own_name_of_the_language(ui, t, area, &mut form.language);
+                let wrong = wrong(Needed::Language, t.write_a_code());
+                let response = line(ui, t.language_of_it(), wrong, &mut form.language, "fr, de, pt-BR");
+                own_name_of_the_language(ui, t, response.rect, &mut form.language);
+                language = Some(response);
             });
             ui.add_space(4.0);
             ui.vertical(|ui| {
                 ui.set_width(half);
                 if is_new {
-                    field(ui, t.authors(), None, line_edit(&mut form.authors, "Okabe, Daru"));
+                    line(ui, t.authors(), None, &mut form.authors, "Okabe, Daru");
                 } else {
-                    field(ui, t.version_of_it(), None, line_edit(&mut form.version, "0.1"));
+                    let wrong = wrong(Needed::Version, t.write_a_version());
+                    version = Some(line(ui, t.version_of_it(), wrong, &mut form.version, "0.1"));
                 }
             });
         });
         // Each of the two columns ends with the space that separates two fields.
         ui.add_space(-ui.spacing().item_spacing.y);
         if !is_new {
-            field(ui, t.authors(), None, line_edit(&mut form.authors, "Okabe, Daru"));
-            field(ui, t.website(), None, line_edit(&mut form.website, "https://"));
-            text_area(ui, theme::small(t.description()), &mut form.description, 92.0);
+            line(ui, t.authors(), None, &mut form.authors, "Okabe, Daru");
+            line(ui, t.website(), None, &mut form.website, "https://");
+            is_typed |= text_area(ui, theme::small(t.description()), &mut form.description, 92.0).changed();
         }
         if is_new {
             ui.add_space(6.0);
             ui.add(Label::new(theme::body(t.new_help())).wrap());
         }
-        Some(first)
+        if let Some(failure) = &form.failure {
+            ui.add_space(6.0);
+            let shown = ui.add(Label::new(theme::body(failure).color(theme::BAD)).wrap());
+            if std::mem::take(&mut form.is_new_failure) {
+                shown.scroll_to_me(None);
+            }
+        }
+        (!is_leaving).then_some(first)
     };
     let mut answer = None;
     let buttons = |ui: &mut Ui| {
-        let label = if is_new { t.choose_place() } else { t.save() };
-        let accept = theme::button_if(ui, is_ready, Kind::Primary, label, vec2(0.0, 36.0));
+        let labels = match (is_new, is_leaving) {
+            (true, _) => [t.choose_place(), t.cancel()],
+            (false, false) => [t.save(), t.cancel()],
+            (false, true) => [t.save(), t.do_not_save()],
+        };
+        let accept = theme::button(ui, Kind::Primary, labels[0]);
         if accept.clicked() {
-            answer = Some(true);
+            answer = Some(Answer::Accept);
         }
-        if theme::button(ui, Kind::Quiet, t.cancel()).clicked() {
-            answer = Some(false);
+        if theme::button(ui, Kind::Quiet, labels[1]).clicked() {
+            answer = Some(Answer::GiveUp);
+        }
+        widgets::announce(ui, "changes", if is_leaving { t.save_changes() } else { "" }, false);
+        widgets::announce(ui, "failure", form.failure.as_deref().unwrap_or_default(), true);
+        if is_leaving {
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.add(Label::new(theme::strong(t.save_changes())).truncate());
+            });
         }
         Some(accept)
     };
     let is_left = dialog(ui, title, 520.0, content, buttons);
-    if let (Some(true), Some(info)) = (answer, form.info()) {
-        actions.push(if is_new { Action::Create(info) } else { Action::SetDetails(info) });
+    if is_on_a_line && ui.input(|input| input.key_pressed(Key::Enter)) {
+        answer = Some(Answer::Accept);
     }
-    answer.is_none() && !is_left
+    form.is_leaving &= !is_typed;
+    match answer {
+        Some(Answer::Accept) => {
+            if let Some(info) = form.info() {
+                let Some(studio) = studio else {
+                    actions.push(Action::Create(info));
+                    return false;
+                };
+                form.failure = studio.set_info(info).err().map(|error| t.error_in_the_studio(&error));
+                (form.is_new_failure, form.is_leaving) = (form.failure.is_some(), false);
+                return form.is_new_failure;
+            }
+            (form.is_tried, form.is_leaving) = (true, false);
+            let wanted = match form.missing() {
+                Some(Needed::Name) => name,
+                Some(Needed::Language) => language,
+                Some(Needed::Version) | None => version,
+            };
+            wanted.inspect(Response::request_focus);
+            true
+        }
+        Some(Answer::GiveUp) => false,
+        // Nothing is lost without a word. A new translation comes back the next time as it was left.
+        None if is_left && !is_new && form.written() != form.opened => {
+            form.is_leaving = !is_leaving;
+            // The dialog gives the keyboard to what comes first now.
+            ui.memory_mut(|memory| memory.focused().inspect(|&id| memory.surrender_focus(id)));
+            true
+        }
+        None => !is_left,
+    }
 }
 
 /// The name of a language in the field of its code, at the right, and the common ones to pick from.
@@ -309,17 +422,19 @@ mod tests {
 
     #[test]
     fn a_form_needs_a_name_and_a_language() {
-        let mut form = Form { version: "0.1".into(), ..Form::default() };
-        assert!(form.info().is_none());
+        let mut form = Form::blank();
+        assert_eq!((form.info(), form.missing()), (None, Some(Needed::Name)));
         form.name = " STEINS;GATE en français ".into();
-        form.language = "français".into();
-        assert!(form.info().is_none());
-        form.language = "pt-BR".into();
+        form.language = "portugais".into();
+        assert_eq!((form.info(), form.missing()), (None, Some(Needed::Language)));
+        form.language = "Português (Brasil)".into();
         form.authors = "Okabe, , Daru ".into();
         let info = form.info().unwrap();
         assert_eq!((info.name.as_str(), info.website), ("STEINS;GATE en français", None));
-        assert_eq!(info.authors, ["Okabe", "Daru"]);
+        assert_eq!((info.language.as_str(), info.authors), ("pt-BR", vec!["Okabe".into(), "Daru".into()]));
         assert_eq!(Form::of(&form.info().unwrap()).info(), form.info());
+        form.version.clear();
+        assert_eq!(form.missing(), Some(Needed::Version));
     }
 
     #[test]

@@ -399,9 +399,9 @@ impl Studio {
         }
     }
 
-    pub fn set_info(&mut self, info: Info) {
+    pub fn set_info(&mut self, info: Info) -> Result<()> {
         let _turn = self.turns.texts();
-        self.message = self.project.set_info(info).err().map(Message::Failed);
+        self.project.set_info(info)
     }
 
     pub fn set_notes(&mut self, notes: &str) {

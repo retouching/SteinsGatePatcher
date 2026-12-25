@@ -385,6 +385,49 @@ fn takes_a_translation_out_of_the_list_and_back() {
     assert!(window.query_by_label("Removed from the list").is_none());
 }
 
+#[test]
+fn a_form_says_what_it_lacks_and_loses_nothing() {
+    let bench = Bench::new();
+    let mut window = open(bench.app(Language::English, vec![]), USUAL, true);
+    settle(&mut window);
+    click(&mut window, "Start a translation…");
+    press(&mut window, &[Key::Enter]);
+    window.get_by_label_contains("Write a name.");
+    assert_eq!(focused(&window), "Name Write a name.");
+    write(&mut window, "STEINS;GATE in Esperanto");
+    press(&mut window, &[Key::Enter]);
+    window.get_by_label_contains("Write a code");
+    // The form is as it was left when it opens again. A language can be written in its own words.
+    press(&mut window, &[Key::Escape]);
+    assert!(window.state().dialog.is_none());
+    click(&mut window, "Start a translation…");
+    press(&mut window, &[Key::Tab]);
+    write(&mut window, "Português (Brasil)");
+    press(&mut window, &[Key::Enter]);
+    window.state_mut().chosen(Choice::NewTranslation, bench.folder.path.join("translations"));
+    window.step();
+    wait_for_the_studio(&mut window);
+    let info = studio(&window).project.info().clone();
+    assert_eq!([info.name, info.language], ["STEINS;GATE in Esperanto", "pt-BR"]);
+
+    // What was changed in the details is not lost without a word, even if it cannot be saved.
+    choose_in_the_menu(&mut window, "Details…");
+    window.get_by_label("Authors").focus();
+    window.run_steps(2);
+    write(&mut window, "Okabe, Daru");
+    press(&mut window, &[Key::Escape]);
+    assert!(tells(&window, "Save the changes?"));
+    let in_the_way = studio(&window).folder().join("patch.tmp");
+    std::fs::create_dir(&in_the_way).unwrap();
+    click(&mut window, "Save");
+    assert!(tells(&window, "A file cannot be read or written"));
+    assert!(studio(&window).project.info().authors.is_empty());
+    std::fs::remove_dir(&in_the_way).unwrap();
+    click(&mut window, "Save");
+    assert!(window.state().dialog.is_none());
+    assert_eq!(studio(&window).project.info().authors, ["Okabe", "Daru"]);
+}
+
 /// During the work, what would be in its way is out of use, and the rest is not.
 #[test]
 fn some_actions_wait_for_the_end_of_the_work() {

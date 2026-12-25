@@ -115,7 +115,7 @@ pub fn open_translation(server: &mut Server, arguments: &Arguments) -> Answer {
 }
 
 pub fn create_translation(server: &mut Server, arguments: &Arguments) -> Answer {
-    let form = Form { version: "0.1".into(), ..Form::default() };
+    let form = Form::blank();
     let (info, folder) = (edited(form, arguments)?, full_path(arguments.needed("folder")));
     let game = server.game()?;
     {

@@ -45,7 +45,6 @@ pub enum Action {
     Details,
     Notes,
     Agent,
-    SetDetails(Info),
     SetNotes(String),
 }
 
@@ -81,6 +80,8 @@ pub struct App {
     had_the_keyboard: bool,
     /// What had the keyboard left the window. The main button takes it, once it can be used.
     is_keyboard_lost: bool,
+    /// A new translation that was not created: what was written comes back the next time.
+    pub form: Option<Form>,
     /// What the checks said.
     pub reports: HashMap<Location, Result<Report, Error>>,
     /// The translation whose report is up to date.
@@ -117,6 +118,7 @@ impl App {
             opener: None,
             had_the_keyboard: false,
             is_keyboard_lost: false,
+            form: None,
             reports: HashMap::new(),
             checked: None,
             added: None,
@@ -201,8 +203,11 @@ impl App {
             self.chooser.as_ref().and_then(|chooser| Some((chooser.choice, chooser.answer()?)))
         {
             self.chooser = None;
-            if let Some(path) = path {
-                self.chosen(choice, path);
+            match path {
+                Some(path) => self.chosen(choice, path),
+                // The form comes back as it was.
+                None if choice == Choice::NewTranslation => self.act(ctx, Action::New),
+                None => {}
             }
         }
         let (dropped, is_back, close) = ctx.input(|input| {
@@ -296,7 +301,10 @@ impl App {
                 self.reports.insert(translation, Ok(report));
                 self.notice = Some(Notice::Installed);
             }
-            (Job::Create(_, folder, _), Some(Ok(_))) => self.add(folder),
+            (Job::Create(_, folder, _), Some(Ok(_))) => {
+                self.form = None;
+                self.add(folder);
+            }
             (Job::Look | Job::Restore(_) | Job::Edit(..), Some(Ok(_))) => {}
         }
     }
@@ -358,6 +366,13 @@ impl App {
                 let Some(studio) = &mut self.studio else { return };
                 if choice == Choice::Export { studio.export(&path) } else { studio.replace_picture(&path) }
             }
+        }
+    }
+
+    /// A new translation that was not created comes back the next time as it was left.
+    pub fn keep_what_was_written(&mut self, closed: Dialog) {
+        if let Dialog::New(form) = closed {
+            self.form = Some(form);
         }
     }
 
@@ -429,7 +444,10 @@ impl App {
                 self.config.change(|config| config.language = Some(language));
             }
             Action::Dismiss => self.notice = None,
-            Action::New => self.open_dialog(ctx, Dialog::New(Form { version: "0.1".into(), ..Form::default() })),
+            Action::New => {
+                let form = self.form.take().unwrap_or_else(Form::blank);
+                self.open_dialog(ctx, Dialog::New(form));
+            }
             Action::Create(info) => {
                 self.draft = Some(info);
                 self.choice = Some(Choice::NewTranslation);
@@ -453,13 +471,11 @@ impl App {
                     self.ask(job);
                 }
             }
-            Action::Details | Action::Notes | Action::Agent | Action::SetDetails(_) | Action::SetNotes(_) => {
-                self.act_in_studio(ctx, action);
-            }
+            Action::Details | Action::Notes | Action::Agent | Action::SetNotes(_) => self.act_in_studio(ctx, &action),
         }
     }
 
-    fn act_in_studio(&mut self, ctx: &Context, action: Action) {
+    fn act_in_studio(&mut self, ctx: &Context, action: &Action) {
         let Some(studio) = &mut self.studio else { return };
         match action {
             Action::Details => {
@@ -471,8 +487,7 @@ impl App {
                 Err(error) => studio.message = Some(Message::Failed(error)),
             },
             Action::Agent => self.open_dialog(ctx, Dialog::Agent),
-            Action::SetDetails(info) => studio.set_info(info),
-            Action::SetNotes(notes) => studio.set_notes(&notes),
+            Action::SetNotes(notes) => studio.set_notes(notes),
             _ => {}
         }
     }
