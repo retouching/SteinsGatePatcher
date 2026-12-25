@@ -44,9 +44,9 @@ The studio warns you about broken `{tags}`, missing letters and lines too long f
 
 | Letters | Support |
 |---|---|
-| English, Greek, Japanese | Already in the game |
+| English | Already in the game |
 | Accents, from `é` to `ễ` | Drawn by the program |
-| Cyrillic, Chinese, Korean and others | With a `.ttf` or `.otf` font that you add to the translation |
+| Greek, Cyrillic, Japanese, Chinese, Korean and others | With a `.ttf` or `.otf` font that you add to the translation |
 | Arabic, Hebrew, Hindi, Thai | None, because the game writes the letters one by one, from left to right |
 
 The [guide for translators](docs/translating.md) covers the keyboard shortcuts, the pictures, and how to work with others or with an AI agent.

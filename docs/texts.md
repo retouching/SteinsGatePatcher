@@ -13,11 +13,11 @@ A draft is a folder with these files:
 | `text/story/` | The story: one file per scene, one text per dialogue box |
 | `text/tips.po` | Glossary: categories, titles, texts |
 | `text/phone/mails.po` | Mails, with their contacts and subjects |
-| `text/phone/boards.po` | Message boards |
+| `text/phone/boards.po` | Forums |
 | `text/interface.po` | Messages, menus, chapter titles |
 | `text/pictures.po` | Words drawn in the pictures: title screen, options, help |
 | `images/` | Your pictures, in the place of those of the game |
-| `font/` | A font for the letters that the game does not have |
+| `font/` | Fonts for the letters that the game does not have |
 | `notes.md` | Notes for the translators |
 | `originals/` | Pictures saved from the game, to draw over them |
 
@@ -57,7 +57,7 @@ Some texts have tags between braces. Keep them, and translate what is inside.
 | Where | Limit |
 |---|---|
 | Dialogue box | 4 lines, about 230 characters |
-| Message boards | The number of lines that each text gives. A longer text stays in English |
+| Forums | The number of lines that each text gives. A longer text stays in English |
 | Glossary | 494 characters per page |
 | Words in pictures | The letters get smaller when the words are long. Below 70% of their usual size, they are hard to read |
 
@@ -67,9 +67,9 @@ The game breaks the lines at the spaces, and between Chinese or Japanese charact
 
 ## Letters
 
-The game has the letters of English, Greek and Japanese. The program draws the accented ones, from `é` to `ễ`.
+The game has the letters of English. The program draws the accented ones, from `é` to `ễ`.
 
-For Cyrillic, Chinese, Korean and other alphabets, put a `.ttf` or `.otf` font in the `font` folder. Its license must allow you to share it. There is room for about 2,500 new characters. The words in pictures use it too, for the letters that their own fonts lack.
+For Greek, Cyrillic, Japanese, Chinese, Korean and other alphabets, put a `.ttf` or `.otf` font in a folder named `font`, next to `patch.toml`. With several fonts, each letter comes from the first one that has it. Their licenses must allow you to share them. There is room for about 2,500 new characters. The words in pictures use them too, for the letters that their own fonts lack.
 
 Arabic, Hebrew, Hindi and Thai do not work: the game writes the letters one by one, from left to right.
 

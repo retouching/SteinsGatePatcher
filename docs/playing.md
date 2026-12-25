@@ -35,7 +35,7 @@ Do not move the file afterwards: SteinsGatePatcher reads it from where it is. If
 
 If you have several translations, you can put them in a folder named `translations` next to the program. They are added by themselves.
 
-**Remove from the list** does not delete any file.
+**Remove from the list**, in the **More** menu, does not delete any file.
 
 ## Installing and updating
 
@@ -49,7 +49,7 @@ A button like **3 problems** lists mistakes for the translator. You can play any
 
 ## Updating SteinsGatePatcher
 
-When it opens, SteinsGatePatcher asks GitHub for the number of its latest version. If yours is older, **New version** appears at the bottom of the window. Click it, then **Update and restart**. Your translations, your drafts and the game stay as they are.
+When it opens, SteinsGatePatcher asks GitHub for the number of its latest version. If yours is older, **New version** appears at the bottom of the window. Click it, then **Update and relaunch**. Your translations, your drafts and the game stay as they are.
 
 The first update also takes the version number out of the file name, which becomes `SteinsGatePatcher.exe`, or `SteinsGatePatcher` on Linux. If you had a shortcut to the old file, make it again.
 
@@ -59,7 +59,11 @@ If you do not want the program to ask, click **About** at the bottom of the wind
 
 Click **Restore the original**. The game is exactly as it was before.
 
-Do it before you uninstall the game. If you forgot, delete the `SteinsGatePatcher` folder that is left in the folder of the game.
+Do it before you uninstall the game. If you forgot, delete the `SteinsGatePatcher` folder that is left in the game folder.
+
+## The text is too small
+
+Press Ctrl and + to make everything in the window larger, or Ctrl and − to make it smaller. Ctrl and 0 goes back to the usual size. The program remembers your choice.
 
 ## Error messages
 
@@ -68,7 +72,7 @@ Do it before you uninstall the game. If you forgot, delete the `SteinsGatePatche
 | The game is open | Close it and try again. If it crashed, check that Steam does not show it as running anymore. |
 | Incomplete installation | Steam replaced some files, usually after an update, or an installation was cut short. Click **Reinstall**, or restore the original. |
 | The copy of the original files is gone | In Steam, right-click the game, then **Properties** > **Installed Files** > **Verify integrity of game files**. Steam downloads them again. |
-| This translation is for another version of the game | Ask the translator which version it was made for. |
+| This translation is for another version of the game | Look for a newer version of the translation, or ask its author. |
 | This translation needs a newer version of SteinsGatePatcher | Click **Update SteinsGatePatcher…**. |
 | SteinsGatePatcher was not updated | The window says why. You can always [download the new version](https://github.com/retouching/SteinsGatePatcher/releases/latest) and use it instead of the old file. |
 | Not enough disk space | Free some space on the disk of the game. It takes 200 MB for most translations, and 1.7 GB for one that changes every picture. |
