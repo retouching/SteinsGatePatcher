@@ -3,6 +3,7 @@
 use eframe::egui::epaint::RectShape;
 use eframe::egui::{Color32, CornerRadius};
 
+use super::studio::{open_on_a_sign, sign};
 use super::*;
 use crate::button::HEIGHT;
 use crate::widgets;
@@ -51,13 +52,19 @@ pub fn boxes(window: &Harness<'_, App>) -> (Rect, Vec<Case>) {
 }
 
 /// All the buttons are boxes of the same height. One of them is orange at most, at the end of its line. None of them
-/// covers another one.
+/// covers another one, nor is cut on a side.
 #[track_caller]
 fn assert_one_look(window: &Harness<'_, App>, name: &str) {
     let t = window.state().language;
     let (place, boxes) = boxes(window);
-    let is_behind = window.state().dialog.is_some();
-    for button in window.query_all_by_role(Role::Button) {
+    // Those that a dialog covers have been looked at without it.
+    let dialog = window.query_all_by_role(Role::Dialog).last();
+    let buttons: Vec<_> = match &dialog {
+        Some(dialog) => dialog.query_all_by_role(Role::Button).collect(),
+        None => window.query_all_by_role(Role::Button).collect(),
+    };
+    assert!(!buttons.is_empty(), "{name}: there is no button");
+    for button in buttons {
         let node = button.accesskit_node();
         let label = node.label().unwrap_or_default();
         let is_a_line =
@@ -70,7 +77,7 @@ fn assert_one_look(window: &Harness<'_, App>, name: &str) {
         let area = button.rect();
         let is_it =
             |case: &Case| case.rect.expand(1.0).contains_rect(area) && area.expand(1.0).contains_rect(case.rect);
-        assert!(boxes.iter().any(is_it) || is_behind, "{name}: {label} has no box");
+        assert!(boxes.iter().any(is_it), "{name}: {label} has no box");
         assert!((area.height() - HEIGHT).abs() < 0.5, "{name}: {label} is {} high", area.height());
     }
     let main: Vec<_> = boxes.iter().filter(|case| case.is_main).collect();
@@ -80,6 +87,8 @@ fn assert_one_look(window: &Harness<'_, App>, name: &str) {
             |other: &Case| other.rect.y_range().contains(main.rect.center().y) && other.rect.left() > main.rect.right();
         assert!(!boxes.iter().any(is_after), "{name}: the orange button does not end its line");
     }
+    let cut = boxes.iter().find(|case| case.seen.width() < case.rect.width() - 0.5);
+    assert!(cut.is_none(), "{name}: the button at {:?} has no room", cut.map(|case| case.rect));
     let seen: Vec<_> = boxes.iter().map(|case| case.seen).filter(Rect::is_positive).collect();
     for (number, one) in seen.iter().enumerate() {
         assert!(place.contains_rect(*one), "{name}: the button at {one:?} leaves {place:?}");
@@ -88,15 +97,15 @@ fn assert_one_look(window: &Harness<'_, App>, name: &str) {
     }
 }
 
-/// The same for a dialog, however little room it has.
+/// The same in both languages, and in windows of these sizes.
 #[track_caller]
-fn assert_one_look_in_narrow_windows(window: &mut Harness<'_, App>, name: &str) {
+fn assert_one_look_at(window: &mut Harness<'_, App>, name: &str, sizes: &[Vec2]) {
     let (size, language) = (window.ctx.content_rect().size(), window.state().language);
-    for (narrow, language) in NARROW.into_iter().flat_map(|size| Language::ALL.map(|language| (size, language))) {
+    for (size, language) in sizes.iter().flat_map(|size| Language::ALL.map(|language| (*size, language))) {
         window.state_mut().language = language;
-        window.set_size(narrow);
+        window.set_size(size);
         window.run_steps(3);
-        assert_one_look(window, &format!("{name} in {language:?} at {narrow:?}"));
+        assert_one_look(window, &format!("{name} in {language:?} at {size:?}"));
     }
     window.state_mut().language = language;
     window.set_size(size);
@@ -109,8 +118,9 @@ fn every_page_has_the_same_buttons() {
     for picture in pictures() {
         let mut window = open_as(&bench, &picture);
         assert_one_look(&window, picture.name);
+        assert_one_look_at(&mut window, picture.name, &[picture.size, SMALLEST]);
         if window.state().dialog.is_some() {
-            assert_one_look_in_narrow_windows(&mut window, picture.name);
+            assert_one_look_at(&mut window, picture.name, &NARROW);
         }
     }
 }
@@ -122,40 +132,35 @@ fn the_studio_has_the_same_buttons() {
         let game = testing::game_with_a_phone(&folder);
         let bench = Bench { folder, game };
         let mut window = open_the_studio(&bench, SCENE, size);
-        let look = |window: &mut Harness<'_, App>, name: &str| {
-            wait_for_the_studio(window);
-            window.run_steps(2);
-            assert_one_look(window, &format!("{name} at {size:?}"));
-        };
-        look(&mut window, "a dialogue");
-        write(&mut window, "J’ouvre.");
-        look(&mut window, "a translated text");
-        for part in ["Menus", "Phone", "Glossary", "Forums", "Pictures"] {
-            click(&mut window, part);
-            look(&mut window, part);
-            window.get_by_role(Role::ListBox).focus();
-            press(&mut window, &[Key::ArrowDown, Key::Enter]);
-            look(&mut window, &format!("the texts of {part}"));
-        }
-        click(&mut window, "Dialogue");
-        look(&mut window, "the last text");
-        press_with(&mut window, Modifiers::COMMAND, Key::F);
-        write(&mut window, "El Psy Kongroo");
-        look(&mut window, "a search that finds nothing");
-        press(&mut window, &[Key::Escape]);
-        for dialog in ["Details…", "Notes…", "Translate with an AI agent…"] {
-            choose_in_the_menu(&mut window, dialog);
-            look(&mut window, dialog);
-            assert_one_look_in_narrow_windows(&mut window, dialog);
-            press(&mut window, &[Key::Escape]);
-        }
-        choose_in_the_menu(&mut window, "Details…");
-        press_with(&mut window, Modifiers::COMMAND, Key::A);
-        press(&mut window, &[Key::Backspace, Key::Escape]);
-        look(&mut window, "the details without a name");
-        assert_one_look_in_narrow_windows(&mut window, "the details without a name");
-        press(&mut window, &[Key::Escape]);
-        click(&mut window, "Enlarge the screen");
-        look(&mut window, "the large screen");
+        visit_the_studio(&mut window, |window, name| {
+            assert_one_look_at(window, name, &[size]);
+            if window.state().dialog.is_some() {
+                assert_one_look_at(window, name, &NARROW);
+            }
+        });
     }
+}
+
+/// It has one more of them than the others.
+#[test]
+fn a_replaced_picture_has_the_same_buttons() {
+    let bench = Bench::new();
+    let (mut window, _) = open_on_a_sign(&bench, &sign(200));
+    window.get_by_label("Restore the original");
+    assert_one_look_at(&mut window, "a replaced picture", &[USUAL, SMALLEST]);
+}
+
+/// What was copied shows on the button for a while.
+#[test]
+fn a_button_says_that_it_has_copied() {
+    let bench = Bench::new();
+    let mut window = open_the_studio(&bench, SCENE, USUAL);
+    choose_in_the_menu(&mut window, "Translate with an AI agent…");
+    assert_eq!([shows(&window, "Copy"), shows(&window, "Copied")], [2, 0]);
+    window.get_by_label("Copy, Command for Claude Code").click();
+    window.run_steps(3);
+    assert_eq!([shows(&window, "Copy"), shows(&window, "Copied")], [1, 1]);
+    assert!(tells(&window, "Copied"));
+    window.run_steps(10);
+    assert_eq!([shows(&window, "Copy"), shows(&window, "Copied")], [2, 0]);
 }

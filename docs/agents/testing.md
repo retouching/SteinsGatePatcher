@@ -17,12 +17,13 @@ The window is tested with egui_kittest: `Bench` opens it on the small game, find
 |---|---|
 | `page` | The page of the translations with quick hands, unexpected files and bad luck |
 | `studio` | The studio when a folder moves, a disk refuses, or someone else writes |
-| `buttons` | One look for all the buttons, on each page, in each dialog and in narrow windows |
+| `buttons` | One look for all the buttons, on each page, in each dialog, in both languages and in narrow windows |
+| `sizes` | Words that are whole and that nothing covers, from the smallest window to a large screen |
 | `keyboard` | Tab, the arrows, Escape and the menus, without a mouse |
 | `rest` | What is not done twice, and a window that sleeps when nobody uses it |
 | `update` | The next version of the program |
 
-`pictures()` lists the states of the window, and `buttons` goes through the same list: a new page that is in it is tested too. `settle` waits for the work of the window, `wait_for_the_studio` for its drawings, and `let_it_look` for the next look at the files.
+`pictures()` lists the states of the window and `visit_the_studio` goes through those of the studio. `buttons` and `sizes` use both: a new page that is in them is tested too. `settle` waits for the work of the window, `wait_for_the_studio` for its drawings, and `let_it_look` for the next look at the files.
 
 `mcp/tests.rs` is an agent that translates the small game. `crates/app/tests/program.rs` starts the program itself and talks to it. `crates/app/tests/release.rs` compares the version with the links of the README and with the changelog. `crates/app/tests/licenses.rs` looks for each library in the list of the licenses.
 

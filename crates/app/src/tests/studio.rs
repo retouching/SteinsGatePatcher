@@ -25,12 +25,12 @@ fn read(path: PathBuf) -> String {
 }
 
 /// A picture that can take the place of the sign.
-fn sign(light: u8) -> Vec<u8> {
+pub fn sign(light: u8) -> Vec<u8> {
     Image { width: 320, height: 160, pixels: vec![light; 320 * 160 * 4] }.to_png()
 }
 
 /// The pictures of the studio, and the file that takes the place of the sign.
-fn open_on_a_sign(bench: &Bench, png: &[u8]) -> (Harness<'static, App>, PathBuf) {
+pub fn open_on_a_sign(bench: &Bench, png: &[u8]) -> (Harness<'static, App>, PathBuf) {
     let translation = testing::translation(&bench.folder, "Esperanto", SCENE);
     bench.folder.write("Esperanto/images/system/SIGN.png", png);
     let mut window = open(bench.app(Language::English, vec![translation.path.clone()]), USUAL, true);

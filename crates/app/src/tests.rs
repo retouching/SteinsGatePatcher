@@ -4,6 +4,7 @@ mod buttons;
 mod keyboard;
 mod page;
 mod rest;
+mod sizes;
 mod studio;
 mod update;
 
@@ -1123,8 +1124,8 @@ fn pictures() -> Vec<Picture> {
     let played = |name, set, play| Picture { name, language: French, size: USUAL, set, play };
     vec![
         still("installed-fr", French, USUAL, |_| {}),
-        still("installed-en", English, vec2(980.0, 744.0), |app| app.found.as_mut().unwrap().translations.truncate(2)),
-        still("readme-window", English, vec2(980.0, 744.0), |app| {
+        still("installed-en", English, USUAL, |app| app.found.as_mut().unwrap().translations.truncate(2)),
+        still("readme-window", English, USUAL, |app| {
             let found = app.found.as_mut().unwrap();
             found.translations.truncate(2);
             found.state = State::Original;
@@ -1448,6 +1449,48 @@ fn wait_for_the_studio(window: &mut Harness<'_, App>) {
         std::thread::sleep(Duration::from_millis(2));
     }
     panic!("the studio never opens");
+}
+
+/// Goes through what the studio shows: its parts, their texts, its messages and its dialogs.
+fn visit_the_studio(window: &mut Harness<'_, App>, look: impl Fn(&mut Harness<'_, App>, &str)) {
+    let look = |window: &mut Harness<'_, App>, name: &str| {
+        wait_for_the_studio(window);
+        look(window, name);
+    };
+    look(window, "a dialogue");
+    write(window, "J’ouvre.");
+    look(window, "a translated text");
+    write(window, "{tip}");
+    look(window, "a text with a problem");
+    for part in ["Menus", "Phone", "Glossary", "Forums", "Pictures"] {
+        click(window, part);
+        look(window, part);
+        window.get_by_role(Role::ListBox).focus();
+        press(window, &[Key::ArrowDown, Key::Enter]);
+        look(window, &format!("the texts of {part}"));
+    }
+    click(window, "Save as a PNG");
+    look(window, "a message");
+    click(window, "Close");
+    click(window, "Dialogue");
+    look(window, "the last text");
+    press_with(window, Modifiers::COMMAND, Key::F);
+    write(window, "El Psy Kongroo");
+    look(window, "a search that finds nothing");
+    press(window, &[Key::Escape]);
+    for dialog in ["Details…", "Notes…", "Translate with an AI agent…"] {
+        choose_in_the_menu(window, dialog);
+        look(window, dialog);
+        press(window, &[Key::Escape]);
+    }
+    choose_in_the_menu(window, "Details…");
+    press_with(window, Modifiers::COMMAND, Key::A);
+    press(window, &[Key::Backspace, Key::Escape]);
+    assert_eq!(focused(window), "Name Write a name.");
+    look(window, "the details without a name");
+    press(window, &[Key::Escape]);
+    click(window, "Enlarge the screen");
+    look(window, "the large screen");
 }
 
 fn copy_folder(from: &Path, to: &Path) {

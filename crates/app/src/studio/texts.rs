@@ -327,7 +327,8 @@ impl View<'_> {
             None => original.notes.lines().map(|note| self.t.note(section, note)).collect::<Vec<_>>().join("\n"),
         };
         theme::well(ui.painter(), area);
-        let list = ScrollArea::vertical().auto_shrink(false).id_salt(("original", place));
+        // Its frame can be lower than what egui keeps for a list.
+        let list = ScrollArea::vertical().auto_shrink(false).min_scrolled_height(0.0).id_salt(("original", place));
         // Away from the round corners.
         let list = list.scroll_bar_rect(area.shrink2(vec2(0.0, 9.0)));
         within_color(ui, area.shrink2(vec2(12.0, 10.0)), theme::WELL, |ui| {

@@ -23,6 +23,8 @@ const ICON: f32 = 16.0;
 const NEXT: f32 = 7.0;
 /// Sizes of the names, from the best one.
 const SIZES: [f32; 2] = [15.0, 13.0];
+/// The least room between two columns, and the usual one.
+const GAPS: [f32; 2] = [12.0, 24.0];
 
 impl View<'_> {
     /// Parts of a line. In a low window, they are all on the same one.
@@ -42,20 +44,36 @@ impl View<'_> {
         let parts = self.studio.parts();
         let names: Vec<_> = parts.iter().map(|&part| name_of(part, t)).collect();
         let columns = self.columns_of_the_parts(ui);
-        let cell = vec2(area.width() / columns as f32, HEIGHT);
+        // Each column is as wide as its longest name.
+        let widths = |(size, has_icons): (f32, bool)| -> Vec<f32> {
+            let width = |name: &&str| written(ui, name, size).size().x + if has_icons { ICON + NEXT } else { 0.0 };
+            let of = |column| names.iter().skip(column).step_by(columns).map(width).fold(0.0, f32::max);
+            (0..columns).map(of).collect()
+        };
+        let gap = |widths: &[f32]| (area.width() - SIDE - widths.iter().sum::<f32>()) / (columns - 1).max(1) as f32;
         // All of them have the same look: an icon and a name, or one of them alone.
-        let widest = |size: f32| names.iter().map(|name| written(ui, name, size).size().x).fold(0.0, f32::max);
-        let size = SIZES.into_iter().find(|&size| SIDE + widest(size) <= cell.x);
-        let has_icons = size.is_none_or(|size| SIDE + ICON + NEXT + widest(size) <= cell.x);
+        let looks = SIZES.into_iter().flat_map(|size| [(size, true), (size, false)]);
+        let look = looks.map(|look| (look, widths(look))).find(|(_, widths)| gap(widths) >= GAPS[0]);
+        let (size, has_icons) = look.as_ref().map_or((None, true), |&((size, has_icons), _)| (Some(size), has_icons));
+        // The icons alone share the line.
+        let (widths, gap) = match look {
+            Some((_, widths)) => (widths.clone(), gap(&widths).min(GAPS[1])),
+            None => (vec![area.width() / columns as f32; columns], 0.0),
+        };
+        let start = area.left() + if size.is_some() { SIDE } else { 0.0 };
         let id = Id::unique("parts");
         let current = parts.iter().position(|&part| part == self.studio.part);
         let (mut chosen, mut is_clicked) = (None, false);
         Choices::show(ui, (id, area), (Role::TabList, t.studio()), |ui, group| {
             chosen = group.moved(ui, current, parts.len(), Way::Grid(columns));
             for (number, (&part, &name)) in parts.iter().zip(&names).enumerate() {
-                let place = vec2((number % columns) as f32, (number / columns) as f32);
-                let cell = Rect::from_min_size(area.min + place * cell, cell);
-                let response = ui.interact(cell, id.with(number), Sense::CLICK);
+                let (column, line) = (number % columns, number / columns);
+                let left = start + widths[..column].iter().sum::<f32>() + column as f32 * gap;
+                let top = area.top() + line as f32 * HEIGHT;
+                let cell = Rect::from_min_size(pos2(left, top), vec2(widths[column], HEIGHT));
+                // The space between two of them belongs to both.
+                let response =
+                    ui.interact(cell.expand2(vec2(gap / 2.0, 0.0)).intersect(area), id.with(number), Sense::CLICK);
                 let is_current = current == Some(number);
                 widgets::is_an_option(&response, Role::Tab, name, is_current);
                 let is_lit = theme::touch(ui, &response).is_some() || is_current;
@@ -64,7 +82,7 @@ impl View<'_> {
                 let words = text.as_ref().map_or(Vec2::ZERO, |text| text.size());
                 let before = if has_icons { ICON + if size.is_some() { NEXT } else { 0.0 } } else { 0.0 };
                 // The names start at the same place in each column. An icon alone is in the middle of its own.
-                let left = if size.is_some() { cell.left() + SIDE } else { cell.center().x - ICON / 2.0 };
+                let left = if size.is_some() { cell.left() } else { cell.center().x - ICON / 2.0 };
                 let whole = Rect::from_min_size(
                     pos2(left.round(), cell.center().y - words.y.max(ICON) / 2.0),
                     vec2(before + words.x, words.y.max(ICON)),

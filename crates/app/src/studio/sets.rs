@@ -202,18 +202,28 @@ pub(super) fn thread(ui: &Ui, left_top: Pos2, width: f32, share: f64) {
     }
 }
 
+/// From the middle of a mark to its number, and to what is before it.
+const TO_ITS_NUMBER: f32 = 8.0;
+const BEFORE: f32 = 12.0;
+
 /// What is left to look at among some texts, against what is on the right. Returns the room it takes.
 pub(super) fn marks(ui: &Ui, t: Language, progress: Progress, right_centre: Pos2) -> f32 {
-    const GAP: f32 = 12.0;
     let mut right = right_centre.x;
     for (count, mark) in [(progress.to_review, ring as fn(&Ui, Pos2)), (progress.wrong, warning)] {
         if count > 0 {
-            right -= number(ui, &t.number(count), pos2(right, right_centre.y), theme::SOFT) + 8.0;
+            right -= number(ui, &t.number(count), pos2(right, right_centre.y), theme::SOFT) + TO_ITS_NUMBER;
             mark(ui, pos2(right, right_centre.y));
-            right -= GAP;
+            right -= BEFORE;
         }
     }
     right_centre.x - right
+}
+
+/// The room that they take, before they are drawn.
+fn width_of_marks(ui: &Ui, t: Language, progress: Progress) -> f32 {
+    let counts = [progress.to_review, progress.wrong].into_iter().filter(|&count| count > 0);
+    let width = |count| widgets::width_of(ui, theme::small_figures(ui, &t.number(count), theme::SOFT));
+    counts.map(|count| width(count) + TO_ITS_NUMBER + BEFORE).sum()
 }
 
 /// Something is wrong here.
@@ -274,14 +284,6 @@ impl Entry {
         });
         widgets::line_back(ui, &response, is_current);
         let middle = rect.center().y;
-        let mut right = rect.right() - 26.0;
-        if state.is_some() {
-            number(ui, &share, pos2(right, middle), theme::FAINT);
-            right -= percent_width(ui) + GAP;
-        } else {
-            right -= number(ui, &share, pos2(right, middle), theme::BAD) + GAP;
-        }
-        right -= marks(ui, t, progress, pos2(right, middle));
         let left = rect.left() + if is_inside { 24.0 } else { 8.0 };
         let text = match (is_inside, is_current) {
             (true, false) => theme::body(&name),
@@ -289,6 +291,20 @@ impl Entry {
             (false, _) => theme::strong(&name),
         };
         let text = WidgetText::from(text);
+        let has_marks = progress.to_review + progress.wrong > 0;
+        let mut right = rect.right() - 26.0;
+        if state.is_some() {
+            let room = percent_width(ui) + GAP;
+            let wanted = widgets::width_of(ui, text.clone()) + width_of_marks(ui, t, progress);
+            // In a narrow list, the name and what is left to look at tell more than the translated part.
+            if !has_marks || left + wanted <= right - room {
+                number(ui, &share, pos2(right, middle), theme::FAINT);
+                right -= room;
+            }
+        } else {
+            right -= number(ui, &share, pos2(right, middle), theme::BAD) + GAP;
+        }
+        right -= marks(ui, t, progress, pos2(right, middle));
         let text = text.into_galley(ui, Some(TextWrapMode::Truncate), (right - left).max(0.0), TextStyle::Body);
         let is_cut = text.elided;
         ui.painter().galley(pos2(left, middle - text.size().y / 2.0), text, theme::TEXT);
@@ -297,6 +313,45 @@ impl Entry {
             arrow.paint(ui.painter(), rect.right_center() - vec2(13.0, 0.0), theme::FAINT);
         }
         theme::focus_ring_inside(ui, &response, theme::INSIDE);
-        if is_cut { widgets::show_name(response, &words) } else { response }
+        // The marks are signs: their words tell what they count.
+        if is_cut || has_marks { widgets::show_name(response, &words) } else { response }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use eframe::egui::Shape;
+    use egui_kittest::Harness;
+    use sgp_engine::Coverage;
+
+    use super::*;
+
+    /// What is written on a line of a list.
+    fn written(width: f32, name: &str, [to_review, wrong]: [usize; 2]) -> Vec<String> {
+        let coverage = Coverage { translated: 1, total: 2 };
+        let show = |ui: &mut Ui| {
+            ui.set_width(width);
+            let state = Some(Progress { coverage, to_review, wrong });
+            let entry = Entry { name: name.into(), state, is_inside: true, is_current: false, is_open: None };
+            entry.show(ui, Language::English, ("line", 0));
+        };
+        let window = Harness::builder().with_size(vec2(500.0, 100.0)).with_context_setup(theme::install);
+        let mut window = window.build_ui(show);
+        window.run_steps(2);
+        let texts = window.output().shapes.iter().filter_map(|shape| match &shape.shape {
+            Shape::Text(text) if text.galley.elided => Some("…".into()),
+            Shape::Text(text) => Some(text.galley.text().to_owned()),
+            _ => None,
+        });
+        texts.collect()
+    }
+
+    /// Where an agent has left hundreds of texts to review, their number and their file say more than the rest.
+    #[test]
+    fn a_narrow_list_keeps_its_names() {
+        assert_eq!(written(400.0, "SG00_01", [540, 12]), ["50%", "540", "12", "!", "SG00_01"]);
+        assert_eq!(written(200.0, "SG00_01", [540, 12]), ["540", "12", "!", "SG00_01"]);
+        assert_eq!(written(200.0, "SG00_01", [0, 0]), ["50%", "SG00_01"]);
+        assert_eq!(written(200.0, "A chapter with a long name", [0, 0]), ["50%", "…"]);
     }
 }

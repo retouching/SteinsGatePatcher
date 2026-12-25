@@ -5,11 +5,11 @@ use std::time::Duration;
 
 use eframe::egui::accesskit::Node;
 use eframe::egui::emath::easing;
-use eframe::egui::text::{LayoutJob, TextWrapping};
+use eframe::egui::text::LayoutJob;
 use eframe::egui::{
-    Align, Color32, Event, FontId, Frame, Id, Key, Label, LayerId, Layout, Margin, Order, Popup, Rect, RectAlign,
-    Response, RichText, Role, ScrollArea, Sense, Stroke, StrokeKind, TextStyle, TextWrapMode, Ui, UiBuilder, Vec2,
-    WidgetText, lerp, pos2, vec2,
+    Align, Align2, Color32, Event, FontId, Frame, Id, Key, Label, LayerId, Layout, Margin, Order, Popup, Rect,
+    RectAlign, Response, RichText, Role, ScrollArea, Sense, Stroke, StrokeKind, TextStyle, TextWrapMode, Ui, UiBuilder,
+    Vec2, WidgetText, lerp, pos2, vec2,
 };
 use sgp_engine::{Error, Info, Location, Report, State};
 
@@ -25,18 +25,22 @@ use crate::theme;
 use crate::update;
 use crate::widgets::{self, Choices, INSET, Icon, Way, case_front, lamp, page, within, within_color};
 
-/// Room on the sides of the window.
-const SIDE: f32 = 24.0;
+/// Room on the sides of the window: a share of it, between these two.
+const SIDE: f32 = 0.025;
+const SIDES: [f32; 2] = [16.0, 24.0];
 /// Width from which the content stops growing with the window.
 const WIDEST: f32 = 1400.0;
 /// Width under which the titles are smaller.
 const NARROW: f32 = 850.0;
 const FOOTER: f32 = 52.0;
-/// Width of the list of translations, height of its title and of its lines.
+/// Width of the list of translations, which is a share of a narrow window, height of its title and of its lines.
 const LIST: f32 = 290.0;
+const SHARE: f32 = 0.375;
 const HEADER: f32 = 56.0;
 const ROW: f32 = 54.0;
 const ROW_GAP: f32 = 2.0;
+/// Height of a line of the title of a translation.
+const TITLE: f32 = 23.0;
 /// Room for the button that closes a message, after its title.
 const CROSS: f32 = 48.0;
 /// Height that is enough for a translation. What the window has left goes to the tubes.
@@ -45,8 +49,8 @@ const ENOUGH: f32 = 384.0;
 const LEAST: f32 = HEADER + 3.0 * (ROW + ROW_GAP) + 8.0;
 /// Width of the texts to read: the eye loses its place in longer lines.
 const READABLE: f32 = 520.0;
-/// The window when it opens.
-pub const USUAL: Vec2 = vec2(980.0, 720.0);
+/// The window when it opens: a translation shows whole.
+pub const USUAL: Vec2 = vec2(980.0, 750.0);
 /// Under this size, the content scrolls: nothing would be left of it otherwise.
 pub const SMALLEST: Vec2 = vec2(640.0, 420.0);
 
@@ -257,7 +261,7 @@ impl View<'_> {
         } else if found.translations.is_empty() {
             self.no_translation(ui, panel);
         } else {
-            let (list, details) = panel.split_left_right_at_x((panel.left() + LIST.min(panel.width() * 0.36)).round());
+            let (list, details) = panel.split_left_right_at_x((panel.left() + LIST.min(panel.width() * SHARE)).round());
             within_color(ui, list, theme::WELL, |ui| self.list(ui));
             within_color(ui, details, theme::WELL, |ui| self.details(ui));
             ui.painter().vline(list.right() + 0.5, panel.y_range().shrink(1.0), (1.0, theme::LINE));
@@ -299,8 +303,7 @@ impl View<'_> {
         let letters = largest(ui, &title, (place.size, title_room), color, app.work().is_some());
         let middle = area.left_top() + vec2(0.0, place.title);
         // What went wrong is in the last words of a long title, which go on a second line.
-        let wrap = TextWrapping { max_width: title_room.max(0.0), max_rows: 2, ..TextWrapping::default() };
-        let letters = ui.painter().layout_job(LayoutJob { wrap, ..letters });
+        let letters = widgets::balanced(ui, &letters, title_room, 2);
         let size = letters.size();
         let more = (size.y - size.y / letters.rows.len().max(1) as f32).round();
         let start = middle - vec2(0.0, (size.y - more) / 2.0);
@@ -443,6 +446,8 @@ impl View<'_> {
         Choices::show(ui, (Id::unique("translations"), area), (Role::ListBox, t.translations()), |ui, group| {
             ui.data_mut(|data| data.insert_temp(app::list_of_translations(), group.id()));
             let moved = group.moved(ui, selected, list.len(), Way::Down);
+            // In the middle of the margin.
+            ui.spacing_mut().scroll.bar_outer_margin = -5.5;
             ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = ROW_GAP;
                 for (number, (location, info)) in list.iter().enumerate() {
@@ -535,15 +540,22 @@ impl View<'_> {
             self.app.report(location).and_then(|report| report.as_ref().ok()).map(|report| &report.problems[..]);
         let mut facts = vec![language::own_name(&info.language).to_owned(), t.version(&info.version)];
         facts.extend((!info.authors.is_empty()).then(|| t.by(&info.authors)));
-        ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-            if let Some(problems) = problems.filter(|problems| !problems.is_empty()) {
-                self.button(ui, Button::new(&t.problems(problems.len())), Action::Review);
-            }
-            ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                let title = ui.add(Label::new(theme::title(&info.name, 17.0)).wrap());
-                widgets::is_a_title(&title, &info.name);
-                ui.add(Label::new(theme::body(facts.join(" · "))).wrap());
-            });
+        let mut room = ui.available_width();
+        if let Some(problems) = problems.filter(|problems| !problems.is_empty()) {
+            let words = t.problems(problems.len());
+            let button = Button::new(&words);
+            room -= button.width(ui) + ui.spacing().item_spacing.x;
+            // In the middle of the first line of the title, which does not move for it.
+            let line = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), TITLE));
+            let size = vec2(button.width(ui), button::HEIGHT);
+            let place = Align2::RIGHT_CENTER.align_size_within_rect(size, line);
+            self.button(&mut ui.new_child(UiBuilder::new().max_rect(place)), button, Action::Review);
+        }
+        ui.scope(|ui| {
+            ui.set_max_width(room);
+            let title = ui.add(Label::new(theme::title(&info.name, 17.0)).wrap());
+            widgets::is_a_title(&title, &info.name);
+            ui.add(Label::new(theme::body(facts.join(" · "))).wrap());
         });
         if !info.description.is_empty() {
             ui.add_space(4.0);
@@ -842,7 +854,9 @@ fn drop_here(ui: &Ui, title: &str, help: &str) {
 
 /// The middle of the case, where the content is.
 fn content(case: Rect) -> Rect {
-    let width = (case.width() - 2.0 * SIDE).min(WIDEST);
+    let [smallest, usual] = SIDES;
+    let side = (case.width() * SIDE).round().clamp(smallest, usual);
+    let width = (case.width() - 2.0 * side).min(WIDEST);
     Rect::from_center_size(case.center(), vec2(width, case.height()))
 }
 

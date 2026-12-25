@@ -849,9 +849,13 @@ pub fn width_of(ui: &Ui, text: impl Into<WidgetText>) -> f32 {
 /// A text on a few lines at most, that ends with `…` if it is longer. The lines are about as long as each
 /// other: a word alone on the last one looks lost.
 pub fn lines_of(ui: &Ui, text: RichText, width: f32, most: usize) -> Arc<Galley> {
-    let job = WidgetText::from(text).into_layout_job(ui.style(), TextStyle::Body.into(), Align::Min);
+    balanced(ui, &WidgetText::from(text).into_layout_job(ui.style(), TextStyle::Body.into(), Align::Min), width, most)
+}
+
+/// The same for a text that already has its letters.
+pub fn balanced(ui: &Ui, job: &LayoutJob, width: f32, most: usize) -> Arc<Galley> {
     let lay = |width: f32| {
-        let mut job = LayoutJob::clone(&job);
+        let mut job = LayoutJob::clone(job);
         (job.wrap.max_width, job.wrap.max_rows) = (width, most);
         ui.painter().layout_job(job)
     };

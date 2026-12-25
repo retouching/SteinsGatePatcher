@@ -203,19 +203,22 @@ fn scripts_of_the_phone() -> [(&'static str, Vec<u8>); 3] {
 
 /// The same game, with a phone, a glossary and message boards.
 pub fn game_with_a_phone(folder: &Folder) -> crate::Game {
-    make(folder, &scripts_of_the_phone())
+    make(folder, "I open the door.", &scripts_of_the_phone())
 }
 
 /// A folder that looks like the game, with one scene, one font and one picture.
 pub fn game(folder: &Folder) -> crate::Game {
-    make(folder, &[])
+    make(folder, "I open the door.", &[])
 }
 
-fn make(folder: &Folder, others: &[(&str, Vec<u8>)]) -> crate::Game {
-    let scene = script(
-        &[(0, stage(3))],
-        &[dialogue("Rintaro", "“Who is it?”"), dialogue("", "I open the door."), dialogue("Mayuri", "“Me.”")],
-    );
+/// The same game, whose second text is another one.
+pub fn game_that_says(folder: &Folder, text: &str) -> crate::Game {
+    make(folder, text, &[])
+}
+
+fn make(folder: &Folder, text: &str, others: &[(&str, Vec<u8>)]) -> crate::Game {
+    let texts = [dialogue("Rintaro", "“Who is it?”"), dialogue("", text), dialogue("Mayuri", "“Me.”")];
+    let scene = script(&[(0, stage(3))], &texts);
     let system = system_script();
     let files = [("SG00_01.SCX", &scene[..]), ("_SYSTEM.SCX", &system)];
     let files: Vec<_> = files.into_iter().chain(others.iter().map(|(name, script)| (*name, &script[..]))).collect();

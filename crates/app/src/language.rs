@@ -30,7 +30,7 @@ macro_rules! texts {
         }
 
         #[cfg(test)]
-        const TEXTS: &[[&str; 2]] = &[$([$english, $french]),*];
+        pub const TEXTS: &[[&str; 2]] = &[$([$english, $french]),*];
     };
 }
 
@@ -166,20 +166,20 @@ texts! {
         "Une adresse reste telle quelle\u{a0}: partez de l’original.";
     former: "The game used to say:", "Avant, le jeu disait :";
     next: "Next", "Suivant";
-    next_help: "Enter or Ctrl + ↓\nCtrl + ↑: previous text\nShift + Enter: new line",
-        "Entrée ou Ctrl + ↓\nCtrl + ↑\u{a0}: texte précédent\nMaj + Entrée\u{a0}: nouvelle ligne";
+    next_help: "Enter or Ctrl\u{a0}+\u{a0}↓\nCtrl\u{a0}+\u{a0}↑: previous text\nShift\u{a0}+\u{a0}Enter: new line",
+        "Entrée ou Ctrl\u{a0}+\u{a0}↓\nCtrl\u{a0}+\u{a0}↑\u{a0}: texte précédent\nMaj\u{a0}+\u{a0}Entrée\u{a0}: nouvelle ligne";
     last_text: "This is the last text.", "C’est le dernier texte.";
     last_kept: "No text of this filter after this one.", "Aucun texte de ce filtre après celui-ci.";
     last_found: "No text found after this one.", "Aucun texte trouvé après celui-ci.";
     copy_original: "Start from the original", "Partir de l’original";
-    copy_original_help: "Replaces what you wrote with the original, for you to change. Ctrl + Z goes back.",
-        "Remplace ce que vous avez écrit par l’original, à vous de le modifier. Ctrl + Z revient en arrière.";
+    copy_original_help: "Replaces what you wrote with the original, for you to change. Ctrl\u{a0}+\u{a0}Z goes back.",
+        "Remplace ce que vous avez écrit par l’original, à vous de le modifier. Ctrl\u{a0}+\u{a0}Z revient en arrière.";
     insert_tag: "Insert this tag", "Insérer cette balise";
     insert: "Insert", "Insérer";
     tags: "Insert a tag", "Insérer une balise";
     more_tags: "Other tags", "Autres balises";
-    to_review_help: "The game keeps the original as long as this text is to review. Ctrl + Enter accepts it and goes to the next one.",
-        "Le jeu garde l’original tant que ce texte est à revoir. Ctrl + Entrée l’accepte et passe au suivant.";
+    to_review_help: "The game keeps the original as long as this text is to review. Ctrl\u{a0}+\u{a0}Enter accepts it and goes to the next one.",
+        "Le jeu garde l’original tant que ce texte est à revoir. Ctrl\u{a0}+\u{a0}Entrée l’accepte et passe au suivant.";
     accept_help: "The game keeps the original as long as this text is to review. A click accepts it.",
         "Le jeu garde l’original tant que ce texte est à revoir. Un clic l’accepte.";
     write_first: "Write a translation first.", "Écrivez d’abord une traduction.";
@@ -1430,6 +1430,13 @@ mod tests {
         let said = said.chain(others);
         let texts = TEXTS.iter().map(|[_, french]| (*french).to_owned()).chain(said);
         assert_eq!(texts.filter(can_break).collect::<Vec<_>>(), [""; 0]);
+    }
+
+    #[test]
+    fn a_shortcut_stays_on_one_line() {
+        let can_break =
+            |text: &&str| ["Ctrl +", "+ Enter", "+ Entrée", "Shift +", "Maj +"].iter().any(|keys| text.contains(keys));
+        assert_eq!(TEXTS.iter().flatten().copied().filter(can_break).collect::<Vec<_>>(), [""; 0]);
     }
 
     #[test]

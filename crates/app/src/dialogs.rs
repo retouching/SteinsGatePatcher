@@ -19,6 +19,9 @@ use crate::widgets::{self, Answer, Icon, dialog, field};
 
 /// Problems shown in each group. The copied list has them all.
 const MOST_PROBLEMS: usize = 200;
+/// Width of what is read or filled in at a glance, and of the long texts and lists.
+const NARROW: f32 = 540.0;
+const WIDE: f32 = 620.0;
 
 #[derive(Debug, Clone)]
 pub enum Dialog {
@@ -219,7 +222,7 @@ fn show_problems(ui: &Ui, t: Language, problems: &[Problem]) -> bool {
             ui.ctx().copy_text(t.problem_list(problems));
         }
     };
-    dialog(ui, ("problems", &t.problems(problems.len())), 560.0, content, aside, (Button::new(t.close()), None))
+    dialog(ui, ("problems", &t.problems(problems.len())), WIDE, content, aside, (Button::new(t.close()), None))
         .is_none()
 }
 
@@ -292,7 +295,7 @@ fn show_form(ui: &Ui, t: Language, form: &mut Form, studio: Option<&mut Studio>,
     } else {
         (t.details_title(), (Button::new(t.close()), None))
     };
-    let answer = dialog(ui, ("form", title), 520.0, content, aside, answers);
+    let answer = dialog(ui, ("form", title), NARROW, content, aside, answers);
     let is_entered = is_on_a_line && widgets::is_entered(ui);
     let missing = form.missing();
     let goes_on = if let Some(studio) = studio {
@@ -385,7 +388,7 @@ fn show_notes(ui: &Ui, t: Language, studio: &mut Studio) -> bool {
     };
     let aside = |ui: &mut Ui| show_state(ui, Some(state));
     let is_left =
-        dialog(ui, ("notes", t.notes_title()), 620.0, content, aside, (Button::new(t.close()), None)).is_some();
+        dialog(ui, ("notes", t.notes_title()), WIDE, content, aside, (Button::new(t.close()), None)).is_some();
     if is_typed {
         studio.write_notes(notes);
     }
@@ -411,7 +414,7 @@ fn show_other_draft(
     let mut opens_the_draft = false;
     let aside = |ui: &mut Ui| opens_the_draft = ui.add(Button::new(t.open_draft())).clicked();
     let answers = (Button::new(t.cancel()), Some(Button::main(t.start_from_file())));
-    let answer = dialog(ui, ("other draft", t.other_draft()), 520.0, content, aside, answers);
+    let answer = dialog(ui, ("other draft", t.other_draft()), NARROW, content, aside, answers);
     if opens_the_draft {
         actions.push(Action::Edit(draft.clone()));
     } else if answer == Some(Answer::Main) {
@@ -448,7 +451,7 @@ fn show_unsaved(ui: &Ui, t: Language, studio: &mut Studio, actions: &mut Vec<Act
     let mut quits = false;
     let aside = |ui: &mut Ui| quits = ui.add(Button::new(t.quit_anyway())).clicked();
     let answers = (Button::back(t.back_to_the_studio()), Some(Button::main(t.try_again())));
-    let answer = dialog(ui, ("unsaved", title), 520.0, content, aside, answers);
+    let answer = dialog(ui, ("unsaved", title), NARROW, content, aside, answers);
     match answer {
         _ if quits => actions.push(Action::Quit),
         Some(Answer::Main) => actions.push(Action::SaveAndQuit),
@@ -471,8 +474,8 @@ fn show_agent(ui: &Ui, t: Language, folder: &Path) -> bool {
     let content = |ui: &mut Ui| {
         ui.set_width(ui.available_width());
         ui.add(Label::new(theme::body(t.agent_help())).wrap());
-        ui.add_space(6.0);
         for (name, text) in [(t.for_claude_code(), &command), (t.for_other_agents(), &settings)] {
+            ui.add_space(6.0);
             let line = vec2(ui.available_width(), button::HEIGHT);
             ui.allocate_ui_with_layout(line, Layout::right_to_left(Align::Center), |ui| {
                 if button::copy(ui, [t.copy(), t.copied()], name) {
@@ -488,11 +491,10 @@ fn show_agent(ui: &Ui, t: Language, folder: &Path) -> bool {
                 ui.add(Label::new(indented(text)).wrap().selectable(true));
             });
             ui.painter().set(background, Shape::rect_filled(shown.response.rect, theme::RADIUS, theme::WALL_TOP));
-            ui.add_space(6.0);
         }
         None
     };
-    dialog(ui, ("agent", t.agent_title()), 620.0, content, |_| {}, (Button::new(t.close()), None)).is_none()
+    dialog(ui, ("agent", t.agent_title()), WIDE, content, |_| {}, (Button::new(t.close()), None)).is_none()
 }
 
 /// What the program is: its version, the next one, who made it.
@@ -522,6 +524,9 @@ fn show_about(ui: &Ui, t: Language, around: &Around, view: &mut Option<Work>, ac
                 widgets::link(ui, t.what_is_new(), &page);
             }
             widgets::announce(ui, "update", &state, false);
+        } else {
+            // For the outline of the switch.
+            ui.add_space(4.0);
         }
         if widgets::switch(ui, true, t.follow_the_updates(), follows_updates).clicked() {
             follow = Some(Action::Follow(!follows_updates));
@@ -548,7 +553,7 @@ fn show_about(ui: &Ui, t: Language, around: &Around, view: &mut Option<Work>, ac
     let mut reads = false;
     let aside = |ui: &mut Ui| reads = ui.add(Button::new(t.licenses())).clicked();
     let title = format!("{} {}", update::NAME, update::VERSION);
-    let answer = dialog(ui, ("about", &title), 540.0, content, aside, (Button::new(t.close()), main));
+    let answer = dialog(ui, ("about", &title), NARROW, content, aside, (Button::new(t.close()), main));
     if reads {
         *view = Some(Work::Program);
     }
@@ -571,22 +576,44 @@ fn show_licenses(ui: &Ui, t: Language, view: &mut Option<Work>, work: Work) -> b
         let works = [(Work::Program, update::NAME), (Work::Fonts, t.fonts()), (Work::Libraries, t.libraries())];
         chosen = widgets::band(ui, button::HEIGHT, |ui, area| widgets::choice(ui, area, t.licenses(), work, &works));
         let (text, name) = match work {
-            Work::Program => (include_str!("../../../LICENSE"), works[0].1),
-            Work::Fonts => (include_str!("../assets/fonts/LICENSE.txt"), works[1].1),
-            // From `scripts/licenses.py`.
-            Work::Libraries => (include_str!("../assets/licenses.txt"), works[2].1),
+            Work::Program => (in_paragraphs(include_str!("../../../LICENSE")), works[0].1),
+            Work::Fonts => (in_paragraphs(include_str!("../assets/fonts/LICENSE.txt")), works[1].1),
+            // From `scripts/licenses.py`, which writes each paragraph on one line.
+            Work::Libraries => (include_str!("../assets/licenses.txt").to_owned(), works[2].1),
         };
         let height = widgets::room_in_a_dialog(ui) - (ui.cursor().top() - top);
-        Some(widgets::long_text(ui, name, with_titles(text), height.clamp(90.0, 380.0)))
+        Some(widgets::long_text(ui, name, with_titles(&text), height.clamp(90.0, 380.0)))
     };
-    let answer = dialog(ui, ("licenses", t.licenses()), 640.0, content, |_| {}, (Button::back(t.back()), None));
+    let answer = dialog(ui, ("licenses", t.licenses()), WIDE, content, |_| {}, (Button::back(t.back()), None));
     *view = answer.is_none().then(|| chosen.unwrap_or(work));
     true
 }
 
+/// What is before the titles that are in the middle of the line.
+const MIDDLE: &str = "            ";
+
+/// A license whose lines end with the paragraphs, for the window to cut them where it ends.
+fn in_paragraphs(text: &str) -> String {
+    /// Before this length, a line ends where its author wanted.
+    const SHORT: usize = 40;
+    let is_a_title = |line: &str| line.starts_with("# ") || line.starts_with(MIDDLE);
+    // Whose work it is has a line of its own.
+    let is_a_sentence = |line: &str| line.contains(char::is_alphabetic) && !line.starts_with("Copyright");
+    let (mut paragraphs, mut last) = (String::with_capacity(text.len()), "");
+    for line in text.lines() {
+        let words = if is_a_title(line) { line } else { line.trim() };
+        let goes_on = last.len() >= SHORT && !is_a_title(line) && [last, words].into_iter().all(is_a_sentence);
+        if !paragraphs.is_empty() {
+            paragraphs.push(if goes_on { ' ' } else { '\n' });
+        }
+        paragraphs.push_str(words);
+        last = if is_a_title(line) { "" } else { words };
+    }
+    paragraphs
+}
+
 /// A license, whose titles start with `# ` or are in the middle of the line.
 fn with_titles(text: &str) -> LayoutJob {
-    const MIDDLE: &str = "            ";
     let plain = TextFormat::simple(FontId::proportional(13.0), theme::SOFT);
     let title = TextFormat::simple(FontId::new(13.0, theme::medium()), theme::TEXT);
     let mut job = LayoutJob::default();
@@ -661,6 +688,26 @@ mod tests {
         assert_eq!(form.info(), Some(info));
         form.language = "Spanish".into();
         assert_eq!((form.missing(), form.to_save().language.as_str()), (Some(Needed::Language), "French"));
+    }
+
+    #[test]
+    fn a_license_keeps_all_its_words() {
+        for text in [include_str!("../../../LICENSE"), include_str!("../assets/fonts/LICENSE.txt")] {
+            let paragraphs = in_paragraphs(text);
+            assert!(paragraphs.split_whitespace().eq(text.split_whitespace()));
+            assert_eq!(paragraphs.matches("\n\n").count(), text.matches("\n\n").count());
+        }
+        let license = in_paragraphs(include_str!("../../../LICENSE"));
+        assert!(
+            license.contains("\nCopyright (C) 2007 Free Software Foundation, Inc. <https://fsf.org/>\nEveryone is ")
+        );
+        assert!(license.contains("When we speak of free software, we are referring to freedom, not price."));
+        let fonts = in_paragraphs(include_str!("../assets/fonts/LICENSE.txt"));
+        assert!(
+            fonts.contains(
+                "\nPREAMBLE\nThe goals of the Open Font License (OFL) are to stimulate worldwide development"
+            )
+        );
     }
 
     #[test]
