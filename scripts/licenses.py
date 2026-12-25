@@ -19,12 +19,17 @@ LICENSES = {
     "MIT": ("MIT License", "Permission is hereby granted, free of charge", "dealings in the software"),
     "MIT-0": ("MIT No Attribution License", "Permission is hereby granted, free of charge", None),
     "Zlib": ("zlib License", "This software is provided 'as-is'", None),
-    "ISC": ("ISC License", "Permission to use, copy, modify, and/or distribute", None),
+    "ISC": ("ISC License", "Permission to use, copy, modify, and/or distribute", "performance of this software."),
     "BSD-2-Clause": ("BSD 2-Clause License", "Redistribution and use in source and binary forms", None),
     "BSD-3-Clause": ("BSD 3-Clause License", "Redistribution and use in source and binary forms", None),
     "BSL-1.0": ("Boost Software License 1.0", "Permission is hereby granted, free of charge", None),
     "Unicode-3.0": ("Unicode License V3", "NOTICE TO USER:", None),
     "Apache-2.0": ("Apache License 2.0", "Apache License Version 2.0, January 2004", "end of terms and conditions"),
+    "CDLA-Permissive-2.0": (
+        "Community Data License Agreement, Permissive, Version 2.0",
+        "This is the Community Data License Agreement",
+        None,
+    ),
 }
 # What tells apart those that start with the same words.
 MARKS = {
@@ -33,6 +38,8 @@ MARKS = {
     "BSL-1.0": "machine-executable object code",
 }
 RIVALS = {"MIT": ["BSL-1.0"], "MIT-0": ["MIT", "BSL-1.0"], "BSD-2-Clause": ["BSD-3-Clause"]}
+# A library that says whose work it is at the top of each file of its code, next to these words of the license.
+IN_THE_CODE = {"ring": {"Apache-2.0": "Licensed under the Apache License", "ISC": "Permission to use, copy, modify"}}
 # It is in every program written in Rust, and in no list of libraries.
 STANDARD_LIBRARY = ("the standard library of Rust", ("Copyright (c) The Rust Project Contributors",))
 
@@ -68,7 +75,23 @@ def files(package):
     for path in sorted(folder.iterdir()):
         if re.match(r"licen[sc]e|copying|copyright|notice|unlicense", path.name, re.IGNORECASE):
             for file in sorted(path.iterdir()) if path.is_dir() else [path]:
-                yield file.name.upper(), file.read_text(encoding="utf-8", errors="replace")
+                text = file.read_text(encoding="utf-8", errors="replace")
+                yield file.name.upper(), re.sub(r"^// ?", "", text, flags=re.MULTILINE)
+
+
+def authors_of_the_code(package, license):
+    """One notice for each author, from their first year to their last, when a library has them in its code."""
+    words = IN_THE_CODE.get(package["name"], {}).get(license)
+    years = defaultdict(set)
+    for path in sorted(Path(package["manifest_path"]).parent.rglob("*")) if words else []:
+        if path.suffix not in {".c", ".h", ".inl", ".pl", ".rs", ".S"}:
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if words in text:
+            for start, author in re.findall(r"copyright(?: \(c\))? (\d[\d, -]+) (.+)", text, re.IGNORECASE):
+                years[re.sub(r"[ */]+$", "", author)].update(re.findall(r"\d{4}", start))
+    spans = {author: "-".join(sorted({min(found), max(found)})) for author, found in years.items()}
+    return "\n".join(f"Copyright {spans[author]} {author}" for author in sorted(spans))
 
 
 def plain(text):
@@ -111,6 +134,7 @@ def notices(package, texts):
 
 def shown(text):
     """The paragraphs of a text, each on one line: the window cuts them where it ends."""
+    text = re.sub(r"^#+ ", "", text, flags=re.MULTILINE)
     items = re.sub(r"\n(?=\s*(?:\*|-|\d+\.|\([a-z]\)) )", "\n\n", text)
     return "\n\n".join(" ".join(paragraph.split()) for paragraph in re.split(r"\n\s*\n", items))
 
@@ -127,7 +151,8 @@ def main():
                 text, words = found[0]
                 key = (license, plain(words))
                 texts.setdefault(key, words)
-                works[key][notices(package, [text.split(words[:40])[0], *about])].append(name)
+                above = authors_of_the_code(package, license) or text.split(words[:40])[0]
+                works[key][notices(package, [above, *about])].append(name)
             else:
                 alone.append((license, name, notices(package, about)))
     name, notice = STANDARD_LIBRARY

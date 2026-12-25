@@ -1,12 +1,21 @@
-//! The program as an agent starts it: requests on its input, answers on its output.
+//! The program as other programs start it.
 
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
 
 use sgp_engine::testing::{self, Folder};
 
+/// The version that comes before this one only leaves its place if it knows the answer.
 #[test]
-fn answers_on_its_output() {
+fn says_its_version() {
+    let answer = Command::new(env!("CARGO_BIN_EXE_SteinsGatePatcher")).arg("--version").output().unwrap();
+    let words = String::from_utf8(answer.stdout).unwrap();
+    assert_eq!(words.trim(), format!("SteinsGatePatcher {}", env!("CARGO_PKG_VERSION")));
+}
+
+/// An agent writes requests on its input, and reads the answers on its output.
+#[test]
+fn answers_an_agent() {
     let folder = Folder::temporary();
     let game = testing::game(&folder);
     let translation = testing::translation(&folder, "Esperanto", "");

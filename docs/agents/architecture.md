@@ -78,12 +78,13 @@ An archive of the game is only replaced by renaming a complete file over it. An 
 | `studio` | The state of the studio. Its submodules draw it: `view` (bar, screen), `parts` (Dialogue, Menus…), `sets` (chapters and scenes), `menus` (the cards), `texts`, `pictures` |
 | `studio/viewer` | A thread that draws the screen, the cards and the thumbnails |
 | `dialogs`, `widgets` | What opens in the middle of the window, and the parts that several pages share |
-| `task` | One worker thread, one job at a time: `Look`, `Check`, `Install`, `Restore`, `Create`, `Unpack`, `Edit` |
+| `task` | One worker thread, one job at a time: `Look`, `Check`, `Install`, `Restore`, `Create`, `Unpack`, `Edit`, `Update` |
 | `meter`, `nixie` | The divergence meter that shows the translated share |
 | `theme` | Colors, fonts, buttons |
 | `language` | Every text, in English and French |
 | `system` | File choosers, file manager, drag and drop, wish for less motion |
 | `config` | Settings, and the locks |
+| `update` | The next version of the program: finds it, downloads it and puts it in the place of this one |
 | `mcp` | The tools for agents |
 
 The window does not repaint when nothing moves. The tubes are drawn once by threads, then shown as textures. When the system asks for less motion, `theme::calm` stops the animations.
@@ -108,6 +109,22 @@ The bright orange belongs to the tubes, the bars, what is translated or installe
 - `announce` tells what changes by itself: the state of the game, a message, the number of results
 - `dialog` keeps the keyboard until it closes, and gives it back
 - A control drawn by hand needs a name (`widget_info`) and `theme::touched`, for its color and the hand of the mouse
+
+### Next version of the program
+
+`update.rs` asks `api.github.com` for the latest release 2 seconds after the window opens, unless the settings have `ignores_updates`. A debug build only asks when someone clicks. It is the only request that the program makes without a click.
+
+`install` downloads the file next to the program, compares its size and its SHA-256 with what GitHub says of it, and runs it with `--version`. If it gives the right answer, it takes the place of the program. Windows does not replace the file of a program that runs, so this file becomes `SteinsGatePatcher.<version>.old.exe`, and the next start removes it. Then the window closes like for a click on its cross, and `on_exit` starts the new program.
+
+A file named `SteinsGatePatcher.<version>.…` becomes `SteinsGatePatcher`, or `SteinsGatePatcher.exe`. Any other name stays.
+
+The versions that are already out expect this from the next ones. Without it, their users get no more updates:
+
+- a tag like `v1.2.3`, and releases that are not marked as prereleases
+- the names of the files, as in [building.md](building.md#release)
+- the answer `SteinsGatePatcher 1.2.3` to `--version`
+
+Windows gives the TLS, the certificates and the proxy. On Linux they are in the program, with rustls and `ring`.
 
 ## Agents
 

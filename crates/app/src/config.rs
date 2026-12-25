@@ -20,6 +20,8 @@ pub struct Config {
     pub game: Option<PathBuf>,
     /// Translations added by the player: files, and the folders where some are written.
     pub translations: Vec<PathBuf>,
+    /// The program does not look for its next version when it opens.
+    pub ignores_updates: bool,
     /// What the program was asked to open while its window was already there. The window takes it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     given: Vec<PathBuf>,
@@ -173,7 +175,7 @@ impl Turns {
 
 /// Held while the program is open. Two of them would write the same files.
 pub struct Lock {
-    _file: Option<File>,
+    file: Option<File>,
 }
 
 impl Lock {
@@ -183,8 +185,13 @@ impl Lock {
         match file.as_ref().map(File::try_lock) {
             Some(Err(TryLockError::WouldBlock)) => None,
             // Without a place for the lock, the program still has to work.
-            _ => Some(Self { _file: file }),
+            _ => Some(Self { file }),
         }
+    }
+
+    /// Lets another window open while this one closes.
+    pub fn free(&mut self) {
+        self.file = None;
     }
 }
 

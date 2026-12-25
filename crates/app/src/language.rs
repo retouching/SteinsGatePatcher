@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use sgp_engine::{Error, MenuKind, Mistake, Problem, ProblemKind, Section, is_held};
 
 use crate::system::Choice;
+use crate::update::{Failure, Release, Update};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -68,8 +69,7 @@ texts! {
     a_draft: "draft", "brouillon";
     unreadable: "Unreadable", "Illisible";
     too_recent: "Update SteinsGatePatcher", "Mettez SteinsGatePatcher à jour";
-    get_the_latest: "Download the latest version of SteinsGatePatcher",
-        "Télécharger la dernière version de SteinsGatePatcher";
+    update_the_program: "Update SteinsGatePatcher", "Mettre SteinsGatePatcher à jour";
     installed: "Installed", "Installée";
 
     install: "Install", "Installer";
@@ -104,8 +104,17 @@ texts! {
     about_help: "© 2026 retouching. You can copy, change and share this program under its license, the GNU AGPL version 3. It comes without any warranty.",
         "© 2026 retouching. Vous pouvez copier, modifier et partager ce programme selon sa licence, la GNU AGPL version 3. Il est fourni sans aucune garantie.";
     source_code: "Source code", "Code source";
-    latest_version: "Latest version", "Dernière version";
+    new_version: "New version", "Nouvelle version";
+    what_is_new: "What is new", "Nouveautés";
+    look_for_updates: "Look for a new version", "Chercher une nouvelle version";
+    follow_the_updates: "Look for new versions when the program opens", "Chercher les nouvelles versions à l’ouverture";
+    update_and_restart: "Update and restart", "Mettre à jour et redémarrer";
+    restart: "Restart", "Redémarrer";
+    downloading: "Downloading", "Téléchargement";
+    download_page: "Download page", "Page de téléchargement";
     licenses: "Licenses", "Licences";
+    read_the_licenses: "Licenses…", "Licences…";
+    back: "Back", "Retour";
     fonts: "Fonts", "Polices";
     libraries: "Libraries", "Bibliothèques";
     pictures: "Pictures", "Images";
@@ -378,6 +387,65 @@ impl Language {
 
     pub fn version(self, version: &str) -> String {
         format!("version\u{A0}{version}")
+    }
+
+    /// What is known of the next version of the program.
+    pub fn update_state(self, update: &Update) -> Option<String> {
+        let words = match (update, self) {
+            (Update::Unknown, _) => return None,
+            (Update::Looking(_), English) => "Looking for a new version…",
+            (Update::Looking(_), French) => "Recherche d’une nouvelle version…",
+            (Update::Latest, English) => "This is the latest version.",
+            (Update::Latest, French) => "C’est la dernière version.",
+            (Update::Unreachable, English) => "GitHub does not answer. Check your connection.",
+            (Update::Unreachable, French) => "GitHub ne répond pas. Vérifiez votre connexion.",
+            (Update::Out(Release { version, .. }), English) => return Some(format!("Version\u{A0}{version} is out.")),
+            (Update::Out(Release { version, .. }), French) => {
+                return Some(format!("La version\u{A0}{version} est sortie."));
+            }
+            (Update::InPlace { version, .. }, English) => {
+                return Some(format!("Version\u{A0}{version} is ready. It opens after a restart."));
+            }
+            (Update::InPlace { version, .. }, French) => {
+                return Some(format!("La version\u{A0}{version} est prête. Elle s’ouvrira au redémarrage."));
+            }
+        };
+        Some(words.to_owned())
+    }
+
+    /// Why the next version of the program did not take its place, and what to do.
+    pub fn update_failure(self, failure: &Failure) -> [String; 2] {
+        let title = match self {
+            English => "SteinsGatePatcher was not updated",
+            French => "SteinsGatePatcher n’a pas été mis à jour",
+        };
+        let help = match (failure, self) {
+            (Failure::Folder(path, error), _) if kind_of(error) == ErrorKind::PermissionDenied => {
+                let folder = short(path.parent().unwrap_or(path));
+                match self {
+                    English => format!("Its folder is protected: {folder}. Download the new version yourself."),
+                    French => {
+                        format!("Son dossier est protégé\u{A0}: {folder}. Téléchargez vous-même la nouvelle version.")
+                    }
+                }
+            }
+            (Failure::Folder(path, error), _) => self.refusal(path, error),
+            (Failure::Offline | Failure::Cancelled, English) => {
+                "GitHub does not answer. Check your connection, then try again.".to_owned()
+            }
+            (Failure::Offline | Failure::Cancelled, French) => {
+                "GitHub ne répond pas. Vérifiez votre connexion, puis réessayez.".to_owned()
+            }
+            (Failure::Damaged, English) => "What came is not the right file. Try again.".to_owned(),
+            (Failure::Damaged, French) => "Le fichier reçu n’est pas le bon. Réessayez.".to_owned(),
+            (Failure::Broken, English) => {
+                "The new version does not start on this computer. You still have this one.".to_owned()
+            }
+            (Failure::Broken, French) => {
+                "La nouvelle version ne démarre pas sur cet ordinateur. Vous gardez celle-ci.".to_owned()
+            }
+        };
+        [title.to_owned(), help]
     }
 
     pub fn problems(self, count: usize) -> String {
@@ -1212,6 +1280,13 @@ mod tests {
         let said = errors.iter().flat_map(|error| {
             [French.error(error), French.error_in_the_studio(error), French.export_failure(error).concat()]
         });
+        let failures = [
+            Failure::Offline,
+            Failure::Damaged,
+            Failure::Folder("a/b".into(), ErrorKind::PermissionDenied.into()),
+            Failure::Broken,
+        ];
+        let said = said.chain(failures.iter().map(|failure| French.update_failure(failure).concat()));
         let texts = TEXTS.iter().map(|[_, french]| (*french).to_owned()).chain(said);
         assert_eq!(texts.filter(can_break).collect::<Vec<_>>(), [""; 0]);
     }

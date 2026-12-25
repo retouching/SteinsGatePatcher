@@ -23,15 +23,10 @@ pub fn within<R>(ui: &mut Ui, area: Rect, add: impl FnOnce(&mut Ui) -> R) -> R {
     ui.scope_builder(UiBuilder::new().max_rect(area), add).inner
 }
 
-/// Adds content in the next part of a column. It keeps its height, whatever is in it.
+/// Adds content in the next part of a column. What is in it can go over its edges: the rest does not move.
 pub fn band<R>(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui, Rect) -> R) -> R {
-    let room = vec2(ui.available_width(), height);
-    let band = ui.allocate_ui(room, |ui| {
-        ui.set_min_size(room);
-        let area = ui.max_rect();
-        add(ui, area)
-    });
-    band.inner
+    let (_, area) = ui.allocate_space(vec2(ui.available_width(), height));
+    add(&mut ui.new_child(UiBuilder::new().max_rect(area)), area)
 }
 
 /// The same over another color: what scrolls fades into it where it is cut.

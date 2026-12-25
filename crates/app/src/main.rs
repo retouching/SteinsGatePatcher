@@ -15,6 +15,7 @@ mod task;
 #[cfg(test)]
 mod tests;
 mod theme;
+mod update;
 mod view;
 mod widgets;
 
@@ -25,11 +26,17 @@ use eframe::egui::{Context, Event, Ui, ViewportBuilder};
 use crate::app::App;
 use crate::config::{Config, Lock};
 use crate::language::Language;
+use crate::update::{NAME, VERSION};
 
 const ICON: &[u8] = include_bytes!("../assets/icon/icon.png");
 
 fn main() -> eframe::Result {
     let mut arguments = std::env::args_os().skip(1).peekable();
+    // A version that takes the place of another one is asked this first.
+    if arguments.next_if(|first| first == "--version").is_some() {
+        println!("{NAME} {VERSION}");
+        return Ok(());
+    }
     if arguments.next_if(|first| first == "mcp").is_some() {
         mcp::serve(arguments.next().map(PathBuf::from));
         return Ok(());
@@ -37,14 +44,14 @@ fn main() -> eframe::Result {
     // What the file manager opens with the program.
     let given: Vec<_> = arguments.filter_map(|path| std::path::absolute(path).ok()).collect();
     let viewport = ViewportBuilder::default()
-        .with_title("SteinsGatePatcher")
+        .with_title(NAME)
         .with_app_id("steins-gate-patcher")
         .with_icon(eframe::icon_data::from_png_bytes(ICON).unwrap_or_default())
         .with_inner_size([980.0, 720.0])
         .with_min_inner_size(view::SMALLEST);
     let options = eframe::NativeOptions { viewport, system_font_fallback: false, ..Default::default() };
     eframe::run_native(
-        "SteinsGatePatcher",
+        NAME,
         options,
         Box::new(|creation| {
             theme::install(&creation.egui_ctx);
@@ -53,24 +60,25 @@ fn main() -> eframe::Result {
             if let Some(window) = creation.winit_window() {
                 theme::paint_title_bar(window);
             }
-            Ok(Box::new(Window::open(given)))
+            Ok(Box::new(Window::open(&creation.egui_ctx, given)))
         }),
     )
 }
 
 enum Window {
-    App(Box<App>, #[expect(dead_code, reason = "held until the end")] Lock),
+    App(Box<App>, Lock),
     /// Another window of the program is open. It may have been given something to open.
     Second(Language, bool),
 }
 
 impl Window {
-    fn open(given: Vec<PathBuf>) -> Self {
+    fn open(ctx: &Context, given: Vec<PathBuf>) -> Self {
         let mut config = Config::load();
         match Lock::take() {
             Some(lock) => {
                 let mut app = App::new(config);
                 app.receive(given);
+                app.follow_the_updates(ctx);
                 Self::App(Box::new(app), lock)
             }
             None => {
@@ -93,7 +101,7 @@ impl eframe::App for Window {
             Self::App(app, _) => app.update(ctx),
             Self::Second(_, has_given) if is_back => {
                 let had_given = *has_given;
-                *self = Self::open(Vec::new());
+                *self = Self::open(ctx, Vec::new());
                 if let Self::Second(_, has_given) = self {
                     *has_given = had_given;
                 }
@@ -110,6 +118,16 @@ impl eframe::App for Window {
                 app.start_next(ui.ctx());
             }
             Self::Second(language, has_given) => view::already_open(ui, *language, *has_given),
+        }
+    }
+
+    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        if let Self::App(app, lock) = self
+            && let Some(program) = app.next.take()
+        {
+            // The next version would find this window still open.
+            lock.free();
+            update::start(&program);
         }
     }
 }

@@ -9,6 +9,7 @@ use eframe::egui::Context;
 use sgp_engine::{self as engine, Error, Game, Info, Location, Progress, Project, Report, Snapshot, State};
 
 use crate::config::Config;
+use crate::update::{self, Failure, Release};
 
 #[derive(Debug, Clone)]
 pub enum Job {
@@ -23,6 +24,8 @@ pub enum Job {
     Unpack(Game, Location, PathBuf),
     /// Opens the translation of a folder.
     Edit(Game, PathBuf),
+    /// Puts the next version of the program in the place of this one, which is this file.
+    Update(Release, PathBuf),
 }
 
 /// What the computer holds.
@@ -44,12 +47,15 @@ pub struct Outcome {
     pub found: Option<Found>,
     /// The translation that was opened.
     pub project: Option<Project>,
+    /// Where the next version of the program is, once it has taken the place of this one.
+    pub update: Option<Result<PathBuf, Failure>>,
 }
 
 struct Answer {
     result: Result<Report, Error>,
     found: Option<Found>,
     project: Option<Project>,
+    update: Option<Result<PathBuf, Failure>>,
 }
 
 pub struct Task {
@@ -80,12 +86,19 @@ impl Task {
         self.progress.cancel();
     }
 
+    /// Whether it can be left as it is once it is cancelled. The network can be slow to answer.
+    pub fn is_a_download(&self) -> bool {
+        matches!(self.job, Job::Update(..)) && update::is_downloading(&self.progress)
+    }
+
     pub fn outcome(&self) -> Option<Outcome> {
         let job = self.job.clone();
         Some(match self.answer.try_recv() {
-            Ok(Answer { result, found, project }) => Outcome { job, result: Some(result), found, project },
+            Ok(Answer { result, found, project, update }) => {
+                Outcome { job, result: Some(result), found, project, update }
+            }
             Err(TryRecvError::Empty) => return None,
-            Err(TryRecvError::Disconnected) => Outcome { job, result: None, found: None, project: None },
+            Err(TryRecvError::Disconnected) => Outcome { job, result: None, found: None, project: None, update: None },
         })
     }
 }
@@ -99,15 +112,18 @@ impl Drop for Wake {
 }
 
 fn run(job: &Job, config: &Config, progress: &Progress) -> Answer {
-    let alone = |result| Answer { result, found: None, project: None };
+    let alone = |result| Answer { result, found: None, project: None, update: None };
     let opened = |project: Result<Project, Error>| match project {
-        Ok(project) => Answer { result: Ok(Report::default()), found: None, project: Some(project) },
+        Ok(project) => Answer { project: Some(project), ..alone(Ok(Report::default())) },
         Err(error) => alone(Err(error)),
     };
-    // An agent can be at work in the same folder.
-    let _turn = match config.turns().game(progress) {
-        Ok(turn) => turn,
-        Err(error) => return alone(Err(error)),
+    // An agent can be at work in the folder of the game. The network can be slow, and must not make it wait.
+    let _turn = match job {
+        Job::Update(..) => None,
+        _ => match config.turns().game(progress) {
+            Ok(turn) => Some(turn),
+            Err(error) => return alone(Err(error)),
+        },
     };
     let result = match job {
         Job::Look => Ok(Report::default()),
@@ -121,6 +137,10 @@ fn run(job: &Job, config: &Config, progress: &Progress) -> Answer {
             return opened(unpacked.and_then(|()| Project::open(game, folder, progress)));
         }
         Job::Edit(game, folder) => return opened(Project::open(game, folder, progress)),
+        Job::Update(release, program) => {
+            let update = update::install(release, program, progress);
+            return Answer { update: Some(update), ..alone(Ok(Report::default())) };
+        }
         Job::Install(game, translation, info) => engine::install(game, translation, info, progress),
         Job::Restore(game) => engine::restore(game).map(|()| Report::default()),
     };
@@ -136,7 +156,7 @@ fn run(job: &Job, config: &Config, progress: &Progress) -> Answer {
         locations.filter_map(|location| Some((location.clone(), Snapshot::of_a_check(game, location).ok()?))).collect()
     };
     let seen = game.as_ref().map_or_default(look);
-    Answer { result, found: Some(Found { game, state, translations, seen }), project: None }
+    Answer { found: Some(Found { game, state, translations, seen }), ..alone(result) }
 }
 
 /// Whether the name of a file is that of a translation.

@@ -13,13 +13,14 @@ use eframe::egui::{
 use sgp_engine::{Error, Info, Location, Report, State};
 
 use crate::app::{self, Action, App, Notice, compare, is_same, is_same_version};
-use crate::dialogs;
+use crate::dialogs::{self, Around};
 use crate::language::{self, Language};
 use crate::meter::Meter;
 use crate::studio::{self, Part};
 use crate::system::{self, Choice};
 use crate::task::{Found, Job};
 use crate::theme::{self, Kind};
+use crate::update;
 use crate::widgets::{self, Choices, INSET, Icon, Way, case_front, lamp, page, within, within_color};
 
 /// Room on the sides of the window.
@@ -120,7 +121,9 @@ impl App {
         if let Some(mut dialog) = self.dialog.take() {
             let report = self.selected.as_ref().and_then(|selected| self.reports.get(selected));
             let problems = report.and_then(|report| report.as_ref().ok()).map_or(&[][..], |report| &report.problems);
-            if dialogs::show(ui, t, &mut dialog, problems, self.studio.as_mut(), &mut actions) {
+            let follows_updates = !self.config.ignores_updates;
+            let around = Around { problems, update: &self.update, follows_updates, is_free: self.work().is_none() };
+            if dialogs::show(ui, t, &mut dialog, &around, self.studio.as_mut(), &mut actions) {
                 self.dialog = Some(dialog);
             } else {
                 self.keep_what_was_written(dialog);
@@ -222,7 +225,7 @@ impl View<'_> {
         // A file dropped during the work can be refused: the message waits for its end.
         let notice = self.app.notice.as_ref().filter(|_| self.app.work().is_none());
         let message = notice.and_then(|notice| Message::of(self.t, notice));
-        let has_status = found.game.is_some() || message.is_some();
+        let has_status = found.game.is_some() || message.is_some() || self.app.work().is_some();
         // In its own part: the button of a message must not take the keyboard away from what is under it.
         let status = if has_status { within(ui, above, |ui| self.status(ui, above, message)) } else { 20.0 };
         if !has_status {
@@ -251,8 +254,14 @@ impl View<'_> {
         let left = within(ui, line, |ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 match (app.work(), app.state(), &app.notice) {
-                    (Some((Job::Install(..), _)), ..) => self.button(ui, Kind::Secondary, t.cancel(), Action::Cancel),
+                    (Some((Job::Install(..) | Job::Update(..), _)), ..) => {
+                        self.button(ui, Kind::Secondary, t.cancel(), Action::Cancel);
+                    }
                     (Some(_), ..) => {}
+                    (None, _, Some(Notice::NotUpdated(_))) => {
+                        let page = Action::Browse(update::PAGE.to_owned());
+                        self.button(ui, Kind::Secondary, t.download_page(), page);
+                    }
                     (None, _, Some(Notice::Forgotten { places, count })) => {
                         self.button(ui, Kind::Secondary, t.put_back(*count), Action::Remember(places.clone()));
                     }
@@ -283,6 +292,7 @@ impl View<'_> {
             Some((job, share)) => {
                 let work = match job {
                     Job::Install(..) => t.installing(),
+                    Job::Update(..) => t.downloading(),
                     Job::Create(..) | Job::Edit(..) | Job::Unpack(..) => t.opening(),
                     _ => t.restoring(),
                 };
@@ -321,6 +331,9 @@ impl View<'_> {
             (Some((Job::Create(..) | Job::Unpack(..) | Job::Edit(..), share)), _) => {
                 [step(t.opening(), share), t.studio().to_owned()]
             }
+            (Some((Job::Update(release, _), share)), _) => {
+                [step(t.downloading(), share), format!("{} · {}", update::NAME, t.version(&release.version))]
+            }
             (Some(_), _) => [t.restoring(), t.original()].map(str::to_owned),
             (None, State::Original) => [t.original(), t.nothing_installed()].map(str::to_owned),
             (None, State::Incomplete(_)) => [t.incomplete(), t.incomplete_help()].map(str::to_owned),
@@ -339,6 +352,7 @@ impl View<'_> {
         match self.app.work() {
             Some((Job::Install(_, _, info), _)) => format!("{}. {}", self.t.installing(), info.name),
             Some((Job::Create(..) | Job::Unpack(..) | Job::Edit(..), _)) => self.t.opening().to_owned(),
+            Some((Job::Update(..), _)) => format!("{}. {detail}", self.t.downloading()),
             _ => format!("{title}. {detail}"),
         }
     }
@@ -482,7 +496,8 @@ impl View<'_> {
                         widgets::is_a_title(&title, &location.name());
                         readable(ui, theme::body(self.t.error(error)).color(theme::BAD));
                         if matches!(error, Error::NewerFormat(_)) {
-                            widgets::link(ui, self.t.get_the_latest(), dialogs::LATEST_VERSION);
+                            ui.add_space(4.0);
+                            self.button(ui, Kind::Secondary, self.t.update_the_program(), Action::About);
                         }
                     }
                 });
@@ -634,11 +649,11 @@ impl View<'_> {
     /// The folder of the game, and the language of the window.
     fn footer(&mut self, ui: &mut Ui) {
         const LANGUAGES: f32 = 72.0;
-        const ABOUT: f32 = 96.0;
         let (app, t) = (self.app, self.t);
         let area = ui.max_rect();
+        let is_old = app.update.next().is_some();
         let (left, right) = area.split_left_right_at_x(area.right() - LANGUAGES);
-        let (left, about) = left.split_left_right_at_x(left.right() - ABOUT);
+        let (left, about) = left.split_left_right_at_x(left.right() - if is_old { 156.0 } else { 96.0 });
         let line = Layout::left_to_right(Align::Center);
         if let Some(game) = app.game() {
             within(ui, left, |ui| {
@@ -663,7 +678,12 @@ impl View<'_> {
         within(ui, about, |ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(8.0);
-                if theme::button(ui, Kind::Quiet, RichText::new(t.about()).small()).clicked() {
+                let label = if is_old { t.new_version() } else { t.about() };
+                let button = theme::button(ui, Kind::Quiet, RichText::new(label).small());
+                if is_old {
+                    lamp(ui, button.rect.left_center(), true);
+                }
+                if button.clicked() {
                     self.actions.push(Action::About);
                 }
             });
@@ -861,6 +881,7 @@ impl Message {
             Notice::Failed(error) | Notice::Unread(error) => (t.failure(error), true),
             Notice::Crashed => ([t.crashed(), t.crashed_help()].map(str::to_owned), true),
             Notice::NoChooser => ([t.no_chooser(), t.no_chooser_help()].map(str::to_owned), true),
+            Notice::NotUpdated(failure) => (t.update_failure(failure), true),
             Notice::Forgotten { places, count } => (t.forgotten(*count, places), false),
         };
         Some(Self { words, is_bad })

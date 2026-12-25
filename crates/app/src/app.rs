@@ -3,19 +3,21 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use eframe::egui::text_edit::TextEditState;
 use eframe::egui::util::IdTypeMap;
-use eframe::egui::{Context, Event, Id, Key, Memory, ViewportCommand};
+use eframe::egui::{Context, Event, Id, Key, Memory, OpenUrl, ViewportCommand};
 use sgp_engine::{Error, Game, Info, Location, Project, Report, Snapshot, State, find_translations};
 
 use crate::config::Config;
-use crate::dialogs::{Dialog, Form, Work};
+use crate::dialogs::{Dialog, Form};
 use crate::language::Language;
 use crate::meter::{Meter, Reading};
 use crate::studio::{Message, Part, Studio};
 use crate::system::{self, Answer, Choice, Chooser};
 use crate::task::{Found, Job, Outcome, Task};
+use crate::update::{self, Failure, Update};
 
 /// What a button asks for.
 #[derive(Debug, Clone)]
@@ -50,8 +52,17 @@ pub enum Action {
     Details,
     Notes,
     Agent,
-    /// Says what the program is.
+    /// Says what the program is, and whether there is a newer one.
     About,
+    /// Looks for the next version of the program.
+    Look,
+    /// Looks for it each time that the program opens, or not any more.
+    Follow(bool),
+    /// Puts the next version in the place of this one, then starts it.
+    Update,
+    Restart,
+    /// Opens a page of the web.
+    Browse(String),
     /// Tries again to save the texts, then closes the window.
     SaveAndQuit,
     /// Closes the window. What could not be saved is lost.
@@ -68,6 +79,8 @@ pub enum Notice {
     Crashed,
     /// This desktop has no file chooser.
     NoChooser,
+    /// The next version of the program did not take its place.
+    NotUpdated(Failure),
     /// Some translations left the list. They are still in these places.
     Forgotten {
         places: Vec<PathBuf>,
@@ -88,6 +101,12 @@ pub struct App {
     pub selected: Option<Location>,
     pub notice: Option<Notice>,
     pub dialog: Option<Dialog>,
+    /// What is known of the next version of the program.
+    pub update: Update,
+    /// The file of this program.
+    pub program: Option<PathBuf>,
+    /// The program to start once this one is closed.
+    pub next: Option<PathBuf>,
     /// What had the keyboard before the dialog.
     opener: Option<Id>,
     /// What had the keyboard last.
@@ -129,6 +148,9 @@ impl App {
             selected: None,
             notice: None,
             dialog: None,
+            update: Update::default(),
+            program: std::env::current_exe().ok(),
+            next: None,
             opener: None,
             last_on: None,
             had_the_keyboard: false,
@@ -144,6 +166,19 @@ impl App {
             choice: None,
             closing: false,
             gives_up: false,
+        }
+    }
+
+    /// Ends the last update, and looks for the next one unless the player does not want it. The program of a
+    /// developer does not look by itself.
+    pub fn follow_the_updates(&mut self, ctx: &Context) {
+        /// The former version closes first, and this one opens.
+        const MOMENT: Duration = Duration::from_secs(2);
+        if let Some(program) = &self.program {
+            update::clean(program, MOMENT);
+        }
+        if !self.config.ignores_updates && !cfg!(debug_assertions) {
+            self.update = Update::look(ctx, MOMENT);
         }
     }
 
@@ -191,7 +226,7 @@ impl App {
             return Reading::Standby;
         }
         match (self.work(), self.state()) {
-            (Some((Job::Install(..) | Job::Restore(_), _)), _) => Reading::Running,
+            (Some((Job::Install(..) | Job::Restore(_) | Job::Update(..), _)), _) => Reading::Running,
             (_, State::Translated(installed) | State::Incomplete(Some(installed))) => {
                 Reading::Value(installed.share.max(0.000_001))
             }
@@ -210,6 +245,7 @@ impl App {
             self.task = None;
             self.finish(ctx, outcome);
         }
+        self.update.follow();
         if let Some(studio) = &mut self.studio {
             if self.is_in_studio { studio.update(ctx) } else { studio.wait(ctx) }
         }
@@ -242,6 +278,8 @@ impl App {
         self.receive(dropped);
         if close && (self.asks_about_the_details() || !self.saves_everything(ctx)) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            // Closing it later is no longer to start again.
+            self.next = None;
         } else if close && self.work().is_some() {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.closing = true;
@@ -318,7 +356,7 @@ impl App {
         Some((location, info.as_ref().ok()?))
     }
 
-    fn finish(&mut self, ctx: &Context, Outcome { job, result, found, project }: Outcome) {
+    fn finish(&mut self, ctx: &Context, Outcome { job, result, found, project, update }: Outcome) {
         // The files may have changed since the work began. The next look tells.
         let checked = match (&job, &result) {
             (Job::Check(..), Some(Err(Error::Cancelled))) => None,
@@ -334,6 +372,17 @@ impl App {
             self.open_project(ctx, game, project);
         }
         self.checked.extend(checked);
+        match (&job, update) {
+            (Job::Update(release, _), Some(Ok(program))) => {
+                self.update = Update::InPlace { version: release.version.clone(), program };
+                // Someone who closed the window meanwhile does not want another one.
+                if !self.closing {
+                    self.act(ctx, Action::Restart);
+                }
+            }
+            (_, None | Some(Ok(_) | Err(Failure::Cancelled))) => {}
+            (_, Some(Err(failure))) => self.notice = Some(Notice::NotUpdated(failure)),
+        }
         match (job, result) {
             (_, Some(Err(Error::Cancelled))) => {}
             (_, None) => self.notice = Some(Notice::Crashed),
@@ -353,7 +402,7 @@ impl App {
             }
             (Job::Unpack(_, _, folder), Some(Ok(_))) => self.add(folder),
             (Job::Look, Some(Ok(_))) => _ = self.notice.take_if(|notice| matches!(notice, Notice::Unread(_))),
-            (Job::Restore(_) | Job::Edit(..), Some(Ok(_))) => {}
+            (Job::Restore(_) | Job::Edit(..) | Job::Update(..), Some(Ok(_))) => {}
         }
     }
 
@@ -522,6 +571,7 @@ impl App {
                 if let Some(task) = &self.task {
                     task.cancel();
                 }
+                self.task.take_if(|task| task.is_a_download());
             }
             Action::Choose(choice) => self.choice = Some(choice),
             Action::Review => self.open_dialog(ctx, Dialog::Problems),
@@ -593,7 +643,21 @@ impl App {
                 }
             }
             Action::Details | Action::Notes | Action::Agent => self.act_in_studio(ctx, &action),
-            Action::About => self.open_dialog(ctx, Dialog::About(Work::Program)),
+            Action::About => self.open_dialog(ctx, Dialog::About(None)),
+            Action::Look => self.update = Update::look(ctx, Duration::ZERO),
+            Action::Follow(is_wanted) => self.config.change(|config| config.ignores_updates = !is_wanted),
+            Action::Update => {
+                if let (Update::Out(release), Some(program)) = (&self.update, &self.program) {
+                    self.ask(Job::Update(release.clone(), program.clone()));
+                }
+            }
+            Action::Restart => {
+                if let Update::InPlace { program, .. } = &self.update {
+                    self.next = Some(program.clone());
+                    ctx.send_viewport_cmd(ViewportCommand::Close);
+                }
+            }
+            Action::Browse(page) => ctx.open_url(OpenUrl::new_tab(page)),
             Action::SaveAndQuit | Action::Quit => {
                 self.gives_up = matches!(action, Action::Quit);
                 ctx.send_viewport_cmd(ViewportCommand::Close);

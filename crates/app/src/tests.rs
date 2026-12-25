@@ -4,6 +4,7 @@ mod keyboard;
 mod page;
 mod rest;
 mod studio;
+mod update;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -25,12 +26,14 @@ use sgp_engine::{
 
 use crate::app::{App, Notice};
 use crate::config::Config;
-use crate::dialogs::{Dialog, Form};
+use crate::dialogs::{Dialog, Form, Work};
 use crate::language::Language;
 use crate::studio::{Part, Set, Studio};
 use crate::system::Choice;
 use crate::task::{Found, Job};
 use crate::theme;
+use crate::update::tests::out;
+use crate::update::{Failure, Update};
 use crate::view::SMALLEST;
 
 const USUAL: Vec2 = vec2(980.0, 720.0);
@@ -907,6 +910,7 @@ fn shows_the_licenses_of_all_that_is_in_the_program() {
         settle(&mut window);
         window.get_by_label(language.about()).focus();
         press(&mut window, &[Key::Enter]);
+        click(&mut window, language.read_the_licenses());
         assert_eq!(focused(&window), "SteinsGatePatcher");
         assert_named(&window);
         // How far the text is that starts with these words.
@@ -925,6 +929,9 @@ fn shows_the_licenses_of_all_that_is_in_the_program() {
             press(&mut window, &[Key::ArrowRight]);
             assert_eq!((focused(&window).as_str(), top(&window, words)), (name, start));
         }
+        // One thing at a time: the licenses, then the dialog that opened them.
+        press(&mut window, &[Key::Escape]);
+        window.get_by_label(language.read_the_licenses());
         press(&mut window, &[Key::Escape]);
         assert_eq!(focused(&window), language.about());
     }
@@ -1090,18 +1097,25 @@ fn pictures_of_the_window() {
                 window.run_steps(3);
             },
         },
-        played("about-fr", |_| {}, open_the_licenses),
-        Picture {
-            name: "small-about-en",
-            language: English,
-            size: SMALLEST,
-            set: |_| {},
-            play: |window| {
-                open_the_licenses(window);
-                press_with(window, Modifiers::SHIFT, Key::Tab);
-                press(window, &[Key::ArrowRight, Key::ArrowRight]);
-            },
-        },
+        still("new-version-fr", French, USUAL, |app| app.update = out("0.2.0")),
+        still("about-fr", French, USUAL, |app| {
+            (app.update, app.dialog) = (Update::Latest, Some(Dialog::About(None)));
+        }),
+        still("about-new-version-fr", French, USUAL, |app| {
+            (app.update, app.dialog) = (out("0.2.0"), Some(Dialog::About(None)));
+        }),
+        still("small-about-en", English, SMALLEST, |app| {
+            (app.update, app.dialog) = (out("0.2.0"), Some(Dialog::About(None)));
+        }),
+        still("licenses-fr", French, USUAL, |app| app.dialog = Some(Dialog::About(Some(Work::Program)))),
+        still("small-licenses-en", English, SMALLEST, |app| {
+            app.dialog = Some(Dialog::About(Some(Work::Libraries)));
+        }),
+        still("updating-fr", French, USUAL, |app| {
+            let Update::Out(release) = out("0.2.0") else { unreachable!() };
+            app.asked = Some(Job::Update(release, PathBuf::new()));
+        }),
+        still("not-updated-fr", French, USUAL, |app| app.notice = Some(Notice::NotUpdated(Failure::Broken))),
         still("to-review-fr", French, USUAL, find_problems),
         played("problems-fr", find_problems, |window| {
             window.get_by_label("3 problèmes").click();
@@ -1291,11 +1305,6 @@ fn pictures_of_the_studio() {
         wait_for_the_studio(&mut window);
         window.render().unwrap().save(folder.join(format!("{name}.png"))).unwrap();
     }
-}
-
-fn open_the_licenses(window: &mut Harness<'_, App>) {
-    let name = window.state().language.about();
-    click(window, name);
 }
 
 fn ask_for_a_new_translation(window: &mut Harness<'_, App>) {

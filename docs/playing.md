@@ -29,7 +29,7 @@ STEINS;GATE 0, STEINS;GATE ELITE and the other games of the series do not work.
 
 A translation is a `.sgpatch` file. Click **Choose a .sgpatch file…**, or **Add** when your list already has one. You can also drop the file on the window, except on Linux with Wayland.
 
-To open these files with a double-click, right-click one of them, then **Open with**, and choose SteinsGatePatcher. Do it again when you change to a newer version of the program, because its file has another name.
+To open these files with a double-click, right-click one of them, then **Open with**, and choose SteinsGatePatcher. Do it again after the first update of the program, because its file gets another name.
 
 Do not move the file afterwards: SteinsGatePatcher reads it from where it is. If you moved it, add it again.
 
@@ -47,6 +47,14 @@ The tubes and the bars show how much is translated. `0.571046` means 57%, and th
 
 A button like **3 problems** lists mistakes for the translator. You can play anyway.
 
+## Updating SteinsGatePatcher
+
+When it opens, SteinsGatePatcher asks GitHub for the number of its latest version. If yours is older, **New version** appears at the bottom of the window. Click it, then **Update and restart**. Your translations, your drafts and the game stay as they are.
+
+The first update also takes the version number out of the file name, which becomes `SteinsGatePatcher.exe`, or `SteinsGatePatcher` on Linux. If you had a shortcut to the old file, make it again.
+
+If you do not want the program to ask, click **About** at the bottom of the window and turn off **Look for new versions when the program opens**.
+
 ## Going back to English
 
 Click **Restore the original**. The game is exactly as it was before.
@@ -61,7 +69,8 @@ Do it before you uninstall the game. If you forgot, delete the `SteinsGatePatche
 | Incomplete installation | Steam replaced some files, usually after an update, or an installation was cut short. Click **Reinstall**, or restore the original. |
 | The copy of the original files is gone | In Steam, right-click the game, then **Properties** > **Installed Files** > **Verify integrity of game files**. Steam downloads them again. |
 | This translation is for another version of the game | Ask the translator which version it was made for. |
-| This translation needs a newer version of SteinsGatePatcher | [Download it](https://github.com/retouching/SteinsGatePatcher/releases/latest). |
+| This translation needs a newer version of SteinsGatePatcher | Click **Update SteinsGatePatcher**. |
+| SteinsGatePatcher was not updated | The window says why. You can always [download the new version](https://github.com/retouching/SteinsGatePatcher/releases/latest) and use it instead of the old file. |
 | Not enough disk space | Free some space on the disk of the game. It takes 200 MB for most translations, and 1.7 GB for one that changes every picture. |
 
 If the power goes out during an installation, the game is not broken. Start SteinsGatePatcher again, then install or restore.

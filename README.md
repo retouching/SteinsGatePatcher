@@ -26,6 +26,8 @@ The program finds the game in your Steam libraries. After the installation, the 
 
 **Restore the original** puts the game back exactly as it was. The program never touches your saves.
 
+When a newer version of SteinsGatePatcher is out, the window says so and can update itself.
+
 See the [guide for players](docs/playing.md) if Windows blocks the program, if the game is not found or if you get an error message.
 
 ## Translate

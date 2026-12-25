@@ -13,7 +13,9 @@ The tests that need the game find it like the program does, or in `$STEINSGATE_D
 
 The window is tested with egui_kittest: `Bench` opens it on the small game, finds the buttons by their accessible name and clicks them. A text that is only painted has no such name.
 
-`mcp/tests.rs` is an agent that translates the small game. `crates/app/tests/agent.rs` starts the program itself and talks to it. `crates/app/tests/release.rs` compares the version with the links of the README and with the changelog.
+`mcp/tests.rs` is an agent that translates the small game. `crates/app/tests/program.rs` starts the program itself and talks to it. `crates/app/tests/release.rs` compares the version with the links of the README and with the changelog. `crates/app/tests/licenses.rs` looks for each library in the list of the licenses.
+
+No test goes on the network. Those of the updates ask a server that they open on `127.0.0.1`, whose programs are scripts. A test that clicks on **Update and restart** gives a file of its own to `App::program`: otherwise the program of the tests is replaced.
 
 ## Pictures
 

@@ -13,9 +13,9 @@ use crate::app::Action;
 use crate::language::{self, COMMON, Language};
 use crate::studio::{self, Message, Studio};
 use crate::theme::{self, Kind};
+use crate::update::{self, Release, Update};
 use crate::widgets::{self, Icon, dialog, field};
 
-pub const LATEST_VERSION: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/latest");
 /// Problems shown in each group. The copied list has them all.
 const MOST_PROBLEMS: usize = 200;
 
@@ -35,8 +35,8 @@ pub enum Dialog {
     Agent,
     /// The window was about to close, and what was written cannot be saved.
     Unsaved,
-    /// What the program is, and one of its licenses.
-    About(Work),
+    /// What the program is and whether there is a newer one, or one of its licenses.
+    About(Option<Work>),
 }
 
 /// What a license is about.
@@ -45,6 +45,17 @@ pub enum Work {
     Program,
     Fonts,
     Libraries,
+}
+
+/// What the dialogs tell of the rest of the window.
+pub struct Around<'a> {
+    /// Those of the selected translation.
+    pub problems: &'a [Problem],
+    pub update: &'a Update,
+    /// The program looks for its next version when it opens.
+    pub follows_updates: bool,
+    /// No work is in progress.
+    pub is_free: bool,
 }
 
 /// The details of a translation, while they are written.
@@ -142,19 +153,22 @@ pub fn show(
     ui: &Ui,
     t: Language,
     dialog: &mut Dialog,
-    problems: &[Problem],
+    around: &Around,
     studio: Option<&mut Studio>,
     actions: &mut Vec<Action>,
 ) -> bool {
     match (dialog, studio) {
-        (Dialog::Problems, _) => show_problems(ui, t, problems),
+        (Dialog::Problems, _) => show_problems(ui, t, around.problems),
         (Dialog::New(form), _) => show_form(ui, t, form, None, actions),
         (Dialog::OtherDraft { draft, file }, _) => show_other_draft(ui, t, draft, file, actions),
         (Dialog::Details(form), Some(studio)) => show_form(ui, t, form, Some(studio), actions),
         (Dialog::Notes, Some(studio)) => show_notes(ui, t, studio),
         (Dialog::Agent, Some(studio)) => show_agent(ui, t, studio.folder()),
         (Dialog::Unsaved, Some(studio)) => show_unsaved(ui, t, studio, actions),
-        (Dialog::About(work), _) => show_about(ui, t, work),
+        (Dialog::About(view), _) => match *view {
+            None => show_about(ui, t, around, view, actions),
+            Some(work) => show_licenses(ui, t, view, work),
+        },
         (Dialog::Details(_) | Dialog::Notes | Dialog::Agent | Dialog::Unsaved, None) => false,
     }
 }
@@ -518,15 +532,80 @@ fn show_agent(ui: &Ui, t: Language, folder: &Path) -> bool {
     !is_closed && !is_left
 }
 
-/// What the program is, and the licenses of all that is in its file.
-fn show_about(ui: &Ui, t: Language, work: &mut Work) -> bool {
+/// What the program is: its version, the next one, who made it.
+fn show_about(ui: &Ui, t: Language, around: &Around, view: &mut Option<Work>, actions: &mut Vec<Action>) -> bool {
+    let Around { update, follows_updates, is_free, .. } = *around;
+    let (mut follow, mut asked) = (None, None);
+    let content = |ui: &mut Ui| {
+        ui.set_width(ui.available_width());
+        if let Some(state) = t.update_state(update) {
+            ui.horizontal(|ui| {
+                if update.next().is_some() {
+                    let (place, _) = ui.allocate_exact_size(vec2(14.0, 20.0), Sense::hover());
+                    widgets::lamp(ui, place.center(), true);
+                }
+                ui.add(Label::new(theme::body(&state).color(theme::TEXT)).wrap());
+                if let Update::Out(release) = update {
+                    ui.add_space(8.0);
+                    widgets::link(ui, t.what_is_new(), &release.page());
+                }
+            });
+            widgets::announce(ui, "update", &state, false);
+        }
+        // Its ring starts with the texts.
+        let toggle = widgets::band(ui, 36.0, |ui, area| {
+            let area = area.with_min_x(area.left() - 12.0);
+            widgets::within(ui, area, |ui| widgets::toggle(ui, true, t.follow_the_updates(), follows_updates))
+        });
+        if toggle.clicked() {
+            follow = Some(Action::Follow(!follows_updates));
+        }
+        ui.add_space(8.0);
+        ui.add(Label::new(theme::body(t.about_help())).wrap());
+        widgets::link(ui, t.source_code(), env!("CARGO_PKG_REPOSITORY"));
+        None
+    };
+    let (mut is_closed, mut reads) = (false, false);
+    let buttons = |ui: &mut Ui| {
+        let next = match update {
+            Update::Out(Release { file: Some(_), .. }) => Some((Kind::Primary, t.update_and_restart(), Action::Update)),
+            Update::Out(release) => Some((Kind::Primary, t.download_page(), Action::Browse(release.page()))),
+            Update::InPlace { .. } => Some((Kind::Primary, t.restart(), Action::Restart)),
+            Update::Unknown => Some((Kind::Secondary, t.look_for_updates(), Action::Look)),
+            Update::Unreachable => Some((Kind::Secondary, t.try_again(), Action::Look)),
+            Update::Looking(_) | Update::Latest => None,
+        };
+        let main = next.map(|(kind, label, action)| {
+            let button = theme::button_if(ui, is_free, kind, label, vec2(0.0, 36.0));
+            if button.clicked() {
+                // The page shows the rest.
+                is_closed = !matches!(action, Action::Look);
+                asked = Some(action);
+            }
+            if is_free { button } else { widgets::explain(button, t.wait()) }
+        });
+        let close = theme::button(ui, Kind::Secondary, t.close());
+        is_closed |= close.clicked();
+        reads = theme::button(ui, Kind::Quiet, t.read_the_licenses()).clicked();
+        Some(main.unwrap_or(close))
+    };
+    let title = format!("{} {}", update::NAME, update::VERSION);
+    let is_left = dialog(ui, ("about", &title), 540.0, content, buttons);
+    if reads {
+        *view = Some(Work::Program);
+    }
+    actions.extend(follow.into_iter().chain(asked));
+    !is_closed && !is_left
+}
+
+/// The licenses of all that is in the file of the program.
+fn show_licenses(ui: &Ui, t: Language, view: &mut Option<Work>, work: Work) -> bool {
+    let mut chosen = None;
     let content = |ui: &mut Ui| {
         ui.set_width(ui.available_width());
         let top = ui.cursor().top();
-        ui.add(Label::new(theme::body(t.about_help())).wrap());
-        let works = [(Work::Program, "SteinsGatePatcher"), (Work::Fonts, t.fonts()), (Work::Libraries, t.libraries())];
-        let chosen = widgets::band(ui, 30.0, |ui, area| widgets::filters(ui, area, t.licenses(), *work, &works));
-        *work = chosen.unwrap_or(*work);
+        let works = [(Work::Program, update::NAME), (Work::Fonts, t.fonts()), (Work::Libraries, t.libraries())];
+        chosen = widgets::band(ui, 30.0, |ui, area| widgets::filters(ui, area, t.licenses(), work, &works));
         let (text, name) = match work {
             Work::Program => (include_str!("../../../LICENSE"), works[0].1),
             Work::Fonts => (include_str!("../assets/fonts/LICENSE.txt"), works[1].1),
@@ -534,22 +613,17 @@ fn show_about(ui: &Ui, t: Language, work: &mut Work) -> bool {
             Work::Libraries => (include_str!("../assets/licenses.txt"), works[2].1),
         };
         let height = widgets::room_in_a_dialog(ui) - (ui.cursor().top() - top);
-        Some(widgets::long_text(ui, name, with_titles(text), height.clamp(90.0, 340.0)))
+        Some(widgets::long_text(ui, name, with_titles(text), height.clamp(90.0, 380.0)))
     };
     let mut is_closed = false;
     let buttons = |ui: &mut Ui| {
-        let close = theme::button(ui, Kind::Secondary, t.close());
+        let close = theme::button(ui, Kind::Secondary, t.back());
         is_closed = close.clicked();
-        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-            widgets::link(ui, t.source_code(), env!("CARGO_PKG_REPOSITORY"));
-            ui.add_space(20.0);
-            widgets::link(ui, t.latest_version(), LATEST_VERSION);
-        });
         Some(close)
     };
-    let title = concat!("SteinsGatePatcher ", env!("CARGO_PKG_VERSION"));
-    let is_left = dialog(ui, ("about", title), 640.0, content, buttons);
-    !is_closed && !is_left
+    let is_left = dialog(ui, ("licenses", t.licenses()), 640.0, content, buttons);
+    *view = if is_closed || is_left { None } else { Some(chosen.unwrap_or(work)) };
+    true
 }
 
 /// A license, whose titles start with `# ` or are in the middle of the line.

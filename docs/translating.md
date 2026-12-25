@@ -73,7 +73,7 @@ Its texts appear in the studio as it writes them, and you can translate others a
 
 Write your choices in the notes first. The agent reads them before it starts.
 
-When you change to a newer version of SteinsGatePatcher, copy the command again: the file of the program has another name.
+After the first update of SteinsGatePatcher, copy the command again: the file of the program gets another name.
 
 ## Try it in the game
 
