@@ -11,15 +11,15 @@ use crate::widgets;
 const NARROW: [Vec2; 2] = [vec2(490.0, 360.0), vec2(380.0, 280.0)];
 
 /// The box of a button.
-struct Case {
+pub struct Case {
     rect: Rect,
     /// What shows of it.
     seen: Rect,
-    is_main: bool,
+    pub is_main: bool,
 }
 
 /// The boxes of the page, or of the dialog that covers it, and the place where they have to be.
-fn boxes(window: &Harness<'_, App>) -> (Rect, Vec<Case>) {
+pub fn boxes(window: &Harness<'_, App>) -> (Rect, Vec<Case>) {
     fn rects(shape: &Shape) -> Vec<&RectShape> {
         match shape {
             Shape::Rect(shape) => vec![shape],
@@ -130,7 +130,7 @@ fn the_studio_has_the_same_buttons() {
         look(&mut window, "a dialogue");
         write(&mut window, "J’ouvre.");
         look(&mut window, "a translated text");
-        for part in ["Menus", "Phone", "Glossary", "Boards", "Pictures"] {
+        for part in ["Menus", "Phone", "Glossary", "Forums", "Pictures"] {
             click(&mut window, part);
             look(&mut window, part);
             window.get_by_role(Role::ListBox).focus();

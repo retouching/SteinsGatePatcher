@@ -48,7 +48,7 @@ fn a_folder_that_moves_is_not_made_again() {
     let elsewhere = folder.with_file_name("Esperanto-2");
     std::fs::rename(&folder, &elsewhere).unwrap();
     wait(&mut window);
-    assert!(tells(&window, "Put it back where it was"));
+    assert!(tells(&window, "Put it back in "));
     write(&mut window, "J’ouvre.");
     wait(&mut window);
     assert!(!studio(&window).is_saved());
@@ -160,14 +160,14 @@ fn the_window_does_not_close_over_a_drawing() {
 /// Its header is good, and its end is missing: an editor was writing it.
 #[test]
 fn a_damaged_picture_is_told_next_to_it() {
-    const TOLD: &str = "This picture cannot be read. Save it again as a PNG.";
+    const TOLD: &str = "This PNG can’t be read. Export it again from your drawing program.";
     let bench = Bench::new();
     let png = sign(200);
     let (mut window, own) = open_on_a_sign(&bench, &png[..png.len() / 2]);
     assert!(tells(&window, TOLD));
     assert!(!studio(&window).is_telling(), "the words are not over the screen too");
     click(&mut window, "Enlarge the screen");
-    assert!(tells(&window, "This picture cannot be read"));
+    assert!(tells(&window, "This PNG can’t be read"));
     click(&mut window, "Close");
     assert!(!studio(&window).is_telling());
     press(&mut window, &[Key::Escape]);

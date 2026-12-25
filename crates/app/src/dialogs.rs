@@ -524,11 +524,11 @@ fn show_about(ui: &Ui, t: Language, around: &Around, view: &mut Option<Work>, ac
         None
     };
     let next = match update {
-        Update::Out(Release { file: Some(_), .. }) => Some((Button::main(t.update_and_restart()), Action::Update)),
+        Update::Out(Release { file: Some(_), .. }) => Some((Button::main(t.update_and_relaunch()), Action::Update)),
         Update::Out(release) => {
             Some((Button::main(t.download_page()).opens_the_browser(), Action::Browse(release.page())))
         }
-        Update::InPlace { .. } => Some((Button::main(t.restart()), Action::Restart)),
+        Update::InPlace { .. } => Some((Button::main(t.relaunch()), Action::Restart)),
         Update::Unknown => Some((Button::main(t.look_for_updates()), Action::Look)),
         Update::Unreachable => Some((Button::main(t.try_again()), Action::Look)),
         Update::Looking(_) | Update::Latest => None,

@@ -220,6 +220,10 @@ impl View<'_> {
         // The first look at the computer takes an instant: better show nothing than a wrong state.
         if let Some(found) = &self.app.found {
             self.panel(ui, above, found);
+        } else if let Some(message) = self.app.notice.as_ref().and_then(|notice| Message::of(self.t, notice)) {
+            let [title, help] = &message.words;
+            widgets::announce(ui, "game", &format!("{title}. {help}"), message.is_bad);
+            page(ui, above, title, help, |_| {});
         }
         within(ui, footer, |ui| self.footer(ui));
     }
@@ -257,12 +261,19 @@ impl View<'_> {
         let button = match (app.work(), app.state(), &app.notice) {
             (Some((Job::Install(..) | Job::Update(..), _)), ..) => Some((Button::new(t.cancel()), Action::Cancel)),
             (Some(_), ..) => None,
+            (None, _, Some(Notice::NotUpdated(failure))) if failure.can_be_tried_again() => {
+                Some((Button::new(t.try_again()), Action::Update))
+            }
             (None, _, Some(Notice::NotUpdated(_))) => {
                 let page = Action::Browse(update::PAGE.to_owned());
                 Some((Button::new(t.download_page()).opens_the_browser(), page))
             }
             (None, _, Some(Notice::Forgotten { places, count })) => {
                 Some((Button::new(t.put_back(*count)), Action::Remember(places.clone())))
+            }
+            // Without a game, the page under it has this button.
+            (None, _, Some(Notice::Failed(Error::NotAGame(_)))) if app.game().is_some() => {
+                Some((Button::new(t.choose_game()), Action::Choose(Choice::Game)))
             }
             (None, State::Original, _) => None,
             (None, ..) => Some((Button::new(t.restore()), Action::Restore)),
@@ -493,7 +504,7 @@ impl View<'_> {
                     Err(error) => {
                         let title = ui.add(Label::new(theme::title(location.name(), 17.0)).wrap());
                         widgets::is_a_title(&title, &location.name());
-                        readable(ui, theme::body(self.t.error(error)).color(theme::BAD));
+                        readable(ui, theme::body(self.error_of(location, error)).color(theme::BAD));
                     }
                 });
                 if !self.is_behind {
@@ -534,7 +545,7 @@ impl View<'_> {
             None => {
                 ui.label(theme::body(t.checking()));
             }
-            Some(Err(error)) => readable(ui, theme::body(t.error(error)).color(theme::BAD)),
+            Some(Err(error)) => readable(ui, theme::body(self.error_of(location, error)).color(theme::BAD)),
             Some(Ok(report)) if is_empty(report) && report.problems.is_empty() => {
                 ui.add(Label::new(theme::body(t.nothing_translated())).wrap());
             }
@@ -619,10 +630,15 @@ impl View<'_> {
         let reason = match app.report(location) {
             _ if app.work().is_some() => Some(t.wait().to_owned()),
             None => Some(t.checking().to_owned()),
-            Some(Err(error)) => Some(t.error(error)),
+            Some(Err(error)) => Some(self.error_of(location, error)),
             Some(Ok(report)) => is_empty(report).then(|| t.nothing_translated().to_owned()),
         };
         (label, is_main, reason)
+    }
+
+    /// Why a translation cannot be read. The one who has its folder writes it, and can repair it.
+    fn error_of(&self, location: &Location, error: &Error) -> String {
+        if location.is_folder() { self.t.error_in_the_studio(error) } else { self.t.error(error) }
     }
 
     fn what_to_install(&self, info: &Info) -> (&'static str, bool) {
@@ -630,12 +646,9 @@ impl View<'_> {
         let Some(other) = installed(app).filter(|other| is_same(info, other)) else {
             return (t.install(), true);
         };
-        let has_failed = matches!(app.notice, Some(Notice::Failed(_) | Notice::Unread(_) | Notice::Crashed));
         match compare(&info.version, &other.version) {
-            _ if info.version == other.version => {
-                let is_fine = matches!(app.state(), State::Translated(_)) && !has_failed;
-                (t.install_again(), !is_fine)
-            }
+            // The game needs it when something is missing there.
+            _ if info.version == other.version => (t.install_again(), !matches!(app.state(), State::Translated(_))),
             Some(Ordering::Greater) => (t.update(), true),
             // An older version can come back, but nothing calls for it.
             Some(Ordering::Less | Ordering::Equal) => (t.install(), false),

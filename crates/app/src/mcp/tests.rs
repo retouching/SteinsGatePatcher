@@ -241,7 +241,7 @@ fn looks_at_the_menus() {
     let mut agent = Agent::with(folder, game);
     let place = agent.path("eo");
     agent.call("create_translation", json!({ "folder": place, "name": "Esperanto", "language": "eo" }));
-    assert_has(&agent.call("status", json!({})), &["dialogue 0%, menus 0%, phone 0%, glossary 0%, boards 0%"]);
+    assert_has(&agent.call("status", json!({})), &["dialogue 0%, menus 0%, phone 0%, glossary 0%, forums 0%"]);
 
     // Two mails: those of the first one are on the same picture.
     let arguments = json!({ "file": "phone/mails", "line": 1, "count": 6 });

@@ -48,12 +48,12 @@ texts! {
         "Il n’a pas été trouvé dans vos bibliothèques Steam. Choisissez le dossier qui contient Game.exe.";
     where_help_drop: "It was not found in your Steam libraries. Choose the folder that contains Game.exe, or drop it here.",
         "Il n’a pas été trouvé dans vos bibliothèques Steam. Choisissez le dossier qui contient Game.exe, ou déposez-le ici.";
-    drop_the_game: "Drop the folder of the game here", "Déposez le dossier du jeu ici";
+    drop_the_game: "Drop the game folder here", "Déposez le dossier du jeu ici";
     drop_the_game_help: "The one that contains Game.exe.", "Celui qui contient Game.exe.";
     game: "Game", "Jeu";
     change: "Change…", "Changer…";
-    change_game: "Change the folder of the game…", "Changer le dossier du jeu…";
-    choose_game: "Choose the folder of the game…", "Choisir le dossier du jeu…";
+    change_game: "Change the game folder…", "Changer le dossier du jeu…";
+    choose_game: "Choose the game folder…", "Choisir le dossier du jeu…";
 
     translations: "Translations", "Traductions";
     add: "Add", "Ajouter";
@@ -68,7 +68,7 @@ texts! {
     choose_folder: "Choose a translation folder…", "Choisir un dossier de traduction…";
     a_draft: "draft", "brouillon";
     unreadable: "Unreadable", "Illisible";
-    too_recent: "Update SteinsGatePatcher", "Mettez SteinsGatePatcher à jour";
+    too_recent: "Update the program", "Mettez le programme à jour";
     update_the_program: "Update SteinsGatePatcher…", "Mettre SteinsGatePatcher à jour…";
     installed: "Installed", "Installée";
 
@@ -89,8 +89,8 @@ texts! {
     crashed_help: "The operation stopped. Press F5 to look at the game again.",
         "L’opération s’est arrêtée. Appuyez sur F5 pour examiner le jeu à nouveau.";
     no_chooser: "The file chooser does not open", "Le sélecteur de fichiers ne s’ouvre pas";
-    no_chooser_help: "This desktop has none. Install zenity or xdg-desktop-portal-gtk, then try again.",
-        "Ce bureau n’en a pas. Installez zenity ou xdg-desktop-portal-gtk, puis réessayez.";
+    no_chooser_help: "A program to choose files is missing. Install zenity or xdg-desktop-portal-gtk, then try again.",
+        "Il manque un programme pour choisir les fichiers. Installez zenity ou xdg-desktop-portal-gtk, puis réessayez.";
     already_open: "SteinsGatePatcher is already open", "SteinsGatePatcher est déjà ouvert";
     already_open_help: "Use the other window. Once it is closed, this one takes over.",
         "Utilisez l’autre fenêtre. Une fois qu’elle est fermée, celle-ci prend le relais.";
@@ -108,11 +108,11 @@ texts! {
         "Ctrl\u{a0}+\u{a0}+ agrandit tout, Ctrl\u{a0}+\u{a0}− réduit tout. Ctrl\u{a0}+\u{a0}0 revient à la taille habituelle.";
     source_code: "Source code", "Code source";
     new_version: "New version", "Nouvelle version";
-    what_is_new: "What is new", "Nouveautés";
+    what_is_new: "What’s new", "Nouveautés";
     look_for_updates: "Look for a new version", "Chercher une nouvelle version";
     follow_the_updates: "Look for new versions when the program opens", "Chercher les nouvelles versions à l’ouverture";
-    update_and_restart: "Update and restart", "Mettre à jour et redémarrer";
-    restart: "Restart", "Redémarrer";
+    update_and_relaunch: "Update and relaunch", "Mettre à jour et relancer";
+    relaunch: "Relaunch", "Relancer";
     downloading: "Downloading", "Téléchargement";
     download_page: "Download page", "Page de téléchargement";
     licenses: "Licenses", "Licences";
@@ -181,12 +181,12 @@ texts! {
     game_font: "Game font", "Police du jeu";
     enlarge: "Enlarge the screen", "Agrandir l’écran";
     reduce: "Reduce (Esc)", "Réduire (Échap)";
-    large_help: "Ctrl + ↓ or ↑: other text", "Ctrl + ↓ ou ↑ : autre texte";
+    large_help: "Ctrl\u{a0}+\u{a0}↓ or ↑: next or previous text", "Ctrl\u{a0}+\u{a0}↓ ou ↑\u{a0}: texte suivant ou précédent";
     previous_screen: "Previous screen", "Écran précédent";
     next_screen: "Next screen", "Écran suivant";
 
     search_picture: "Find a picture", "Chercher une image";
-    with_words: "With words", "Avec du texte";
+    with_words: "With text", "Avec du texte";
     replaced: "Replaced", "Remplacées";
     all_pictures: "All", "Toutes";
     shown_pictures: "Pictures to show", "Images à afficher";
@@ -199,8 +199,8 @@ texts! {
     is_ignored: "Ignored", "Ignorée";
     replaced_help: "Your picture takes the place of the original.",
         "Votre image prend la place de l’originale.";
-    same_words: "The same words can be in other pictures. They change there too.",
-        "Les mêmes mots peuvent être dans d’autres images. Ils y changent aussi.";
+    same_words: "If other pictures use these words, they change there too.",
+        "Si d’autres images ont ces mots, ils y changent aussi.";
     without_words: "This picture has no words to translate. You can put your own in its place.",
         "Cette image n’a pas de texte à traduire. Vous pouvez mettre la vôtre à sa place.";
     replace_picture: "Replace…", "Remplacer…";
@@ -215,8 +215,8 @@ texts! {
     put_former_back: "Put the former one back", "Remettre l’ancienne";
     not_put_back: "Your picture could not be put back", "Votre image n’a pas pu être remise";
     one_picture: "Drop one picture at a time.", "Déposez une seule image à la fois.";
-    nothing_to_drop: "Nothing to drop here", "Rien à déposer ici";
-    nothing_to_drop_help: "Open the Pictures tab to replace one.", "Ouvrez l’onglet Images pour en remplacer une.";
+    nothing_to_drop: "You can’t drop a file here", "Vous ne pouvez pas déposer de fichier ici";
+    nothing_to_drop_help: "To replace a picture, open Pictures first.", "Pour remplacer une image, ouvrez d’abord Images.";
     close_first: "Close this dialog first.", "Fermez d’abord cette boîte de dialogue.";
 
     export_title: "Export for the players", "Exporter pour les joueurs";
@@ -228,8 +228,8 @@ texts! {
         "Noms, ton, mots à traduire toujours de la même façon. Les joueurs ne les voient pas. Un agent IA les lit avant de traduire.";
     with_an_agent: "Translate with an AI agent…", "Traduire avec un agent IA…";
     agent_title: "Translate with an AI agent", "Traduire avec un agent IA";
-    agent_help: "An AI agent such as Claude Code can use the studio by itself. Copy the command, run it in a terminal, then ask the agent to translate. What it writes shows here as it goes.",
-        "Un agent IA comme Claude Code peut se servir du studio tout seul. Copiez la commande, lancez-la dans un terminal, puis demandez-lui de traduire. Ce qu’il écrit apparaît ici au fur et à mesure.";
+    agent_help: "An AI agent such as Claude Code can use the studio by itself. Copy the command, run it in a terminal, then ask the agent to translate. Its translations appear here as it works.",
+        "Un agent IA comme Claude Code peut se servir du studio tout seul. Copiez la commande, lancez-la dans un terminal, puis demandez-lui de traduire. Ses traductions apparaissent ici au fur et à mesure.";
     for_claude_code: "Command for Claude Code", "Commande pour Claude Code";
     for_other_agents: "Settings for another agent (MCP)", "Réglages pour un autre agent (MCP)";
     copy: "Copy", "Copier";
@@ -303,23 +303,22 @@ impl Language {
             (Section::Phone, French) => "Téléphone",
             (Section::Tips, English) => "Glossary",
             (Section::Tips, French) => "Glossaire",
-            (Section::Boards, English) => "Boards",
-            (Section::Boards, French) => "Forums",
+            (Section::Boards, _) => "Forums",
         }
     }
 
     /// The list of the files of a section, or of its menus.
     pub fn all_of(self, section: Section) -> &'static str {
         match (section, self) {
-            (Section::Story, English) => "All the chapters",
+            (Section::Story, English) => "All chapters",
             (Section::Story, French) => "Tous les chapitres",
-            (Section::Interface, English) => "All the menus",
+            (Section::Interface, English) => "All menus",
             (Section::Interface, French) => "Tous les menus",
-            (Section::Phone, English) => "All of the phone",
-            (Section::Phone, French) => "Tout le téléphone",
-            (Section::Tips, English) => "All of the glossary",
+            (Section::Phone, English) => "Phone screens",
+            (Section::Phone, French) => "Écrans du téléphone",
+            (Section::Tips, English) => "The whole glossary",
             (Section::Tips, French) => "Tout le glossaire",
-            (Section::Boards, English) => "All the pages",
+            (Section::Boards, English) => "All pages",
             (Section::Boards, French) => "Toutes les pages",
         }
     }
@@ -400,17 +399,17 @@ impl Language {
             (Update::Looking(_), French) => "Recherche d’une nouvelle version…",
             (Update::Latest, English) => "This is the latest version.",
             (Update::Latest, French) => "C’est la dernière version.",
-            (Update::Unreachable, English) => "GitHub does not answer. Check your connection.",
+            (Update::Unreachable, English) => "Can’t reach GitHub. Check your connection.",
             (Update::Unreachable, French) => "GitHub ne répond pas. Vérifiez votre connexion.",
             (Update::Out(Release { version, .. }), English) => return Some(format!("Version\u{A0}{version} is out.")),
             (Update::Out(Release { version, .. }), French) => {
                 return Some(format!("La version\u{A0}{version} est sortie."));
             }
             (Update::InPlace { version, .. }, English) => {
-                return Some(format!("Version\u{A0}{version} is ready. It opens after a restart."));
+                return Some(format!("Version\u{A0}{version} is ready. Relaunch SteinsGatePatcher to open it."));
             }
             (Update::InPlace { version, .. }, French) => {
-                return Some(format!("La version\u{A0}{version} est prête. Elle s’ouvrira au redémarrage."));
+                return Some(format!("La version\u{A0}{version} est prête. Relancez SteinsGatePatcher pour l’ouvrir."));
             }
         };
         Some(words.to_owned())
@@ -432,9 +431,9 @@ impl Language {
                     }
                 }
             }
-            (Failure::Folder(path, error), _) => self.refusal(path, error),
+            (Failure::Folder(path, error), _) => self.whole_refusal(path, error),
             (Failure::Offline | Failure::Cancelled, English) => {
-                "GitHub does not answer. Check your connection, then try again.".to_owned()
+                "Can’t reach GitHub. Check your connection, then try again.".to_owned()
             }
             (Failure::Offline | Failure::Cancelled, French) => {
                 "GitHub ne répond pas. Vérifiez votre connexion, puis réessayez.".to_owned()
@@ -614,7 +613,7 @@ impl Language {
         };
         let help = match (self, places) {
             (English, [place]) => format!("Nothing was deleted: {}", short(place)),
-            (French, [place]) => format!("Rien n’a été supprimé : {}", short(place)),
+            (French, [place]) => format!("Rien n’a été supprimé\u{a0}: {}", short(place)),
             (English, _) => "Nothing was deleted from your computer.".into(),
             (French, _) => "Rien n’a été supprimé de votre ordinateur.".into(),
         };
@@ -654,8 +653,7 @@ impl Language {
             ("tips", English) => "Glossary",
             ("tips", French) => "Glossaire",
             ("phone/mails", _) => "Mails",
-            ("phone/boards", English) => "Message boards",
-            ("phone/boards", French) => "Forums",
+            ("phone/boards", _) => "Forums",
             ("interface", _) => "Interface",
             ("pictures", English) => "Words in pictures",
             ("pictures", French) => "Mots des images",
@@ -743,16 +741,28 @@ impl Language {
         };
         let help = match (error, self) {
             (Error::BadTranslation { file, reason }, English) if is_a_picture(file) => {
-                format!("Save it again as a PNG, and it comes back by itself: {}, {reason}", short_name(file))
+                format!(
+                    "Save it again from your drawing program, and it comes back by itself: {}, {reason}",
+                    short_name(file)
+                )
             }
             (Error::BadTranslation { file, reason }, French) if is_a_picture(file) => {
-                format!("Enregistrez-la à nouveau en PNG, et elle revient toute seule : {}, {reason}", short_name(file))
+                format!(
+                    "Enregistrez-la à nouveau depuis votre logiciel de dessin, et elle revient toute seule : {}, {reason}",
+                    short_name(file)
+                )
             }
             (Error::BadTranslation { file, reason }, English) => {
-                format!("Repair this file, and the studio reads it again by itself: {}, {reason}", short_name(file))
+                format!(
+                    "Repair this file in a text editor, and SteinsGatePatcher reads it again by itself: {}, {reason}",
+                    short_name(file)
+                )
             }
             (Error::BadTranslation { file, reason }, French) => {
-                format!("Réparez ce fichier, et le studio le relit tout seul : {}, {reason}", short_name(file))
+                format!(
+                    "Réparez ce fichier dans un éditeur de texte, et SteinsGatePatcher le relit tout seul : {}, {reason}",
+                    short_name(file)
+                )
             }
             _ => help,
         };
@@ -763,28 +773,27 @@ impl Language {
     pub fn failure(self, error: &Error) -> [String; 2] {
         let texts = |title: &str, help: &str| [title.to_owned(), help.to_owned()];
         match (error, self) {
-            (Error::Io { path, source }, English) => {
-                texts("A file cannot be read or written", &self.refusal(path, source))
-            }
-            (Error::Io { path, source }, French) => texts("Un fichier est inaccessible", &self.refusal(path, source)),
+            (Error::Io { path, source }, _) => [self.out_of_reach(path), self.refusal(path, source)],
+            (Error::NotAGame(path), English) if path.join("Game.exe").is_file() => texts(
+                "Some of the game is missing",
+                &format!("In Steam, verify the integrity of the game files, then try again: {}", short(path)),
+            ),
+            (Error::NotAGame(path), French) if path.join("Game.exe").is_file() => texts(
+                "Il manque des fichiers au jeu",
+                &format!("Dans Steam, vérifiez l’intégrité des fichiers du jeu, puis réessayez\u{a0}: {}", short(path)),
+            ),
             (Error::NotAGame(path), English) => texts(
                 "The game was not found here",
-                &format!(
-                    "Choose the folder of STEINS;GATE that contains Game.exe. If this is the one, verify the integrity of the game files in Steam: {}",
-                    short(path)
-                ),
+                &format!("There is no Game.exe in {}. Choose the folder of STEINS;GATE.", short(path)),
             ),
             (Error::NotAGame(path), French) => texts(
                 "Le jeu est introuvable ici",
-                &format!(
-                    "Choisissez le dossier de STEINS;GATE qui contient Game.exe. Si c’est bien celui-ci, vérifiez l’intégrité des fichiers du jeu dans Steam : {}",
-                    short(path)
-                ),
+                &format!("Il n’y a pas de Game.exe dans {}. Choisissez le dossier de STEINS;GATE.", short(path)),
             ),
             (Error::GameRunning, English) => texts("The game is open", "Close it, then try again."),
             (Error::GameRunning, French) => texts("Le jeu est ouvert", "Fermez-le, puis réessayez."),
             (Error::BadGameFile { file, .. }, English) => texts(
-                "A file of the game is damaged",
+                "A game file is damaged",
                 &format!(
                     "{file} is unreadable, or comes from an unknown version of the game. In Steam, verify the integrity of the game files, then try again."
                 ),
@@ -798,7 +807,7 @@ impl Language {
             (Error::WrongGameVersion { matching, total }, English) => texts(
                 "This translation is for another version of the game",
                 &format!(
-                    "Look for a newer version of it, or ask its author. Texts that match: {} of {}.",
+                    "Look for a newer version of this translation, or ask its author. Texts that match: {} of {}.",
                     self.number(*matching),
                     self.number(*total)
                 ),
@@ -806,7 +815,7 @@ impl Language {
             (Error::WrongGameVersion { matching, total }, French) => texts(
                 "Cette traduction vise une autre version du jeu",
                 &format!(
-                    "Cherchez-en une version plus récente, ou demandez à son auteur. Textes qui correspondent : {} sur {}.",
+                    "Cherchez une version plus récente de cette traduction, ou demandez à son auteur. Textes qui correspondent : {} sur {}.",
                     self.number(*matching),
                     self.number(*total)
                 ),
@@ -893,35 +902,46 @@ impl Language {
         }
     }
 
-    /// What to do about a file that the system refused. The words of the system are only for what is rare: they
-    /// can be in another language.
-    fn refusal(self, path: &Path, source: &io::Error) -> String {
+    /// A file that the system refused.
+    fn out_of_reach(self, path: &Path) -> String {
         let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
-        let place = match (path.parent().map(short), self) {
-            (Some(folder), English) => format!("{name}, in {folder}"),
-            (Some(folder), French) => format!("{name}, dans {folder}"),
-            (None, _) => name.into_owned(),
-        };
+        match self {
+            English => format!("{name} cannot be read or written"),
+            French => format!("{name} est inaccessible"),
+        }
+    }
+
+    /// What to do about it, and where it is. The words of the system are only for what is rare: they can be in
+    /// another language.
+    fn refusal(self, path: &Path, source: &io::Error) -> String {
+        let folder = short(path.parent().unwrap_or(path));
         match (kind_of(source), self) {
             (ErrorKind::NotFound, English) => {
-                format!("Put it back where it was, or choose it again where it is now: {place}")
+                format!("Put it back in {folder}, or choose it again where it is now.")
             }
             (ErrorKind::NotFound, French) => {
-                format!("Remettez-le à sa place, ou choisissez-le à nouveau là où il est : {place}")
+                format!("Remettez-le dans {folder}, ou choisissez-le à nouveau là où il est.")
             }
             (ErrorKind::PermissionDenied, English) => format!(
-                "Close the programs that use this file and check that you have access to it, then try again: {place}"
+                "Close the programs that use it and check that you have access to it, then try again. It is in {folder}."
             ),
             (ErrorKind::PermissionDenied, French) => format!(
-                "Fermez les programmes qui utilisent ce fichier et vérifiez que vous y avez accès, puis réessayez : {place}"
+                "Fermez les programmes qui l’utilisent et vérifiez que vous y avez accès, puis réessayez. Il est dans {folder}."
             ),
-            (ErrorKind::StorageFull, English) => format!("Free some space on the disk, then try again: {place}"),
-            (ErrorKind::StorageFull, French) => {
-                format!("Libérez de la place sur le disque, puis réessayez : {place}")
+            (ErrorKind::StorageFull, English) => {
+                format!("The disk is full. Free some space, then try again. The file goes in {folder}.")
             }
-            (_, English) => format!("Try again. The system says: {source} ({place})"),
-            (_, French) => format!("Réessayez. Le système dit : {source} ({place})"),
+            (ErrorKind::StorageFull, French) => {
+                format!("Le disque est plein. Libérez de la place, puis réessayez. Le fichier va dans {folder}.")
+            }
+            (_, English) => format!("Try again. The system says: {source} ({folder})"),
+            (_, French) => format!("Réessayez. Le système dit\u{a0}: {source} ({folder})"),
         }
+    }
+
+    /// Both of them, under a title that says something else.
+    fn whole_refusal(self, path: &Path, source: &io::Error) -> String {
+        in_one_text([self.out_of_reach(path), self.refusal(path, source)])
     }
 
     /// Why the translation could not go in a file for the players.
@@ -941,10 +961,10 @@ impl Language {
                         format!("Le dossier {folder} n’existe pas. Choisissez-en un autre.")
                     }
                     (ErrorKind::AlreadyExists, English) => {
-                        format!("Another file has this name: {}. Choose another one.", short(path))
+                        format!("Another file has this name: {}. Choose another name.", short(path))
                     }
                     (ErrorKind::AlreadyExists, French) => {
-                        format!("Un autre fichier a ce nom : {}. Choisissez-en un autre.", short(path))
+                        format!("Un autre fichier a ce nom\u{a0}: {}. Choisissez un autre nom.", short(path))
                     }
                     (ErrorKind::PermissionDenied, English) => {
                         format!("You do not have the right to write in {folder}. Choose another folder.")
@@ -952,7 +972,7 @@ impl Language {
                     (ErrorKind::PermissionDenied, French) => {
                         format!("Vous n’avez pas le droit d’écrire dans {folder}. Choisissez un autre dossier.")
                     }
-                    _ => self.refusal(path, source),
+                    _ => self.whole_refusal(path, source),
                 }
             }
             _ => self.error(error),
@@ -962,8 +982,10 @@ impl Language {
 
     pub fn problem(self, kind: &ProblemKind) -> String {
         match (kind, self) {
-            (ProblemKind::NotUtf8, English) => "This file is not in UTF-8. Save it in this encoding.".into(),
-            (ProblemKind::NotUtf8, French) => "Ce fichier n’est pas en UTF-8. Enregistrez-le dans cet encodage.".into(),
+            (ProblemKind::NotUtf8, English) => "This file is not in UTF-8. Save it again as UTF-8.".into(),
+            (ProblemKind::NotUtf8, French) => {
+                "Ce fichier n’est pas en UTF-8. Enregistrez-le à nouveau en UTF-8.".into()
+            }
             (ProblemKind::Syntax(mistake), _) => self.mistake(*mistake).into(),
             (ProblemKind::UnknownFile, English) => "The game has no file of this name.".into(),
             (ProblemKind::UnknownFile, French) => "Le jeu n’a aucun fichier de ce nom.".into(),
@@ -1016,14 +1038,18 @@ impl Language {
                 format!("Cette page est plus longue de {percent} % que la plus longue du jeu.")
             }
             (ProblemKind::MissingCharacter(c), English) => {
-                format!("The font has no “{c}”. Put one that has it in the “font” folder.")
+                format!("The font has no “{c}”. Put one that has it in a folder named “font”, next to patch.toml.")
             }
             (ProblemKind::MissingCharacter(c), French) => {
-                format!("La police n’a pas de « {c} ». Mettez-en une qui l’a dans le dossier « font ».")
+                format!(
+                    "La police n’a pas de « {c} ». Mettez-en une qui l’a dans un dossier « font », à côté de patch.toml."
+                )
             }
-            (ProblemKind::BadPicture(_), English) => "This picture cannot be read. Save it again as a PNG.".into(),
+            (ProblemKind::BadPicture(_), English) => {
+                "This PNG can’t be read. Export it again from your drawing program.".into()
+            }
             (ProblemKind::BadPicture(_), French) => {
-                "Cette image est illisible. Enregistrez-la à nouveau en PNG.".into()
+                "Ce PNG est illisible. Exportez-le à nouveau depuis votre logiciel de dessin.".into()
             }
             (ProblemKind::PictureSize(official, own), English) => {
                 format!(
@@ -1196,7 +1222,7 @@ fn place_of(file: &str, line: usize) -> String {
 
 /// The title of an error and what to do, one after the other.
 fn in_one_text([title, help]: [String; 2]) -> String {
-    if help.is_empty() { title } else { format!("{title}. {help}") }
+    if help.is_empty() { title + "." } else { format!("{title}. {help}") }
 }
 
 fn kind_of(error: &io::Error) -> ErrorKind {
@@ -1290,6 +1316,14 @@ mod tests {
             Failure::Broken,
         ];
         let said = said.chain(failures.iter().map(|failure| French.update_failure(failure).concat()));
+        let others = [
+            French.forgotten(1, &["a".into()]).concat(),
+            French.and_others(1),
+            French.and_others(2),
+            French.export_failure(&io(ErrorKind::AlreadyExists)).concat(),
+            French.texts_of("a"),
+        ];
+        let said = said.chain(others);
         let texts = TEXTS.iter().map(|[_, french]| (*french).to_owned()).chain(said);
         assert_eq!(texts.filter(can_break).collect::<Vec<_>>(), [""; 0]);
     }

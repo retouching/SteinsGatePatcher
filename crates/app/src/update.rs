@@ -80,6 +80,17 @@ pub enum Failure {
     Broken,
 }
 
+impl Failure {
+    /// What another try can change. For the others, someone has to download the next version.
+    pub fn can_be_tried_again(&self) -> bool {
+        match self {
+            Self::Folder(_, error) => error.kind() != io::ErrorKind::PermissionDenied,
+            Self::Broken => false,
+            Self::Cancelled | Self::Offline | Self::Damaged => true,
+        }
+    }
+}
+
 impl Release {
     /// Its page, for people.
     pub fn page(&self) -> String {

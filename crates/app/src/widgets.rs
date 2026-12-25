@@ -707,10 +707,17 @@ impl Icon {
                 line(&[(0.0, -4.0), (-6.5, -5.5), (-6.5, 4.0), (0.0, 5.5), (6.5, 4.0), (6.5, -5.5), (0.0, -4.0)]);
                 line(&[(0.0, -4.0), (0.0, 5.5)]);
             }
-            // Two people answer each other.
+            // The sign of @channel, where the messages are.
             Self::Boards => {
-                line(&[(-3.5, 2.0), (-6.0, 4.5), (-6.5, -6.0), (2.5, -6.0), (2.5, -3.5)]);
-                line(&[(3.0, 4.5), (5.5, 7.0), (6.5, 4.5), (6.5, -1.0), (-1.0, -1.0), (-1.0, 4.5), (3.0, 4.5)]);
+                painter.circle_stroke(centre, 2.7, stroke);
+                let tail = [(2.7, -2.7), (2.7, 1.3), (3.4, 2.5), (4.6, 2.8), (5.8, 2.1)];
+                let around = (0..=24).map(|step| f32::to_radians(-305.0 * step as f32 / 24.0));
+                line(
+                    &tail
+                        .into_iter()
+                        .chain(around.map(|angle| (6.5 * angle.cos(), 6.5 * angle.sin())))
+                        .collect::<Vec<_>>(),
+                );
             }
             Self::Picture => {
                 painter.rect_stroke(Rect::from_center_size(centre, vec2(14.0, 11.0)), 2, stroke, StrokeKind::Middle);

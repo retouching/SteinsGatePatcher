@@ -1,5 +1,6 @@
 //! What the page of the translations does with quick hands, unexpected files and bad luck.
 
+use super::buttons::boxes;
 use super::*;
 use crate::app::Action;
 
@@ -44,6 +45,18 @@ fn a_double_click_is_one_answer() {
     let place = window.query_all_by_label("Reduce (Esc)").next().unwrap().rect().center();
     double_click(&mut window, place);
     assert!(window.state().is_in_studio && !studio(&window).is_large);
+}
+
+/// Nothing is known of the computer yet: the window would be empty.
+#[test]
+fn a_crash_is_told_before_the_game_is_known() {
+    let bench = Bench::new();
+    let mut app = bench.app(Language::English, vec![]);
+    app.notice = Some(Notice::Crashed);
+    let mut window = open(app, USUAL, false);
+    window.run_steps(3);
+    window.get_by_role_and_label(Role::Heading, "SteinsGatePatcher ran into a bug");
+    assert!(tells(&window, "Press F5 to look at the game again."));
 }
 
 #[test]
@@ -143,4 +156,48 @@ fn asks_about_the_details_before_it_closes() {
     write(&mut window, "Okabe");
     assert!(is_kept_open(&mut window));
     assert!(tells(&window, "Save the changes?"));
+}
+
+/// An orange “Reinstall” would do the opposite of what the player has just asked for.
+#[test]
+fn an_error_does_not_ask_to_install_again() {
+    let bench = Bench::new();
+    let translation = testing::translation(&bench.folder, "Esperanto", SCENE);
+    let mut window = open(bench.app(Language::English, vec![translation.path]), USUAL, true);
+    settle(&mut window);
+    let calls = |window: &Harness<'_, App>| boxes(window).1.iter().any(|case| case.is_main);
+    assert!(calls(&window), "there is something to install");
+    click(&mut window, "Install");
+    settle(&mut window);
+    assert!(!calls(&window));
+    let nothing = bench.folder.path.join("nothing");
+    std::fs::create_dir(&nothing).unwrap();
+    window.state_mut().chosen(Choice::Game, nothing);
+    window.run_steps(4);
+    window.get_by_label("The game was not found here");
+    window.get_by_label("Reinstall");
+    assert!(!calls(&window));
+}
+
+/// Two people who write the same draft can break its first file, and one of them has to repair it.
+#[test]
+fn a_draft_that_is_broken_is_for_its_author_to_repair() {
+    let bench = Bench::new();
+    let translation = testing::translation(&bench.folder, "Esperanto", SCENE);
+    let shared = testing::share(&bench.game, &translation);
+    let good = bench.folder.read("Esperanto/patch.toml");
+    bench.folder.write("Esperanto/patch.toml", "format = 1\n<<<<<<< HEAD\nname = \"Esperanto\"\n");
+    let mut window = open(bench.app(Language::English, vec![translation.path]), USUAL, true);
+    settle(&mut window);
+    window.get_by_label_contains("Repair this file in a text editor, and SteinsGatePatcher reads it again by itself:");
+    bench.folder.write("Esperanto/patch.toml", good);
+    window.event(Event::WindowFocused(true));
+    settle(&mut window);
+    window.get_by_label("Edit the texts");
+
+    // Nobody repairs a file that comes from someone else.
+    std::fs::write(&shared, "hello").unwrap();
+    let mut window = open(bench.app(Language::English, vec![shared]), USUAL, true);
+    settle(&mut window);
+    assert_eq!(window.query_all_by_label_contains("Repair this file").count(), 0);
 }

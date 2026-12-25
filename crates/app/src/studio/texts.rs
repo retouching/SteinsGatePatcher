@@ -380,7 +380,7 @@ impl View<'_> {
         });
         within(ui, footer, |ui| {
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                let open = Button::new(t.open_folder());
+                let open = Button::main(t.open_folder());
                 button::at_the_end(ui, open.width(ui));
                 let open = ui.add(open);
                 // There is no field for the keyboard: it goes on along the texts, if they are in the list.

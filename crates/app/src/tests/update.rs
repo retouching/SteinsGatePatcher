@@ -22,7 +22,7 @@ fn leaves_its_place_to_the_next_version() {
     let (program, mut window) = open_with_a_next_version(&bench, "SteinsGatePatcher 99.1.0");
     click(&mut window, "New version");
     assert!(tells(&window, "Version\u{A0}99.1.0 is out."));
-    assert_eq!(focused(&window), "Update and restart");
+    assert_eq!(focused(&window), "Update and relaunch");
     press(&mut window, &[Key::Enter]);
     settle(&mut window);
     assert!(std::fs::read_to_string(&program).unwrap().contains("99.1.0"));
@@ -56,7 +56,7 @@ fn says_why_it_was_not_updated() {
     let bench = Bench::new();
     let (program, mut window) = open_with_a_next_version(&bench, "another program");
     click(&mut window, "New version");
-    click(&mut window, "Update and restart");
+    click(&mut window, "Update and relaunch");
     settle(&mut window);
     assert!(tells(&window, "SteinsGatePatcher was not updated. The new version does not start"));
     window.get_by_label("Download page");
@@ -118,5 +118,24 @@ fn a_failure_is_told_in_a_window_without_a_game() {
     app.notice = Some(Notice::NotUpdated(Failure::Offline));
     let mut window = open(app, USUAL, false);
     window.run_steps(3);
-    assert!(tells(&window, "SteinsGatePatcher was not updated. GitHub does not answer."));
+    assert!(tells(&window, "SteinsGatePatcher was not updated. Can’t reach GitHub."));
+}
+
+/// The button does what the words ask for.
+#[test]
+fn a_failure_can_be_tried_again_if_that_helps() {
+    use std::io::ErrorKind::{PermissionDenied, StorageFull};
+    let bench = Bench::new();
+    let folder = |kind: std::io::ErrorKind| Failure::Folder("SteinsGatePatcher.new".into(), kind.into());
+    let failures = [Failure::Offline, Failure::Damaged, folder(StorageFull), folder(PermissionDenied), Failure::Broken];
+    for (failure, helps) in failures.into_iter().zip([true, true, true, false, false]) {
+        let mut app = bench.app(Language::English, vec![]);
+        app.found = Some(Found { game: None, state: State::Original, translations: vec![], seen: HashMap::new() });
+        app.update = out("99.1.0");
+        app.notice = Some(Notice::NotUpdated(failure));
+        let mut window = open(app, USUAL, false);
+        window.run_steps(3);
+        let [again, page] = ["Try again", "Download page"].map(|label| window.query_by_label(label).is_some());
+        assert_eq!([again, page], [helps, !helps], "{:?}", window.state().notice);
+    }
 }

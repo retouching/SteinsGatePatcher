@@ -551,7 +551,7 @@ fn a_form_says_what_it_lacks_and_loses_nothing() {
     let in_the_way = studio(&window).folder().join("patch.tmp");
     std::fs::create_dir(&in_the_way).unwrap();
     click(&mut window, "Save");
-    assert!(tells(&window, "A file cannot be read or written"));
+    assert!(tells(&window, "cannot be read or written"));
     assert!(studio(&window).project.info().authors.is_empty());
     std::fs::remove_dir(&in_the_way).unwrap();
     click(&mut window, "Save");
@@ -620,11 +620,11 @@ fn the_parts_of_the_studio_remember_their_place() {
     assert_eq!(place(&window), phone);
 
     // The way back says where it goes. Escape goes there and back.
-    click(&mut window, "All of the phone");
+    click(&mut window, "Phone screens");
     assert!(studio(&window).is_choosing);
     press(&mut window, &[Key::Escape]);
     assert_eq!(place(&window), phone);
-    assert_eq!(focused(&window), "All of the phone");
+    assert_eq!(focused(&window), "Phone screens");
     // So does the key of the part that is open.
     click(&mut window, "Phone");
     assert!(studio(&window).is_choosing);
@@ -851,11 +851,11 @@ fn a_look_that_fails_is_forgotten_after_a_good_one() {
     std::fs::write(&record, text.replacen("name = \"script\"", "name = \"other\"", 1)).unwrap();
     window.event(Event::WindowFocused(true));
     settle(&mut window);
-    window.get_by_label("A file cannot be read or written");
+    window.get_by_label("other.mpk cannot be read or written");
     std::fs::remove_dir(&archive).unwrap();
     window.event(Event::WindowFocused(true));
     settle(&mut window);
-    assert!(window.query_by_label("A file cannot be read or written").is_none());
+    assert!(window.query_by_label("other.mpk cannot be read or written").is_none());
 }
 
 /// During the work, what would be in its way is out of use, and the rest is not.

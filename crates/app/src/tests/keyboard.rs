@@ -32,7 +32,7 @@ fn tab_goes_round_every_control() {
     window.get_by_label("Add").focus();
     window.run_steps(2);
     let page = ["Add", "Esperanto, Français · 1 · draft", "Edit the texts", "More actions", "Install"];
-    assert_eq!(stops(&mut window), [&page[..], &["Change the folder of the game…", "About", "English"]].concat());
+    assert_eq!(stops(&mut window), [&page[..], &["Change the game folder…", "About", "English"]].concat());
 
     click(&mut window, "Add");
     click(&mut window, "Start a translation…");
@@ -42,7 +42,7 @@ fn tab_goes_round_every_control() {
     click(&mut window, "Edit the texts");
     wait_for_the_studio(&mut window);
     let bar = ["Back to the translations", "More actions", "Export…", "Install", "Dialogue"];
-    let list = ["Search the whole game", "All the chapters", "All", "2, To do, I open the door.", "Enlarge the screen"];
+    let list = ["Search the whole game", "All chapters", "All", "2, To do, I open the door.", "Enlarge the screen"];
     let text = ["Translation", "Start from the original", "To review", "Next"];
     assert_eq!(stops(&mut window), [&text[..], &bar, &list].concat());
     choose_in_the_menu(&mut window, "Notes…");
