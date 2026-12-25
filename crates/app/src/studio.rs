@@ -58,6 +58,8 @@ pub struct Chapter {
 #[derive(Debug)]
 pub enum Message {
     Failed(Error),
+    /// The folder cannot be read. This leaves by itself once it can.
+    Unread(Error),
     /// Something that was typed is not on the disk. `Studio::unsaved` tells why.
     NotSaved,
     /// The translation could not go in a `.zip` file.
@@ -108,6 +110,8 @@ pub struct Studio {
     pub message: Option<Message>,
     /// Why the texts or the notes could not be saved the last time.
     pub unsaved: Option<Error>,
+    /// The folder could not be read the last time.
+    is_unread: bool,
     notes: Option<Notes>,
     turns: Turns,
     files: Vec<Progress>,
@@ -139,6 +143,7 @@ impl Studio {
             stage: Stage::new(ctx, game),
             message: None,
             unsaved: None,
+            is_unread: false,
             notes: None,
             turns,
             files: (0..project.documents().len()).map(|file| progress(&project, file)).collect(),
@@ -221,10 +226,17 @@ impl Studio {
     /// Reads what another program wrote.
     fn look(&mut self) {
         self.looked = self.now;
-        match self.project.refresh() {
+        let found = self.project.refresh();
+        let was_unread = std::mem::replace(&mut self.is_unread, found.is_err());
+        match found {
             Ok(true) => self.renew(),
             Ok(false) => {}
-            Err(error) => self.message = Some(Message::Failed(error)),
+            // Told once, and never in the place of what could not be saved.
+            Err(error) if !was_unread && self.unsaved.is_none() => self.message = Some(Message::Unread(error)),
+            Err(_) => {}
+        }
+        if !self.is_unread {
+            self.message.take_if(|message| matches!(message, Message::Unread(_)));
         }
         // What could not be saved is tried again, and the notes of an agent show.
         if self.changed.is_none() {

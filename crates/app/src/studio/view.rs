@@ -167,7 +167,7 @@ impl View<'_> {
         let Some(message) = &self.studio.message else { return };
         let is_bad = !matches!(message, Message::Written(_) | Message::Removed(_) | Message::Replaced(_));
         let ([title, help], answer) = match message {
-            Message::Failed(error) => (t.failure_in_the_studio(error), None),
+            Message::Failed(error) | Message::Unread(error) => (t.failure_in_the_studio(error), None),
             Message::NotPutBack(_, error) => {
                 let words = [t.not_put_back().to_owned(), t.error_in_the_studio(error)];
                 (words, Some((t.try_again(), Answer::PutBack)))

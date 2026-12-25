@@ -56,6 +56,8 @@ pub enum Action {
 pub enum Notice {
     Installed,
     Failed(Error),
+    /// The game could not be looked at. This leaves by itself once it can.
+    Unread(Error),
     Crashed,
     /// Some translations left the list. They are still in these places.
     Forgotten {
@@ -213,12 +215,16 @@ impl App {
                 None => {}
             }
         }
-        let (dropped, is_back, close) = ctx.input(|input| {
+        let (dropped, is_back, is_renewed, close) = ctx.input(|input| {
             let dropped: Vec<_> = input.raw.dropped_files.iter().map(|file| file.path().to_owned()).collect();
-            let is_back = input.events.contains(&Event::WindowFocused(true)) || input.key_pressed(Key::F5);
-            (dropped, is_back, input.viewport().close_requested())
+            let is_back = input.events.contains(&Event::WindowFocused(true));
+            (dropped, is_back, input.key_pressed(Key::F5), input.viewport().close_requested())
         });
-        self.stale |= is_back;
+        self.stale |= is_back || is_renewed;
+        let is_closed = || !self.game().is_some_and(Game::is_running);
+        if is_renewed || is_back && matches!(self.notice, Some(Notice::Failed(Error::GameRunning))) && is_closed() {
+            self.notice = None;
+        }
         for path in dropped {
             match self.open_studio() {
                 None => self.drop_file(path),
@@ -305,6 +311,7 @@ impl App {
             (Job::Check(_, translation), Some(result)) => {
                 self.reports.insert(translation, result);
             }
+            (Job::Look, Some(Err(error))) => self.notice = Some(Notice::Unread(error)),
             (_, Some(Err(error))) => self.notice = Some(Notice::Failed(error)),
             (Job::Install(_, translation, _), Some(Ok(report))) => {
                 self.reports.insert(translation, Ok(report));
@@ -314,7 +321,8 @@ impl App {
                 self.form = None;
                 self.add(folder);
             }
-            (Job::Look | Job::Restore(_) | Job::Edit(..), Some(Ok(_))) => {}
+            (Job::Look, Some(Ok(_))) => _ = self.notice.take_if(|notice| matches!(notice, Notice::Unread(_))),
+            (Job::Restore(_) | Job::Edit(..), Some(Ok(_))) => {}
         }
     }
 

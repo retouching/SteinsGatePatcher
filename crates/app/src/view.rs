@@ -548,7 +548,7 @@ impl View<'_> {
         let Some(other) = installed(app).filter(|other| is_same(info, other)) else {
             return (Kind::Primary, t.install());
         };
-        let has_failed = matches!(app.notice, Some(Notice::Failed(_) | Notice::Crashed));
+        let has_failed = matches!(app.notice, Some(Notice::Failed(_) | Notice::Unread(_) | Notice::Crashed));
         match compare(&info.version, &other.version) {
             _ if info.version == other.version => {
                 let is_fine = matches!(app.state(), State::Translated(_)) && !has_failed;
@@ -754,7 +754,7 @@ impl Message {
         let (words, is_bad) = match notice {
             // The state of the game says it.
             Notice::Installed => return None,
-            Notice::Failed(error) => (t.failure(error), true),
+            Notice::Failed(error) | Notice::Unread(error) => (t.failure(error), true),
             Notice::Crashed => ([t.crashed(), t.crashed_help()].map(str::to_owned), true),
             Notice::Forgotten { count, .. } => (t.forgotten(*count), false),
         };

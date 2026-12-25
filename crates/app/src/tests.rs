@@ -545,6 +545,30 @@ fn the_words_of_a_picture_are_accepted_next_to_it() {
     window.get_by_label("SIGN, 1 of 2 translated");
 }
 
+/// The game cannot be read for a while: another program works on it, or its disk is away.
+#[test]
+fn a_look_that_fails_is_forgotten_after_a_good_one() {
+    let bench = Bench::new();
+    let translation = testing::translation(&bench.folder, "Esperanto", SCENE);
+    let mut window = open(bench.app(Language::English, vec![translation.path]), USUAL, true);
+    settle(&mut window);
+    click(&mut window, "Install");
+    settle(&mut window);
+    // The patcher believes that it wrote an archive that nobody can read: a folder.
+    let archive = bench.game.root().join("USRDIR/other.mpk");
+    std::fs::create_dir(&archive).unwrap();
+    let record = bench.game.root().join("SteinsGatePatcher/installed.toml");
+    let text = std::fs::read_to_string(&record).unwrap();
+    std::fs::write(&record, text.replacen("name = \"script\"", "name = \"other\"", 1)).unwrap();
+    window.event(Event::WindowFocused(true));
+    settle(&mut window);
+    window.get_by_label("A file cannot be read or written");
+    std::fs::remove_dir(&archive).unwrap();
+    window.event(Event::WindowFocused(true));
+    settle(&mut window);
+    assert!(window.query_by_label("A file cannot be read or written").is_none());
+}
+
 /// During the work, what would be in its way is out of use, and the rest is not.
 #[test]
 fn some_actions_wait_for_the_end_of_the_work() {
