@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use toml_edit::{Array, DocumentMut, Item, Value};
-use zip::ZipArchive;
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, ZipArchive};
 
 use crate::error::{At, Error, Result};
 use crate::install::write_whole;
@@ -341,7 +342,10 @@ pub fn pack(folder: &Path, file: &Path) -> Result<()> {
     // What the translation is comes first.
     let others = files.shared().filter(|&path| path != MANIFEST);
     for path in std::iter::once(MANIFEST).chain(others) {
-        zip.start_file(path, zip::write::SimpleFileOptions::default()).map_err(failed)?;
+        // The pictures are already compressed: once more would only take time.
+        let is_a_picture = Path::new(path).extension().is_some_and(|extension| extension.eq_ignore_ascii_case("png"));
+        let method = if is_a_picture { CompressionMethod::Stored } else { CompressionMethod::Deflated };
+        zip.start_file(path, SimpleFileOptions::default().compression_method(method)).map_err(failed)?;
         zip.write_all(&files.read(path)?).at(file)?;
     }
     write_whole(zip.finish().map_err(failed)?.into_inner().as_slice(), file)
@@ -421,7 +425,7 @@ mod tests {
     fn zip(path: &Path, files: &[(&str, &str)]) {
         let mut zip = zip::ZipWriter::new(File::create(path).unwrap());
         for (name, text) in files {
-            zip.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.start_file(*name, SimpleFileOptions::default()).unwrap();
             zip.write_all(text.as_bytes()).unwrap();
         }
         zip.finish().unwrap();
@@ -539,11 +543,13 @@ mod tests {
         }
         let file = folder.path.join("fr-1.0.sgpatch");
         pack(&folder.path.join("fr"), &file).unwrap();
-        let files: Vec<_> = {
-            let zip = open_zip(&file).unwrap();
-            (0..zip.len()).map(|index| entry_name(&zip, index).unwrap()).collect()
-        };
+        let mut zip = open_zip(&file).unwrap();
+        let files: Vec<_> = (0..zip.len()).map(|index| entry_name(&zip, index).unwrap()).collect();
         assert_eq!(files, ["patch.toml", "README.md", "font/LICENSE", "images/system/A.png", "text/names.po"]);
+        // The pictures are as small as they can be.
+        let mut method = |name: &str| zip.by_name(name).unwrap().compression();
+        assert_eq!(method("images/system/A.png"), CompressionMethod::Stored);
+        assert_eq!(method("text/names.po"), CompressionMethod::Deflated);
         let found = find(&file).unwrap();
         assert_eq!(names(&found), ["Test"]);
         assert_eq!(Files::open(&found[0].0).unwrap().read("text/names.po").unwrap(), b"names");
