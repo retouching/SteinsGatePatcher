@@ -40,11 +40,11 @@ Do it before you uninstall the game. If you forgot, delete the `SteinsGatePatche
 
 | Message | What to do |
 |---|---|
-| The game is open. | Close it and try again. If it crashed, check that Steam does not show it as running anymore. |
-| Incomplete installation | Steam replaced some files, usually after an update. Install the translation again, or restore the original. |
-| The copy of the original files is gone. | In Steam, right-click the game, then **Properties** > **Installed Files** > **Verify integrity of game files**. Steam downloads them again. |
-| This translation is for another version of the game. | Ask the translator which version it was made for. |
-| This translation needs a newer version of SteinsGatePatcher. | [Download it](https://github.com/retouching/SteinsGatePatcher/releases/latest). |
-| The disk of the game needs… | Free some space on the disk of the game. It takes 200 MB for most translations, and 1.7 GB for one that changes every picture. |
+| The game is open | Close it and try again. If it crashed, check that Steam does not show it as running anymore. |
+| Incomplete installation | Steam replaced some files, usually after an update. Click **Reinstall**, or restore the original. |
+| The copy of the original files is gone | In Steam, right-click the game, then **Properties** > **Installed Files** > **Verify integrity of game files**. Steam downloads them again. |
+| This translation is for another version of the game | Ask the translator which version it was made for. |
+| This translation needs a newer version of SteinsGatePatcher | [Download it](https://github.com/retouching/SteinsGatePatcher/releases/latest). |
+| The disk is too full | Free some space on the disk of the game. It takes 200 MB for most translations, and 1.7 GB for one that changes every picture. |
 
 If the power goes out during an installation, the game is not broken. Start SteinsGatePatcher again, then install or restore.

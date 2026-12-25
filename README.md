@@ -39,7 +39,7 @@ If something goes wrong, see the [guide for players](docs/playing.md).
 
 ## Translate
 
-1. Click **Add** > **New translation…**. The program takes all the texts out of your copy of the game.
+1. Click **Add** > **Start a translation…**. The program takes all the texts out of your copy of the game.
 2. Write in the studio, alone, with others or with an agent.
 3. Try it in the game, then export a `.zip` for the players.
 

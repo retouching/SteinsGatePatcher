@@ -77,7 +77,7 @@ An archive of the game is only replaced by renaming a complete file over it. An 
 
 The window does not repaint when nothing moves. The tubes are drawn once by threads, then shown as textures. The studio looks at the files every 1.5 seconds, and saves 1.5 seconds after the last change.
 
-The bright orange belongs to the tubes, the bars and the main button.
+The bright orange belongs to the tubes, the bars, what is translated or installed, and the next thing to click. Red is for problems. Each state also has its own shape.
 
 ## Agents
 
@@ -87,7 +87,7 @@ The bright orange belongs to the tubes, the bars and the main button.
 - `mcp/tools.rs`: the table of the tools. The JSON schema and the checks of the arguments come from it
 - `mcp/texts.rs`, `mcp/pictures.rs`, `mcp/translation.rs`: the tools
 
-Each call reads the files again before its work and saves before its answer. The answers are in English. A mistake of the agent is an answer with `isError` that says what to do.
+Each call reads the files again before its work and saves before its answer. The answers are in English, and the pictures are JPEG files. A mistake of the agent is an answer with `isError` that says what to do.
 
 The tool `guide` answers with `docs/texts.md`, which is part of the program.
 

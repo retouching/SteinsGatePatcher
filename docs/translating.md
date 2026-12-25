@@ -4,13 +4,13 @@ The game has about 317,000 words: the story, Rintaro’s phone, the message boar
 
 ## Create a translation
 
-Click **Add** > **New translation…**, write a name and a language, then choose where to put it. The program copies all the texts of your game into a new folder and opens it in the studio.
+Click **Add** > **Start a translation…**, write a name and a language, then choose where to put it. The program copies all the texts of your game into a new folder and opens it in the studio.
 
-To go on with a translation that exists, add its folder to the list and click **Edit**. If you only have a `.zip`, extract it first.
+To go on with a translation that exists, add its folder to the list and click **Edit the texts**. If you only have a `.zip`, extract it first.
 
 ## Translate
 
-The list on the left has the texts of one scene. Click the name of the scene to open another one, or to find the characters, the glossary, the mails and the menus. The characters are a good start, because their names are above every dialogue.
+The list on the left has the texts of one scene. An orange dot marks what is translated, a ring what you want to review, and a red **!** what has a problem. Click the name of the chapter above the list to open another scene, or to find the characters, the glossary, the mails and the menus. The characters are a good start, because their names are above every dialogue.
 
 The original is at the bottom, and you write next to it. Above them, the studio draws the scene with its background, its characters and your text in the dialogue box. Click this screen to enlarge it. It does not start the game, so some colors and the exact place of the letters can differ a little.
 
@@ -37,7 +37,7 @@ For anything else, open the **Pictures** tab, choose a picture and click **Save 
 
 ## Work with others
 
-**Share** > **Notes…** opens a page for what everyone must follow: names, tone, words to keep the same. Players never see it.
+Click the name of your translation at the top of the studio, then **Notes…**. Write there what everyone must follow: names, tone, words to keep the same. Players never see it.
 
 A translation is a folder of text files, one per scene, so it works well as a Git project. Poedit and Weblate open the files too. The studio shows what the others change in the folder, and only writes the texts that you edit.
 
@@ -45,7 +45,7 @@ A translation is a folder of text files, one per scene, so it works well as a Gi
 
 An agent such as Claude Code can use the studio by itself. It reads the scenes with who speaks, writes the translations, looks at the screen to check the line breaks, searches the game, translates the pictures and makes the `.zip`.
 
-1. In the studio, click **Share** > **Translate with an agent…**.
+1. Click the name of your translation at the top of the studio, then **Translate with an agent…**.
 2. Copy the command for Claude Code and run it in a terminal. For another agent, copy the settings instead (MCP).
 3. Ask it for something, for example “Translate the prologue, then show me its first scene”.
 
@@ -61,8 +61,8 @@ In the list of translations, a button like **3 points to review** shows what is 
 
 ## Share it
 
-1. Raise the version in **Share** > **Details…**. Keep the same name, or players will not see it as an update.
-2. Click **Share** > **Export as a .zip…** and send the file. The `.zip` that GitHub makes of a project works too.
+1. Click the name of your translation at the top of the studio, then **Details…**, and raise the version. Keep the same name, or players will not see it as an update.
+2. Click **Export…** and send the `.zip` file. The `.zip` that GitHub makes of a project works too.
 
 One `.zip` can hold several translations, each in its own folder.
 
