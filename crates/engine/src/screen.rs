@@ -28,10 +28,12 @@ const RECENT: usize = 6;
 const BLOCK: usize = 30;
 const BACKGROUNDS: &str = "bg";
 const CHARACTERS: &str = "chara";
-/// Behind the transparent pictures: both black and white words can be read on it.
-const GROUND: [u8; 4] = [104, 98, 110, 255];
+/// The squares behind the transparent pictures: both black and white words can be read on them.
+const GROUND: [[u8; 4]; 2] = [[74, 65, 59, 255], [87, 76, 69, 255]];
+/// Squares along the longest side of a picture.
+const SQUARES: usize = 64;
 /// Behind the texts whose place on the screen is not known.
-const PAGE: [u8; 4] = [27, 22, 32, 255];
+const PAGE: [u8; 4] = [9, 7, 6, 255];
 /// Around the words to look at.
 const FRAME: [u8; 4] = [255, 160, 60, 255];
 /// Part of a picture shown around some words.
@@ -102,7 +104,7 @@ impl Screen {
             Content::Page(text) => page(&text.image),
             Content::Picture(shown) => {
                 let picture = self.shown(shown)?;
-                let mut screen = Image::filled(picture.width, picture.height, GROUND);
+                let mut screen = ground(picture.width, picture.height);
                 screen.lay(&picture, 0, 0);
                 screen
             }
@@ -309,6 +311,17 @@ fn page(text: &Image) -> Image {
     let text = text.shrunk((WIDTH - 2 * MARGIN, HEIGHT - 2 * MARGIN));
     screen.lay(&text, ((WIDTH - text.width) / 2) as i32, ((HEIGHT - text.height) / 2) as i32);
     screen
+}
+
+/// What shows through a transparent picture.
+fn ground(width: usize, height: usize) -> Image {
+    let side = (width.max(height) / SQUARES).max(4);
+    let rows = [0, 1].map(|first| (0..width).flat_map(|x| GROUND[(x / side + first) % 2]).collect::<Vec<u8>>());
+    let mut pixels = Vec::with_capacity(width * height * 4);
+    for y in 0..height {
+        pixels.extend_from_slice(&rows[y / side % 2]);
+    }
+    Image { width, height, pixels }
 }
 
 /// Draws a frame around an area.
