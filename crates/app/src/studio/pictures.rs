@@ -29,7 +29,7 @@ impl View<'_> {
         let t = self.t;
         let (search, rest) = area.split_top_bottom_at_y(area.top() + button::HEIGHT);
         let gallery = &mut self.studio.gallery;
-        let done = widgets::search_field(ui, search, search_id(), &mut gallery.search, t.search_picture(), t.clear());
+        let done = widgets::search_field(ui, search, search_id(), &mut gallery.search, t, t.search_picture());
         let mut has_changed = done == Search::Changed;
         if done == Search::Entered
             && let Some(&first) = gallery.rows.first()

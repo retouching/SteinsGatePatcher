@@ -150,6 +150,7 @@ texts! {
     back_to_the_studio: "Back to the studio", "Revenir au studio";
     export: "Export…", "Exporter…";
     search: "Search the whole game", "Chercher dans tout le jeu";
+    search_keys: "Ctrl\u{a0}+\u{a0}F", "Ctrl\u{a0}+\u{a0}F";
     clear: "Clear", "Effacer";
     shown_texts: "Texts to show", "Textes à afficher";
     found_texts: "Texts found", "Textes trouvés";
@@ -1445,8 +1446,9 @@ mod tests {
 
     #[test]
     fn a_shortcut_stays_on_one_line() {
-        let can_break =
-            |text: &&str| ["Ctrl +", "+ Enter", "+ Entrée", "Shift +", "Maj +"].iter().any(|keys| text.contains(keys));
+        let can_break = |text: &&str| {
+            ["Ctrl +", "+ F", "+ Enter", "+ Entrée", "Shift +", "Maj +"].iter().any(|keys| text.contains(keys))
+        };
         assert_eq!(TEXTS.iter().flatten().copied().filter(can_break).collect::<Vec<_>>(), [""; 0]);
     }
 

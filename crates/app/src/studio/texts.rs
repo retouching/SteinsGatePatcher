@@ -28,7 +28,7 @@ impl View<'_> {
     pub(super) fn text_browser(&mut self, ui: &mut Ui, area: Rect) {
         let t = self.t;
         let (search, rest) = area.split_top_bottom_at_y(area.top() + button::HEIGHT);
-        match widgets::search_field(ui, search, search_id(), &mut self.studio.words, t.search(), t.clear()) {
+        match widgets::search_field(ui, search, search_id(), &mut self.studio.words, t, t.search()) {
             Search::Changed => self.studio.search(),
             Search::Entered => _ = self.studio.rows.first().copied().inspect(|&first| self.studio.select(first)),
             Search::Nothing => {}

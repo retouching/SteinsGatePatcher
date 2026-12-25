@@ -13,6 +13,7 @@ use eframe::egui::{
 };
 
 use crate::button::{Button, HEIGHT};
+use crate::language::Language;
 use crate::theme;
 use crate::view::is_one_click;
 
@@ -1042,14 +1043,14 @@ pub enum Search {
 }
 
 /// The field that looks for something in a list.
-pub fn search_field(ui: &mut Ui, area: Rect, id: Id, words: &mut String, hint: &str, clear: &str) -> Search {
+pub fn search_field(ui: &mut Ui, area: Rect, id: Id, words: &mut String, t: Language, hint: &str) -> Search {
     let has_words = !words.is_empty();
     let sides = (34, if has_words { HEIGHT as i8 } else { 10 });
     let edit = line_edit(words, hint).id(id).return_key(None);
-    let response = write_line(ui, area, sides, false, edit).accessible_name(hint).on_hover_text("Ctrl + F");
+    let response = write_line(ui, area, sides, false, edit).accessible_name(hint).on_hover_text(t.search_keys());
     Icon::Search.paint(ui.painter(), area.left_center() + vec2(18.0, 0.0), theme::FAINT);
     if has_words {
-        let is_cleared = icon_in_a_field(ui, area, Icon::Cross, clear).clicked();
+        let is_cleared = icon_in_a_field(ui, area, Icon::Cross, t.clear()).clicked();
         // Escape does one thing at a time: what is in front of the list stays.
         let is_escaped = |input: &mut InputState| input.consume_key(Modifiers::NONE, Key::Escape);
         if is_cleared || response.lost_focus() && ui.input_mut(is_escaped) {
