@@ -44,7 +44,6 @@ const LEAST: f32 = HEADER + 3.0 * (ROW + ROW_GAP) + 8.0;
 const READABLE: f32 = 520.0;
 /// Under this size, the content scrolls: nothing would be left of it otherwise.
 pub const SMALLEST: Vec2 = vec2(640.0, 420.0);
-const LATEST_VERSION: &str = "https://github.com/retouching/SteinsGatePatcher/releases/latest";
 
 impl App {
     pub fn show(&mut self, ui: &mut Ui) {
@@ -483,7 +482,7 @@ impl View<'_> {
                         widgets::is_a_title(&title, &location.name());
                         readable(ui, theme::body(self.t.error(error)).color(theme::BAD));
                         if matches!(error, Error::NewerFormat(_)) {
-                            widgets::link(ui, self.t.get_the_latest(), LATEST_VERSION);
+                            widgets::link(ui, self.t.get_the_latest(), dialogs::LATEST_VERSION);
                         }
                     }
                 });
@@ -635,9 +634,11 @@ impl View<'_> {
     /// The folder of the game, and the language of the window.
     fn footer(&mut self, ui: &mut Ui) {
         const LANGUAGES: f32 = 72.0;
+        const ABOUT: f32 = 96.0;
         let (app, t) = (self.app, self.t);
         let area = ui.max_rect();
         let (left, right) = area.split_left_right_at_x(area.right() - LANGUAGES);
+        let (left, about) = left.split_left_right_at_x(left.right() - ABOUT);
         let line = Layout::left_to_right(Align::Center);
         if let Some(game) = app.game() {
             within(ui, left, |ui| {
@@ -659,6 +660,14 @@ impl View<'_> {
                 });
             });
         }
+        within(ui, about, |ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.add_space(8.0);
+                if theme::button(ui, Kind::Quiet, RichText::new(t.about()).small()).clicked() {
+                    self.actions.push(Action::About);
+                }
+            });
+        });
         let area = Rect::from_center_size(right.center(), vec2(LANGUAGES, 30.0));
         let current = Language::ALL.iter().position(|&language| language == t);
         let about = (Role::RadioGroup, t.window_language());

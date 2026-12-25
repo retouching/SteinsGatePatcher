@@ -100,6 +100,14 @@ texts! {
     forget: "Remove from the list", "Retirer de la liste";
     more: "More actions", "Autres actions";
     window_language: "Language of the window", "Langue de la fenêtre";
+    about: "About", "À propos";
+    about_help: "© 2026 retouching. You can copy, change and share this program under its license, the GNU AGPL version 3. It comes without any warranty.",
+        "© 2026 retouching. Vous pouvez copier, modifier et partager ce programme selon sa licence, la GNU AGPL version 3. Il est fourni sans aucune garantie.";
+    source_code: "Source code", "Code source";
+    latest_version: "Latest version", "Dernière version";
+    licenses: "Licenses", "Licences";
+    fonts: "Fonts", "Polices";
+    libraries: "Libraries", "Bibliothèques";
     pictures: "Pictures", "Images";
     problems_help: "This list is for the author of the translation. You can play anyway.",
         "Cette liste est pour l’auteur de la traduction. Vous pouvez jouer quand même.";

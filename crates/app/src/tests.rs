@@ -31,6 +31,7 @@ use crate::studio::{Part, Set, Studio};
 use crate::system::Choice;
 use crate::task::{Found, Job};
 use crate::theme;
+use crate::view::SMALLEST;
 
 const USUAL: Vec2 = vec2(980.0, 720.0);
 const SCENE: &str = "msgctxt \"0\"\nmsgid \"“Who is it?”\"\nmsgstr \"“Qui est là ?”\"\n";
@@ -897,6 +898,38 @@ fn a_long_text_goes_by_pages() {
     assert!(top(&window) < above - 100.0);
 }
 
+/// There is nothing else in the file that people download.
+#[test]
+fn shows_the_licenses_of_all_that_is_in_the_program() {
+    let bench = Bench::new();
+    for language in Language::ALL {
+        let mut window = open(bench.app(language, vec![]), SMALLEST, true);
+        settle(&mut window);
+        window.get_by_label(language.about()).focus();
+        press(&mut window, &[Key::Enter]);
+        assert_eq!(focused(&window), "SteinsGatePatcher");
+        assert_named(&window);
+        // How far the text is that starts with these words.
+        let top = |window: &Harness<'_, App>, words: &str| {
+            let starts = |node: &AccessKitNode<'_>| node.value().is_some_and(|text| text.starts_with(words));
+            window.get_by(|node| node.role() == Role::Label && starts(node)).rect().top()
+        };
+        let start = top(&window, "GNU AFFERO GENERAL PUBLIC LICENSE\n");
+        press(&mut window, &[Key::ArrowDown, Key::PageDown]);
+        assert!(top(&window, "GNU AFFERO GENERAL PUBLIC LICENSE\n") < start - 100.0);
+
+        // The words above the text choose another one, which starts from its top.
+        press_with(&mut window, Modifiers::SHIFT, Key::Tab);
+        let others = [(language.fonts(), "Red Hat Text, Red Hat Display\n"), (language.libraries(), "MIT License\n")];
+        for (name, words) in others {
+            press(&mut window, &[Key::ArrowRight]);
+            assert_eq!((focused(&window).as_str(), top(&window, words)), (name, start));
+        }
+        press(&mut window, &[Key::Escape]);
+        assert_eq!(focused(&window), language.about());
+    }
+}
+
 /// On a small screen, or when everything is enlarged, what the keyboard comes on is brought into view.
 #[test]
 fn a_tiny_window_can_still_be_used() {
@@ -1055,6 +1088,18 @@ fn pictures_of_the_window() {
             play: |window| {
                 window.get_by_label("Autres actions").click();
                 window.run_steps(3);
+            },
+        },
+        played("about-fr", |_| {}, open_the_licenses),
+        Picture {
+            name: "small-about-en",
+            language: English,
+            size: SMALLEST,
+            set: |_| {},
+            play: |window| {
+                open_the_licenses(window);
+                press_with(window, Modifiers::SHIFT, Key::Tab);
+                press(window, &[Key::ArrowRight, Key::ArrowRight]);
             },
         },
         still("to-review-fr", French, USUAL, find_problems),
@@ -1246,6 +1291,11 @@ fn pictures_of_the_studio() {
         wait_for_the_studio(&mut window);
         window.render().unwrap().save(folder.join(format!("{name}.png"))).unwrap();
     }
+}
+
+fn open_the_licenses(window: &mut Harness<'_, App>) {
+    let name = window.state().language.about();
+    click(window, name);
 }
 
 fn ask_for_a_new_translation(window: &mut Harness<'_, App>) {

@@ -10,7 +10,7 @@ use eframe::egui::{Context, Event, Id, Key, Memory, ViewportCommand};
 use sgp_engine::{Error, Game, Info, Location, Project, Report, Snapshot, State, find_translations};
 
 use crate::config::Config;
-use crate::dialogs::{Dialog, Form};
+use crate::dialogs::{Dialog, Form, Work};
 use crate::language::Language;
 use crate::meter::{Meter, Reading};
 use crate::studio::{Message, Part, Studio};
@@ -50,6 +50,8 @@ pub enum Action {
     Details,
     Notes,
     Agent,
+    /// Says what the program is.
+    About,
     /// Tries again to save the texts, then closes the window.
     SaveAndQuit,
     /// Closes the window. What could not be saved is lost.
@@ -591,6 +593,7 @@ impl App {
                 }
             }
             Action::Details | Action::Notes | Action::Agent => self.act_in_studio(ctx, &action),
+            Action::About => self.open_dialog(ctx, Dialog::About(Work::Program)),
             Action::SaveAndQuit | Action::Quit => {
                 self.gives_up = matches!(action, Action::Quit);
                 ctx.send_viewport_cmd(ViewportCommand::Close);

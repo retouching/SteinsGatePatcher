@@ -32,7 +32,7 @@ fn tab_goes_round_every_control() {
     window.get_by_label("Add").focus();
     window.run_steps(2);
     let page = ["Add", "Esperanto, Français · 1 · draft", "Install", "Edit the texts", "Open the folder"];
-    let rest = ["Remove from the list", "Change the folder of the game…", "English"];
+    let rest = ["Remove from the list", "Change the folder of the game…", "About", "English"];
     assert_eq!(stops(&mut window), [&page[..], &rest].concat());
 
     click(&mut window, "Add");

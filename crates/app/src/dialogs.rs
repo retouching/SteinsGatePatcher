@@ -15,6 +15,7 @@ use crate::studio::{self, Message, Studio};
 use crate::theme::{self, Kind};
 use crate::widgets::{self, Icon, dialog, field};
 
+pub const LATEST_VERSION: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/latest");
 /// Problems shown in each group. The copied list has them all.
 const MOST_PROBLEMS: usize = 200;
 
@@ -34,6 +35,16 @@ pub enum Dialog {
     Agent,
     /// The window was about to close, and what was written cannot be saved.
     Unsaved,
+    /// What the program is, and one of its licenses.
+    About(Work),
+}
+
+/// What a license is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Work {
+    Program,
+    Fonts,
+    Libraries,
 }
 
 /// The details of a translation, while they are written.
@@ -143,6 +154,7 @@ pub fn show(
         (Dialog::Notes, Some(studio)) => show_notes(ui, t, studio),
         (Dialog::Agent, Some(studio)) => show_agent(ui, t, studio.folder()),
         (Dialog::Unsaved, Some(studio)) => show_unsaved(ui, t, studio, actions),
+        (Dialog::About(work), _) => show_about(ui, t, work),
         (Dialog::Details(_) | Dialog::Notes | Dialog::Agent | Dialog::Unsaved, None) => false,
     }
 }
@@ -504,6 +516,55 @@ fn show_agent(ui: &Ui, t: Language, folder: &Path) -> bool {
     };
     let is_left = dialog(ui, ("agent", t.agent_title()), 620.0, content, buttons);
     !is_closed && !is_left
+}
+
+/// What the program is, and the licenses of all that is in its file.
+fn show_about(ui: &Ui, t: Language, work: &mut Work) -> bool {
+    let content = |ui: &mut Ui| {
+        ui.set_width(ui.available_width());
+        let top = ui.cursor().top();
+        ui.add(Label::new(theme::body(t.about_help())).wrap());
+        let works = [(Work::Program, "SteinsGatePatcher"), (Work::Fonts, t.fonts()), (Work::Libraries, t.libraries())];
+        let chosen = widgets::band(ui, 30.0, |ui, area| widgets::filters(ui, area, t.licenses(), *work, &works));
+        *work = chosen.unwrap_or(*work);
+        let (text, name) = match work {
+            Work::Program => (include_str!("../../../LICENSE"), works[0].1),
+            Work::Fonts => (include_str!("../assets/fonts/LICENSE.txt"), works[1].1),
+            // From `scripts/licenses.py`.
+            Work::Libraries => (include_str!("../assets/licenses.txt"), works[2].1),
+        };
+        let height = widgets::room_in_a_dialog(ui) - (ui.cursor().top() - top);
+        Some(widgets::long_text(ui, name, with_titles(text), height.clamp(90.0, 340.0)))
+    };
+    let mut is_closed = false;
+    let buttons = |ui: &mut Ui| {
+        let close = theme::button(ui, Kind::Secondary, t.close());
+        is_closed = close.clicked();
+        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+            widgets::link(ui, t.source_code(), env!("CARGO_PKG_REPOSITORY"));
+            ui.add_space(20.0);
+            widgets::link(ui, t.latest_version(), LATEST_VERSION);
+        });
+        Some(close)
+    };
+    let title = concat!("SteinsGatePatcher ", env!("CARGO_PKG_VERSION"));
+    let is_left = dialog(ui, ("about", title), 640.0, content, buttons);
+    !is_closed && !is_left
+}
+
+/// A license, whose titles start with `# ` or are in the middle of the line.
+fn with_titles(text: &str) -> LayoutJob {
+    const MIDDLE: &str = "            ";
+    let plain = TextFormat::simple(FontId::proportional(13.0), theme::SOFT);
+    let title = TextFormat::simple(FontId::new(13.0, theme::medium()), theme::TEXT);
+    let mut job = LayoutJob::default();
+    for line in text.split_inclusive('\n') {
+        match line.strip_prefix("# ").or_else(|| line.strip_prefix(MIDDLE)) {
+            Some(words) => job.append(words.trim_start(), 0.0, title.clone()),
+            None => job.append(line, 0.0, plain.clone()),
+        }
+    }
+    job
 }
 
 /// A text of a file, whose lines start far enough from each other to see what is inside of what.

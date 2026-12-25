@@ -1,5 +1,16 @@
+# Red Hat Text, Red Hat Display
+
 Copyright 2021 Red Hat, Inc.,
 with Reserved Font Name Red Hat.
+
+# Cantarell
+
+It is in the title bar that the program draws on some Linux desktops.
+
+Copyright (c) 2009-2011, Understanding Limited (dave@understandinglimited.com),
+Copyright (c) 2010-2011, Jakub Steiner (jimmac@gmail.com).
+
+# SIL Open Font License
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

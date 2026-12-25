@@ -23,6 +23,17 @@ pub fn within<R>(ui: &mut Ui, area: Rect, add: impl FnOnce(&mut Ui) -> R) -> R {
     ui.scope_builder(UiBuilder::new().max_rect(area), add).inner
 }
 
+/// Adds content in the next part of a column. It keeps its height, whatever is in it.
+pub fn band<R>(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui, Rect) -> R) -> R {
+    let room = vec2(ui.available_width(), height);
+    let band = ui.allocate_ui(room, |ui| {
+        ui.set_min_size(room);
+        let area = ui.max_rect();
+        add(ui, area)
+    });
+    band.inner
+}
+
 /// The same over another color: what scrolls fades into it where it is cut.
 pub fn within_color<R>(ui: &mut Ui, area: Rect, color: Color32, add: impl FnOnce(&mut Ui) -> R) -> R {
     let background = UiStackInfo::default().with_frame(Frame::new().fill(color));
@@ -100,6 +111,54 @@ pub fn scroll_by_keys(ui: &Ui) {
     }
 }
 
+/// A part of the window that takes the keyboard as a whole. `role` tells what it is, and `name` what it is about.
+fn group<R>(
+    ui: &mut Ui,
+    (id, area): (Id, Rect),
+    (role, name): (Role, &str),
+    add: impl FnOnce(&mut Ui, Response) -> R,
+) -> R {
+    let builder = UiBuilder::new().scope_id(id).max_rect(area).sense(Sense::focusable_noninteractive());
+    let builder = builder.accessibility_role(role).accessibility_label(name);
+    ui.scope_builder(builder, |ui| {
+        let group = ui.response();
+        // egui tells the place of a control, and not that of a group.
+        ui.ctx().accesskit_node_builder(group.id, |node| {
+            let (min, max) = (area.min.to_vec2(), area.max.to_vec2());
+            node.set_bounds(accesskit::Rect::new(min.x.into(), min.y.into(), max.x.into(), max.y.into()));
+        });
+        add(ui, group)
+    })
+    .inner
+}
+
+/// A text in a hollow of its own, where the keys go through it.
+pub fn long_text(ui: &mut Ui, name: &str, text: LayoutJob, height: f32) -> Response {
+    const MARGIN: Vec2 = vec2(12.0, 10.0);
+    band(ui, height, |ui, area| {
+        theme::well(ui.painter(), area);
+        let id = ui.scope_id().with(name);
+        group(ui, (id, area), (Role::Document, name), |ui, group| {
+            within_color(ui, area.shrink2(MARGIN), theme::WELL, |ui| {
+                // In the middle of the margin.
+                ui.spacing_mut().scroll.bar_outer_margin = -8.0;
+                // Another text starts from its top.
+                ScrollArea::vertical().auto_shrink(false).id_salt(name).show(ui, |ui| {
+                    ui.add(Label::new(text).wrap().selectable(true));
+                    if group.has_focus() {
+                        scroll_by_keys(ui);
+                    }
+                });
+            });
+            if theme::has_keyboard(&group) {
+                theme::ring_inside(ui, area, theme::PANEL);
+                theme::follow_the_keyboard(ui, id, area);
+            }
+            group
+        })
+    })
+}
+
 /// How some choices stand next to each other.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Way {
@@ -125,16 +184,9 @@ impl Choices {
         (role, name): (Role, &str),
         add: impl FnOnce(&mut Ui, &Self) -> R,
     ) -> R {
-        let builder = UiBuilder::new().scope_id(id).max_rect(area).sense(Sense::focusable_noninteractive());
-        let builder = builder.accessibility_role(role).accessibility_label(name);
-        ui.scope_builder(builder, |ui| {
-            let choices = Self { group: ui.response(), is_marked: Cell::new(false) };
+        group(ui, (id, area), (role, name), |ui, group| {
+            let choices = Self { group, is_marked: Cell::new(false) };
             let result = add(ui, &choices);
-            // egui tells the place of a control, and not that of a group.
-            ui.ctx().accesskit_node_builder(choices.group.id, |node| {
-                let (min, max) = (area.min.to_vec2(), area.max.to_vec2());
-                node.set_bounds(accesskit::Rect::new(min.x.into(), min.y.into(), max.x.into(), max.y.into()));
-            });
             if theme::has_keyboard(&choices.group) {
                 // Nothing may be chosen, or the choice may be out of view.
                 if !choices.is_marked.get() {
@@ -144,7 +196,6 @@ impl Choices {
             }
             result
         })
-        .inner
     }
 
     pub fn has_keyboard(&self) -> bool {
@@ -255,7 +306,7 @@ pub fn dialog(
         ui.spacing_mut().scroll.bar_outer_margin = -14.0;
         let shown = ui.add(Label::new(theme::title(title, 21.0)).wrap());
         is_a_title(&shown, title);
-        let area = ScrollArea::vertical().max_height((window.height() - 200.0).max(100.0));
+        let area = ScrollArea::vertical().max_height(room_in_a_dialog(ui));
         let field = area.show(ui, |ui| {
             let first = content(ui);
             scroll_by_page(ui);
@@ -284,6 +335,11 @@ pub fn dialog(
         ui.data_mut(|data| data.insert_temp(kept, (first.id, now_on.filter(|_| was_there).unwrap_or(wanted))));
     }
     response.should_close()
+}
+
+/// Height of what a dialog can show between its title and its buttons.
+pub fn room_in_a_dialog(ui: &Ui) -> f32 {
+    (ui.ctx().content_rect().height() - 200.0).max(100.0)
 }
 
 /// A message in the middle of a part of the window, with what to do next: `buttons` adds lines of them.
@@ -461,7 +517,8 @@ pub fn heading(ui: &mut Ui, area: Rect, name: &str, (detail, color): (&str, Colo
 pub fn link(ui: &mut Ui, label: &str, address: &str) {
     const ARROW: f32 = 18.0;
     ui.scope(|ui| {
-        ui.spacing_mut().interact_size.y = 0.0;
+        // As high as its words, in the middle of the line of something higher.
+        ui.spacing_mut().interact_size.y = ui.text_style_height(&TextStyle::Body);
         ui.spacing_mut().item_spacing.x = 0.0;
         ui.horizontal(|ui| {
             let room = ui.available_width() - ARROW;
