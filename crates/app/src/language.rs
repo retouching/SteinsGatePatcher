@@ -56,7 +56,7 @@ texts! {
     choose_zip: "Choose a .zip file…", "Choisir un fichier .zip…";
     choose_folder: "Choose a folder…", "Choisir un dossier…";
     unreadable: "Unreadable", "Illisible";
-    too_recent: "Needs a newer version", "Demande une version plus récente";
+    too_recent: "Needs a newer patcher", "Demande un patcher plus récent";
     get_the_latest: "Download the latest version", "Télécharger la dernière version";
     installed: "Installed", "Installée";
 
@@ -250,10 +250,10 @@ impl Language {
 
     pub fn problems(self, count: usize) -> String {
         match (self, count) {
-            (English, 1) => "1 point to review".into(),
-            (English, _) => format!("{count} points to review"),
-            (French, 1) => "1 point à revoir".into(),
-            (French, _) => format!("{count} points à revoir"),
+            (English, 1) => "1 problem".into(),
+            (English, _) => format!("{count} problems"),
+            (French, 1) => "1 problème".into(),
+            (French, _) => format!("{count} problèmes"),
         }
     }
 
@@ -425,8 +425,12 @@ impl Language {
                 texts("Cette traduction contient une erreur", &format!("{file} : {reason}"))
             }
             (Error::DiskFull { needed, available, .. }, English) => texts(
-                "The disk is too full",
-                &format!("The disk of the game needs {} and has {}.", self.size(*needed), self.size(*available)),
+                "Not enough disk space",
+                &format!(
+                    "The translation needs {}. The game’s disk has {} left.",
+                    self.size(*needed),
+                    self.size(*available)
+                ),
             ),
             (Error::DiskFull { needed, available, .. }, French) => texts(
                 "Le disque est trop plein",

@@ -28,7 +28,7 @@ To update a translation, replace the old file with the new one, or add the new o
 
 The tubes and the bars show how much is translated. `0.571046` means 57%, and the rest stays in English.
 
-A button like **3 points to review** lists mistakes for the translator. You can play anyway.
+A button like **3 problems** lists mistakes for the translator. You can play anyway.
 
 ## Going back to English
 
@@ -45,6 +45,6 @@ Do it before you uninstall the game. If you forgot, delete the `SteinsGatePatche
 | The copy of the original files is gone | In Steam, right-click the game, then **Properties** > **Installed Files** > **Verify integrity of game files**. Steam downloads them again. |
 | This translation is for another version of the game | Ask the translator which version it was made for. |
 | This translation needs a newer version of SteinsGatePatcher | [Download it](https://github.com/retouching/SteinsGatePatcher/releases/latest). |
-| The disk is too full | Free some space on the disk of the game. It takes 200 MB for most translations, and 1.7 GB for one that changes every picture. |
+| Not enough disk space | Free some space on the disk of the game. It takes 200 MB for most translations, and 1.7 GB for one that changes every picture. |
 
 If the power goes out during an installation, the game is not broken. Start SteinsGatePatcher again, then install or restore.

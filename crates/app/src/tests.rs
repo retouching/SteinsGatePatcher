@@ -384,7 +384,7 @@ fn pictures_of_the_window() {
         },
         still("to-review-fr", French, USUAL, find_problems),
         played("problems-fr", find_problems, |window| {
-            window.get_by_label("3 points à revoir").click();
+            window.get_by_label("3 problèmes").click();
             window.run_steps(3);
         }),
         played(

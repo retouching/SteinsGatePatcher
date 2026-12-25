@@ -57,7 +57,7 @@ Write your choices in the notes first. The agent reads them before it starts.
 
 Close the game and click **Install** at the top of the studio. Then start the game from Steam.
 
-In the list of translations, a button like **3 points to review** shows what is wrong in the whole folder. The first group stays in English until you fix it. The second group is installed, but look at it.
+In the list of translations, a button like **3 problems** shows what is wrong in the whole folder. The first group stays in English until you fix it. The second group is installed, but look at it.
 
 ## Share it
 
