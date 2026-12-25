@@ -491,10 +491,8 @@ impl View<'_> {
             }
             // Nothing is whole in the game while it changes.
             (Some((Job::Install(..) | Job::Restore(_), _)), _) => line(&about(info), theme::FAINT, None),
-            // Another version of the same translation is not in the game.
-            (_, State::Translated(installed)) if is_same_version(info, &installed.translation) => {
-                line(t.installed(), theme::FAINT, Some(true))
-            }
+            // Another version of the same translation is not in the game, nor what was written since.
+            _ if app.is_in_the_game(location, info) => line(t.installed(), theme::FAINT, Some(true)),
             (_, State::Incomplete(Some(installed))) if is_same_version(info, &installed.translation) => {
                 line(t.is_incomplete(), theme::BAD, Some(false))
             }
@@ -605,10 +603,8 @@ impl View<'_> {
             let reason = self.why_wait().map(str::to_owned);
             others.push((t.forget_all(leaving, location.is_folder()), reason, Action::Forget(location.path.clone())));
         }
-        // All that a file has is already there. The texts of a draft may have changed since.
-        let is_there =
-            |info: &Info| matches!(app.state(), State::Translated(other) if is_same_version(info, &other.translation));
-        let is_done = !location.is_folder() && info.as_ref().is_ok_and(is_there);
+        // All that a file has is already there. Whoever has a draft is used to this button.
+        let is_done = !location.is_folder() && info.as_ref().is_ok_and(|info| app.is_in_the_game(location, info));
         if let Some((label, _, reason, action)) = main.take_if(|_| is_done) {
             others.insert(0, (label.to_owned(), reason, action));
         }
@@ -650,7 +646,7 @@ impl View<'_> {
     /// What the last button for a translation does, whether something calls for it, and why it cannot be used yet.
     fn install(&self, location: &Location, info: &Info) -> (&'static str, bool, Option<String>) {
         let (app, t) = (self.app, self.t);
-        let (label, is_main) = self.what_to_install(info);
+        let (label, is_main) = self.what_to_install(location, info);
         let reason = match app.report(location) {
             _ if app.work().is_some() => Some(t.wait().to_owned()),
             None => Some(t.checking().to_owned()),
@@ -665,14 +661,18 @@ impl View<'_> {
         if location.is_folder() { self.t.error_in_the_studio(error) } else { self.t.error(error) }
     }
 
-    fn what_to_install(&self, info: &Info) -> (&'static str, bool) {
+    fn what_to_install(&self, location: &Location, info: &Info) -> (&'static str, bool) {
         let (app, t) = (self.app, self.t);
-        let Some(other) = installed(app).filter(|other| is_same(info, other)) else {
+        let Some(other) = app.installed().map(|other| &other.translation).filter(|other| is_same(info, other)) else {
             return (t.install(), true);
         };
         match compare(&info.version, &other.version) {
-            // The game needs it when something is missing there.
-            _ if info.version == other.version => (t.install_again(), !matches!(app.state(), State::Translated(_))),
+            // The game needs it when something is missing there, or when its texts are not the last ones.
+            _ if info.version == other.version => match app.state() {
+                State::Translated(_) if app.is_in_the_game(location, info) => (t.install_again(), false),
+                State::Translated(_) => (t.update(), true),
+                _ => (t.install_again(), true),
+            },
             Some(Ordering::Greater) => (t.update(), true),
             // An older version can come back, but nothing calls for it.
             Some(Ordering::Less | Ordering::Equal) => (t.install(), false),
@@ -858,13 +858,6 @@ fn content(case: Rect) -> Rect {
     let side = (case.width() * SIDE).round().clamp(smallest, usual);
     let width = (case.width() - 2.0 * side).min(WIDEST);
     Rect::from_center_size(case.center(), vec2(width, case.height()))
-}
-
-fn installed(app: &App) -> Option<&Info> {
-    match app.state() {
-        State::Translated(installed) | State::Incomplete(Some(installed)) => Some(&installed.translation),
-        State::Original | State::Incomplete(None) => None,
-    }
 }
 
 fn is_empty(report: &Report) -> bool {

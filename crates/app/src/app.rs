@@ -8,7 +8,7 @@ use std::time::Duration;
 use eframe::egui::text_edit::TextEditState;
 use eframe::egui::util::IdTypeMap;
 use eframe::egui::{Context, Event, Id, Key, Memory, OpenUrl, ViewportCommand};
-use sgp_engine::{Error, Game, Info, Location, Project, Report, Snapshot, State, find_translations};
+use sgp_engine::{Error, Game, Info, Installed, Location, Project, Report, Snapshot, State, find_translations};
 
 use crate::config::{Config, USUAL_ZOOM};
 use crate::dialogs::{Dialog, Form};
@@ -193,12 +193,29 @@ impl App {
         self.found.as_ref().map_or(&State::Original, |found| &found.state)
     }
 
+    /// What the game has, even if a part of it is missing.
+    pub fn installed(&self) -> Option<&Installed> {
+        installed(self.state())
+    }
+
+    /// Whether the game has a translation as it is now. Until a check says more, its version is enough.
+    pub fn is_in_the_game(&self, location: &Location, info: &Info) -> bool {
+        let State::Translated(installed) = self.state() else { return false };
+        let has_changed = |known: &str| self.content_of(location).is_some_and(|content| content != known);
+        is_same_version(info, &installed.translation) && !installed.content.as_deref().is_some_and(has_changed)
+    }
+
     pub fn translations(&self) -> &[(Location, Result<Info, Error>)] {
         self.found.as_ref().map_or(&[], |found| &found.translations)
     }
 
     pub fn report(&self, translation: &Location) -> Option<&Result<Report, Error>> {
         self.reports.get(translation)
+    }
+
+    /// What tells a translation from another state of it, once it is checked.
+    fn content_of(&self, translation: &Location) -> Option<&str> {
+        Some(&self.report(translation)?.as_ref().ok()?.content)
     }
 
     /// How many translations leave the list if the player removes this one: a folder or a file can have several.
@@ -343,9 +360,13 @@ impl App {
         self.task = Some(Task::start(ctx, job, self.config.clone()));
     }
 
-    /// The selected translation, if its report is out of date.
+    /// The selected translation if its report is out of date, or another one that may be in the game.
     fn to_check(&self) -> Option<(&Location, &Info)> {
-        self.selection().filter(|(location, _)| self.checked.get(location) != Some(&self.seen(location)))
+        let listed = self.translations().iter().filter_map(|(location, info)| Some((location, info.as_ref().ok()?)));
+        let may_be_there = |info| self.installed().is_some_and(|other| is_same_version(info, &other.translation));
+        let others = listed.filter(|(_, info)| may_be_there(info));
+        let is_late = |(location, _): &(&Location, _)| self.checked.get(*location) != Some(&self.seen(location));
+        self.selection().into_iter().chain(others).find(is_late)
     }
 
     /// What a check of a translation would read, as it was at the last look.
@@ -787,6 +808,13 @@ pub fn main_button() -> Id {
 /// Where the list of the translations leaves its id.
 pub fn list_of_translations() -> Id {
     Id::unique("list of the translations")
+}
+
+fn installed(state: &State) -> Option<&Installed> {
+    match state {
+        State::Translated(installed) | State::Incomplete(Some(installed)) => Some(installed),
+        State::Original | State::Incomplete(None) => None,
+    }
 }
 
 /// Whether two translations are two versions of the same one.
