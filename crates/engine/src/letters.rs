@@ -11,7 +11,9 @@ use crate::error::{Error, Result};
 use crate::glyphs::Glyphs;
 use crate::image::{Image, Texture};
 use crate::markup::{Message, Piece};
+use crate::menus::Look;
 use crate::mpk::Archive;
+use crate::retouch::{Align, Area};
 use crate::sc3::{Token, code};
 use crate::screen::{HEIGHT, PIXELS, WIDTH};
 use crate::texts::{BOX_LINES, BOX_WIDTH, wrap};
@@ -31,6 +33,8 @@ const LEFT: f32 = (1280.0 - BOX_WIDTH as f32) / 2.0;
 const PAGE_TOP: f32 = 75.0;
 /// Room above the box for the name, in pixels.
 const NAME_ROOM: usize = 60;
+/// Height of the capitals in the cell of a letter, in pixels.
+const CAPITALS: (f32, f32) = (4.5, 42.5);
 const SHADOW: i32 = 2;
 
 /// Something to show above a scene, or alone. Its place is in pixels of a 1920 × 1080 screen.
@@ -129,6 +133,54 @@ impl Letters {
         self.alone(&letters)
     }
 
+    /// Number of lines of a text in some room.
+    pub fn lines(&self, text: &[Piece], style: Style, room: u32) -> usize {
+        self.wrap(text, style, room).len()
+    }
+
+    /// Some texts of a menu, one after the other, and where each one is. `at` is where they start, end or have
+    /// their middle, then the middle of the capitals of the first line, in pixels. `room` is the width of the lines.
+    pub fn label(
+        &self,
+        texts: &[(Vec<Piece>, Style)],
+        look: &Look,
+        at: (i32, i32),
+        room: u32,
+    ) -> (Overlay, Vec<Option<Area>>) {
+        let size = look.size;
+        let middle = (CAPITALS.0 + CAPITALS.1) / 2.0 * size;
+        let mut top = (at.1 as f32 - middle) / PIXELS;
+        let mut letters: Vec<Placed> = Vec::new();
+        let mut pen = Pen { size, full: size, tint: Some(look.color), ..Pen::default() };
+        let (mut end, mut line_start) = (0.0, 0);
+        // The letters go where the look says once their line is whole.
+        let align = |letters: &mut [Placed], end: f32| {
+            let shift = match look.align {
+                Align::Left => 0.0,
+                Align::Center => -end / 2.0,
+                Align::Right => -end,
+            };
+            letters.iter_mut().for_each(|letter| letter.x += at.0 as f32 / PIXELS + shift);
+        };
+        let mut ends = Vec::new();
+        for (text, style) in texts {
+            for (number, line) in self.wrap(text, *style, room).into_iter().enumerate() {
+                if number > 0 {
+                    align(&mut letters[line_start..], end);
+                    (end, line_start) = (0.0, letters.len());
+                    top += look.line as f32 / PIXELS;
+                }
+                pen.left = 0.0;
+                end = self.write(&text[line], *style, (end, top), &mut pen, &mut letters);
+            }
+            ends.push(letters.len());
+        }
+        align(&mut letters[line_start..], end);
+        let mut start = 0;
+        let areas = ends.into_iter().map(|end| area(&letters[std::mem::replace(&mut start, end)..end])).collect();
+        (self.alone(&letters), areas)
+    }
+
     fn wrap(&self, text: &[Piece], style: Style, width: u32) -> Vec<std::ops::Range<usize>> {
         wrap(text, width, |piece| crate::texts::width(piece, &self.glyphs, style))
     }
@@ -177,7 +229,7 @@ impl Letters {
     ) -> f32 {
         let mut x = left + pen.left;
         let mut put = |glyph: u16, pen: &Pen, x: &mut f32| {
-            out.push(Placed { glyph, x: *x, y: top, size: pen.size, color: color(pen.color) });
+            out.push(Placed { glyph, x: *x, y: top, size: pen.size, color: pen.tone() });
             *x += charset::width(glyph) as f32 * pen.size;
         };
         for piece in line {
@@ -215,7 +267,8 @@ impl Letters {
     /// Draws letters on an image whose top left corner is at a given place of the screen.
     fn draw(&self, letters: &[Placed], image: &mut Image, (left, top): (i32, i32)) {
         for shift in [SHADOW, 0] {
-            for letter in letters {
+            // Dark letters are on a light page, where they have no shadow.
+            for letter in letters.iter().filter(|letter| shift == 0 || !is_dark(letter.color)) {
                 let cell = self.new.get(&letter.glyph).cloned().unwrap_or_else(|| self.sheet.cell(letter.glyph));
                 let [r, g, b] = if shift > 0 { [0; 3] } else { letter.color };
                 let pixels = cell.alpha().iter().flat_map(|&alpha| [r, g, b, alpha]).collect();
@@ -238,17 +291,27 @@ struct Pen {
     /// Color that comes back after a colored passage.
     base: u16,
     size: f32,
+    /// What the codes of the size are a part of.
+    full: f32,
     left: f32,
     is_centred: bool,
+    /// In the place of the first color.
+    tint: Option<[u8; 3]>,
 }
 
 impl Default for Pen {
     fn default() -> Self {
-        Self { color: 0, base: 0, size: 1.0, left: 0.0, is_centred: false }
+        Self { color: 0, base: 0, size: 1.0, full: 1.0, left: 0.0, is_centred: false, tint: None }
     }
 }
 
 impl Pen {
+    fn tone(&self) -> [u8; 3] {
+        // Dark letters are on a light page.
+        let is_on_paper = self.tint.is_some_and(is_dark);
+        self.tint.filter(|_| self.color == self.base).unwrap_or_else(|| color(self.color, is_on_paper))
+    }
+
     fn apply(&mut self, code: u8, arguments: &[u8]) {
         match code {
             code::COLOR => {
@@ -256,7 +319,7 @@ impl Pen {
                     self.color = color as u16;
                 }
             }
-            code::SIZE => self.size = (number(arguments) / 1000.0).clamp(0.1, 8.0),
+            code::SIZE => self.size = self.full * (number(arguments) / 1000.0).clamp(0.1, 8.0),
             code::LEFT => self.left = number(arguments),
             code::CENTER => self.is_centred = true,
             code::LINK => self.color = LINK,
@@ -264,6 +327,17 @@ impl Pen {
             _ => {}
         }
     }
+}
+
+/// Where the capitals of some letters are, in pixels.
+fn area(letters: &[Placed]) -> Option<Area> {
+    let place = |letter: &Placed| {
+        let (left, top) = (letter.x * PIXELS, letter.y * PIXELS);
+        let right = left + charset::width(letter.glyph) as f32 * letter.size * PIXELS;
+        let capitals = [CAPITALS.0, CAPITALS.1].map(|side| (top + side * letter.size).round() as i32);
+        Area(left.round() as i32, capitals[0], right.round() as i32, capitals[1])
+    };
+    letters.iter().map(place).reduce(Area::with)
 }
 
 /// Argument of a code, in units.
@@ -274,14 +348,21 @@ fn number(arguments: &[u8]) -> f32 {
 /// Color of the links. The game has no number for it.
 const LINK: u16 = u16::MAX;
 
-fn color(number: u16) -> [u8; 3] {
-    match number {
-        2 => [255, 184, 92],
-        10 => [170, 220, 255],
-        20 => [255, 128, 112],
-        LINK => [120, 190, 255],
-        _ => [255, 255, 255],
-    }
+/// The color of a number, over the scenes or on the light pages of the phone.
+fn color(number: u16, is_on_paper: bool) -> [u8; 3] {
+    let (light, dark) = match number {
+        2 => ([255, 184, 92], [160, 84, 0]),
+        10 => ([170, 220, 255], [0, 88, 150]),
+        12 | 14 => ([150, 226, 160], [0, 112, 48]),
+        20 => ([255, 128, 112], [180, 32, 24]),
+        LINK => ([120, 190, 255], [16, 72, 196]),
+        _ => ([255, 255, 255], [24, 24, 28]),
+    };
+    if is_on_paper { dark } else { light }
+}
+
+fn is_dark(color: [u8; 3]) -> bool {
+    color.iter().all(|&part| part < 200) && color.iter().map(|&part| u32::from(part)).sum::<u32>() < 384
 }
 
 #[cfg(test)]
@@ -330,6 +411,7 @@ mod tests {
         let colors = |codes: &[u8], text: &str| -> Vec<_> {
             placed(&letters, codes, text).iter().map(|letter| letter.color).collect()
         };
+        let color = |number| color(number, false);
         assert_eq!(colors(&[], "a{tip}b{/tip}c"), [color(0), color(2), color(0)]);
         assert_eq!(colors(&[code::COLOR, 0x80 | 10, 0, 0], "a{tip}b{/tip}c"), [color(10), color(2), color(10)]);
     }

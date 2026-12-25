@@ -22,6 +22,11 @@ pub struct StringId {
 pub struct Catalog {
     pub scripts: Vec<Script>,
     pub files: Vec<TextFile>,
+    pub mails: Vec<Mail>,
+    /// The glossary, in the order of the game.
+    pub words: Vec<Word>,
+    /// The pages of the message boards.
+    pub pages: Vec<Page>,
     /// The pictures with words that the game has, and whether they are those whose words are known.
     pub pictures: BTreeMap<usize, bool>,
 }
@@ -29,9 +34,56 @@ pub struct Catalog {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Section {
     Story,
+    Interface,
     Phone,
     Tips,
-    Interface,
+    Boards,
+}
+
+/// A mail, with its strings of `_MAIL`.
+#[derive(Debug, Clone, Copy)]
+pub struct Mail {
+    pub is_sent: bool,
+    /// The month and the day: 728 for July 28.
+    pub date: u16,
+    /// The hour and the minute: 1254.
+    pub time: u16,
+    pub subject: usize,
+    pub contact: usize,
+    pub text: usize,
+}
+
+/// A word of the glossary, with its strings of `_TIPS`.
+#[derive(Debug)]
+pub struct Word {
+    pub category: usize,
+    pub title: usize,
+    /// How it is read, when its title does not tell.
+    pub reading: Option<usize>,
+    pub pages: Vec<usize>,
+}
+
+/// A page of the message boards.
+#[derive(Debug)]
+pub struct Page {
+    /// Number of its lines, with the blank ones.
+    pub lines: usize,
+    pub is_wide: bool,
+    pub paragraphs: Vec<Paragraph>,
+}
+
+/// A paragraph of a page, with its first string of `_ATCH`.
+#[derive(Debug)]
+pub struct Paragraph {
+    pub string: usize,
+    /// Number of its first line in the page.
+    pub line: usize,
+    /// Lines of the official text, then those that a translation may use.
+    pub used: usize,
+    pub available: usize,
+    /// Width of what its lines start with, then of their text, in 1/32 of the font size.
+    pub indent: u32,
+    pub width: u32,
 }
 
 #[derive(Debug)]
@@ -112,10 +164,10 @@ const CHAPTERS: [&str; 12] = [
     "11-open-the-steins-gate",
 ];
 
-const SYSTEM: &str = "_SYSTEM";
-const TIPS: &str = "_TIPS";
-const MAILS: &str = "_MAIL";
-const BOARDS: &str = "_ATCH";
+pub const SYSTEM: &str = "_SYSTEM";
+pub const TIPS: &str = "_TIPS";
+pub const MAILS: &str = "_MAIL";
+pub const BOARDS: &str = "_ATCH";
 
 /// Strings shown by the menus. The music credits of `_SYSTEM` are left out.
 const INTERFACE: [(&str, RangeInclusive<usize>); 9] = [
@@ -187,17 +239,21 @@ impl Catalog {
             }
         }
         files.push(TextFile { path: "names".into(), section: Section::Story, units: speakers(names) });
+        let (mut mails, mut words, mut pages) = (Vec::new(), Vec::new(), Vec::new());
         if let Some(script) = texts.find(TIPS) {
-            files.push(TextFile { path: "tips".into(), section: Section::Tips, units: texts.tips(script)? });
+            let units = texts.tips(script, &mut words)?;
+            files.push(TextFile { path: "tips".into(), section: Section::Tips, units });
         }
         if let Some(script) = texts.find(MAILS) {
-            files.push(TextFile { path: "phone/mails".into(), section: Section::Phone, units: texts.mails(script)? });
+            let units = texts.mails(script, &mut mails)?;
+            files.push(TextFile { path: "phone/mails".into(), section: Section::Phone, units });
         }
         if let Some(script) = texts.find(BOARDS) {
-            files.push(TextFile { path: "phone/boards".into(), section: Section::Phone, units: texts.boards(script)? });
+            let units = texts.boards(script, &mut pages)?;
+            files.push(TextFile { path: "phone/boards".into(), section: Section::Boards, units });
         }
         files.push(TextFile { path: "interface".into(), section: Section::Interface, units: texts.interface()? });
-        Ok(Self { scripts, files, pictures: BTreeMap::new() })
+        Ok(Self { scripts, files, mails, words, pages, pictures: BTreeMap::new() })
     }
 
     /// The file that a file of a translation is for. The name alone tells: translators may move it.
@@ -211,9 +267,19 @@ impl Catalog {
         message(&self.scripts[id.script], id.index)
     }
 
+    /// The script that has a name, without its extension.
+    pub fn script(&self, stem: &str) -> Option<usize> {
+        Texts { scripts: &self.scripts }.find(stem)
+    }
+
+    /// Whether the game has the picture that the words of the table were measured on.
+    pub fn is_known(&self, picture: usize) -> bool {
+        self.pictures.get(&picture) == Some(&true)
+    }
+
     /// Strings that list the characters that cannot start a line, and those that cannot end one.
     pub fn line_rules(&self) -> [Option<StringId>; 2] {
-        let script = Texts { scripts: &self.scripts }.find(SYSTEM).filter(|&script| self.scripts[script].len() > 1);
+        let script = self.script(SYSTEM).filter(|&script| self.scripts[script].len() > 1);
         [0, 1].map(|index| script.map(|script| StringId { script, index }))
     }
 }
@@ -262,7 +328,7 @@ impl<'a> Texts<'a> {
         Ok(units)
     }
 
-    fn tips(&self, script: usize) -> Result<Vec<Unit>> {
+    fn tips(&self, script: usize, list: &mut Vec<Word>) -> Result<Vec<Unit>> {
         let words = self.scripts[script].label_words(TIPS_LABEL)?;
         let id = |index: u16| StringId { script, index: index.into() };
         let mut units = Units::default();
@@ -287,6 +353,12 @@ impl<'a> Texts<'a> {
             if spoken == heading {
                 strings.push(id(*reading));
             }
+            list.push(Word {
+                category: usize::from(*category),
+                title: usize::from(*title),
+                reading: (spoken != heading).then(|| usize::from(*reading)),
+                pages: texts.iter().map(|&text| usize::from(text)).collect(),
+            });
             units.list.push(Unit {
                 context: Some(format!("{number} title")),
                 notes: vec![],
@@ -304,14 +376,24 @@ impl<'a> Texts<'a> {
         Ok(units.list)
     }
 
-    fn mails(&self, script: usize) -> Result<Vec<Unit>> {
+    fn mails(&self, script: usize, list: &mut Vec<Mail>) -> Result<Vec<Unit>> {
         let words = self.scripts[script].label_words(MAILS_LABEL)?;
         let id = |index: u16| StringId { script, index: index.into() };
         let mut units = Units::default();
-        for (number, &[.., subject, contact, text]) in words.as_chunks::<MAIL_FIELDS>().0.iter().enumerate() {
+        for (number, mail) in words.as_chunks::<MAIL_FIELDS>().0.iter().enumerate() {
+            let &[sent, date, time, .., subject, contact, text] = mail;
             if usize::from(subject.max(contact).max(text)) >= self.scripts[script].len() {
                 break;
             }
+            let [subject_of_it, contact_of_it, text_of_it] = [subject, contact, text].map(usize::from);
+            list.push(Mail {
+                is_sent: sent & 1 == 1,
+                date,
+                time,
+                subject: subject_of_it,
+                contact: contact_of_it,
+                text: text_of_it,
+            });
             let [subject_text, contact_text] = [self.text(script, subject)?, self.text(script, contact)?];
             let note = if subject_text.is_empty() {
                 contact_text.clone()
@@ -326,7 +408,7 @@ impl<'a> Texts<'a> {
     }
 
     /// Groups the lines of the message boards into paragraphs.
-    fn boards(&self, script: usize) -> Result<Vec<Unit>> {
+    fn boards(&self, script: usize, pages: &mut Vec<Page>) -> Result<Vec<Unit>> {
         let mut units = Vec::new();
         for (page, label) in BOARDS_LABELS.enumerate() {
             let words = self.scripts[script].label_words(label)?;
@@ -340,9 +422,11 @@ impl<'a> Texts<'a> {
                 messages.push(self.message(script, index)?);
             }
             let widest = messages.iter().map(|message| message.glyphs().map(charset::width).sum()).max().unwrap_or(0);
-            let page_width = if widest <= BOARD_WIDTHS[0] { BOARD_WIDTHS[0] } else { BOARD_WIDTHS[1].max(widest) };
+            let is_wide = widest > BOARD_WIDTHS[0];
+            let page_width = if is_wide { BOARD_WIDTHS[1].max(widest) } else { BOARD_WIDTHS[0] };
 
             let texts: Vec<_> = messages.iter().map(Message::text).collect();
+            let mut paragraphs = Vec::new();
             let mut start = 0;
             while start < texts.len() {
                 let used = texts[start..].iter().take_while(|text| !text.is_empty()).count();
@@ -356,14 +440,17 @@ impl<'a> Texts<'a> {
                 let available = used + if last { blank } else { blank.saturating_sub(1) };
                 let paragraph = &texts[start..start + used];
                 let indent = common_indent(paragraph);
-                let width = page_width - indent.chars().map(indent_width).sum::<u32>();
+                let indent_width = indent.chars().map(indent_width).sum::<u32>();
+                let width = page_width - indent_width;
+                let string = lines[start];
+                paragraphs.push(Paragraph { string, line: start, used, available, indent: indent_width, width });
                 let source: Vec<_> = paragraph.iter().map(|line| &line[indent.len()..]).collect();
                 units.push(Unit {
                     context: Some(format!("page {} line {}", page + 1, start + 1)),
                     notes: vec![format!("{available} lines of {} characters at most", width / FIXED_WIDTH)],
                     source: source.join("\n"),
                     target: Target::Lines(Lines {
-                        first: StringId { script, index: lines[start] },
+                        first: StringId { script, index: string },
                         used,
                         available,
                         indent,
@@ -372,6 +459,7 @@ impl<'a> Texts<'a> {
                 });
                 start += used;
             }
+            pages.push(Page { lines: texts.len(), is_wide, paragraphs });
         }
         Ok(units)
     }

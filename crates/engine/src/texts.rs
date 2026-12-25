@@ -14,6 +14,7 @@ use crate::error::{Error, Result};
 use crate::glyphs::{Counts, Glyphs, Side};
 use crate::markup::{self, MarkupError, Message, Piece};
 use crate::po;
+use crate::project::{Menus, Place};
 use crate::report::{Coverage, ProblemKind, Report};
 use crate::sc3::code;
 use crate::translation::Files;
@@ -195,10 +196,13 @@ impl<'a> Builder<'a> {
     }
 
     fn coverage(&self, translated: &HashSet<(usize, usize)>) -> Vec<(Section, Coverage)> {
+        let menus = Menus::new(self.catalog);
         let mut sections = BTreeMap::<Section, Coverage>::new();
-        for (file, content) in self.catalog.files.iter().enumerate() {
-            let coverage = sections.entry(content.section).or_default();
-            for (unit, content) in content.units.iter().enumerate() {
+        for (file, texts) in self.catalog.files.iter().enumerate() {
+            for (unit, content) in texts.units.iter().enumerate() {
+                // The words of a picture and the texts of the interface are where the game shows them.
+                let section = menus.section_of(Place { file, line: unit }).unwrap_or(texts.section);
+                let coverage = sections.entry(section).or_default();
                 let letters = letters_of(&content.source);
                 coverage.total += letters;
                 let is_translated = translated.contains(&(file, unit)) || is_replaced(content, self.replaced);

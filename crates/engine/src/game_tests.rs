@@ -13,6 +13,7 @@ use crate::image;
 use crate::letters::Letters;
 use crate::markup::{self, Piece};
 use crate::mpk::Archive;
+use crate::project::Project;
 use crate::scene::{self, Layer};
 use crate::screen::Screen;
 use crate::testing::{Folder, strings};
@@ -152,6 +153,58 @@ fn pictures_of_the_scenes() {
         picture.lay(&overlay.image, overlay.left, overlay.top);
         let png = picture.to_png();
         std::fs::write(folder.join(format!("{name}-{text}.png")), png).unwrap();
+    }
+}
+
+/// A translation without any text, or a copy of the one in `$SGP_TRANSLATION`, opened with the game.
+fn project(folder: &Folder) -> Project {
+    let info = Info { name: "Test".into(), language: "fr".into(), version: "1".into(), ..Default::default() };
+    folder.write("patch.toml", info.to_toml());
+    let source = std::env::var_os("SGP_TRANSLATION").map(PathBuf::from);
+    let folder = source.unwrap_or_else(|| folder.path.clone());
+    Project::open(&Game::open(&game_folder()).unwrap(), &folder, &Progress::default()).unwrap()
+}
+
+#[test]
+#[ignore = "needs the game"]
+fn every_text_of_the_menus_is_on_a_screen() {
+    let folder = Folder::temporary();
+    let project = project(&folder);
+    let others = project.menus().iter().filter(|menu| menu.screens() == 0).flat_map(|menu| &menu.texts);
+    let others: Vec<_> =
+        others.map(|&place| (project.documents()[place.file].name.as_str(), project.original(place).text)).collect();
+    assert!(others.is_empty(), "{others:#?}");
+}
+
+/// Writes the pictures of the menus in `$SGP_PICTURES`, with a frame around their texts. `$SGP_ONLY` names some
+/// menus.
+#[test]
+#[ignore = "pictures to look at"]
+fn pictures_of_the_menus() {
+    /// The mails and the words of the glossary all look the same.
+    const ENOUGH: usize = 24;
+    let temporary = Folder::temporary();
+    let mut project = project(&temporary);
+    let mut screen = Screen::new(&Game::open(&game_folder()).unwrap());
+    let folder = std::env::var_os("SGP_PICTURES").map_or_else(std::env::temp_dir, PathBuf::from);
+    let wanted = std::env::var("SGP_ONLY").unwrap_or_default();
+    let is_translated = std::env::var_os("SGP_TRANSLATION").is_some();
+    for number in 0..project.menus().len() {
+        let menu = &project.menus()[number];
+        let name = menu.name.to_owned() + &menu.number.map(|page| format!("-{page}")).unwrap_or_default();
+        if !wanted.is_empty() && !wanted.split(',').any(|wanted| wanted == name || wanted == menu.name) {
+            continue;
+        }
+        let screens = menu.screens();
+        println!("{name}: {screens} screens, {} texts", menu.texts.len());
+        for shown in (0..screens).step_by(screens.div_ceil(ENOUGH).max(1)) {
+            let mut preview = project.preview_of_menu(number, shown, is_translated).unwrap();
+            for spot in preview.spots().to_vec() {
+                preview = preview.pointing_at(spot.place);
+            }
+            let picture = screen.picture(&preview).unwrap();
+            std::fs::write(folder.join(format!("{name}-{shown}.png")), picture.to_png()).unwrap();
+        }
     }
 }
 

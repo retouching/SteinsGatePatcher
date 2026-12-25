@@ -45,7 +45,7 @@ pub struct Words {
     pub text: String,
     look: String,
     pub at: Area,
-    room: Area,
+    pub room: Area,
     #[serde(default)]
     align: Align,
 }
@@ -159,6 +159,12 @@ pub fn check((picture, words): Id, text: &str, own: Option<&FontFile>) -> Option
     }
     let height = retouch::height(&words.place(), words.look(), text, &font);
     (height < SMALLEST).then(|| ProblemKind::WordsTooLong((SMALLEST / height * 100.0) as u32 - 100))
+}
+
+/// Where some translated words go in their picture.
+pub fn area((picture, words): Id, text: &str, own: Option<&FontFile>) -> Area {
+    let words = &TABLE.pictures[picture].words[words];
+    retouch::area(&words.place(), words.look(), text, &font_for(words, text, own))
 }
 
 #[cfg(test)]

@@ -1,5 +1,7 @@
 //! A translation open in the studio: its texts, what is wrong with them, and how the game shows them.
 
+mod menus;
+
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::io;
@@ -8,6 +10,8 @@ use std::path::{Path, PathBuf};
 
 use unicode_normalization::char::{decompose_compatible, is_combining_mark};
 
+pub(crate) use self::menus::Menus;
+pub use self::menus::{Menu, Spot};
 use crate::captions::{self, TABLE};
 use crate::catalog::{Catalog, Section, StringId, Target, TextFile, Unit};
 use crate::drawing::{FontFile, Sheet};
@@ -24,7 +28,7 @@ use crate::pictures::{self, Fingerprints};
 use crate::po;
 use crate::progress::Progress;
 use crate::report::{Coverage, Problem, ProblemKind, Report};
-use crate::scene::{self, Shot};
+use crate::scene::Shot;
 use crate::screen::{Content, Preview, Screen, Shown};
 use crate::template::text_file;
 use crate::texts;
@@ -128,6 +132,7 @@ pub struct Project {
     documents: Vec<Document>,
     letters: Letters,
     speakers: Speakers,
+    menus: Menus,
     others: Others,
     /// What the screen shows behind the texts of the scripts read so far.
     shots: HashMap<usize, BTreeMap<usize, Shot>>,
@@ -174,10 +179,10 @@ impl Project {
         for (document, file) in documents.iter_mut().zip(&catalog.files) {
             document.read(&location.path, file)?;
         }
-        let speakers = Speakers::new(&catalog)?;
+        let (speakers, menus) = (Speakers::new(&catalog)?, Menus::new(&catalog));
         progress.advance(1)?;
         let (game, folder, shots) = (game.clone(), location.path, HashMap::new());
-        let mut project = Self { game, folder, info, catalog, documents, letters, speakers, others, shots };
+        let mut project = Self { game, folder, info, catalog, documents, letters, speakers, menus, others, shots };
         project.look_for_problems()?;
         progress.advance(1)?;
         Ok(project)
@@ -235,8 +240,13 @@ impl Project {
 
     /// Translated part of a file.
     pub fn coverage(&self, file: usize) -> Coverage {
-        let texts = self.catalog.files[file].units.iter().zip(&self.documents[file].lines);
-        texts.fold(Coverage::default(), |sum, (unit, line)| {
+        self.coverage_of((0..self.documents[file].lines.len()).map(|line| Place { file, line }))
+    }
+
+    /// Translated part of some texts.
+    pub fn coverage_of(&self, texts: impl IntoIterator<Item = Place>) -> Coverage {
+        texts.into_iter().fold(Coverage::default(), |sum, place| {
+            let (unit, line) = (self.unit(place), self.line(place));
             let letters = texts::letters_of(&unit.source);
             let is_ignored = line.problem.as_ref().is_some_and(ProblemKind::is_ignored);
             let is_in_the_game = line.is_done() && !is_ignored || texts::is_replaced(unit, &self.others.replaced);
@@ -408,22 +418,26 @@ impl Project {
 
     /// Whether what the screen shows around a text is known.
     pub fn has_screen(&mut self, place: Place) -> bool {
-        matches!(self.unit(place).target, Target::Words(_)) || self.shot(place).is_some()
+        let is_in_a_picture = matches!(self.unit(place).target, Target::Words(_));
+        is_in_a_picture || self.menus.screen_of(place).is_some() || self.shot(place).is_some()
     }
 
     /// What the game shows for the official text, or for its translation.
     pub fn preview(&mut self, place: Place, is_translated: bool) -> Result<Preview> {
+        if let Some((menu, screen)) = self.menus.screen_of(place) {
+            return self.preview_of_menu(menu, screen, is_translated);
+        }
         if let Target::Words(places) = &self.unit(place).target {
             let &(picture, words) = places.first().expect("some words are at least in one picture");
             let table = &TABLE.pictures[picture];
             let shown = self.shown(&table.name, is_translated);
             // The words of another picture may be anywhere.
-            let is_known = self.catalog.pictures[&picture] && shown.own.is_none();
+            let is_known = self.catalog.is_known(picture) && shown.own.is_none();
             let focus = is_known.then(|| table.words[words].at);
-            return Ok(Preview(Content::Picture(Shown { focus, ..shown })));
+            return Ok(Preview::new(Content::Picture(Shown { focus, ..shown })));
         }
         let text = self.draw(place, is_translated)?;
-        Ok(Preview(match self.shot(place) {
+        Ok(Preview::new(match self.shot(place) {
             Some(shot) => Content::Scene(shot.clone(), text),
             None => Content::Page(text),
         }))
@@ -437,8 +451,7 @@ impl Project {
             Target::Speaker(name) => *self.speakers.first.get(name)?,
             _ => return None,
         };
-        let shots = self.shots.entry(id.script).or_insert_with(|| scene::read(&self.catalog.scripts[id.script]));
-        shots.get(&id.index)
+        self.shot_at(id.script, id.index)
     }
 
     /// Draws a text the way the game shows it.
@@ -447,11 +460,9 @@ impl Project {
         let unit = &file.units[place.line];
         let line = self.line(place);
         let text = if is_translated && !line.translation.is_empty() { &line.translation } else { &unit.source };
-        let read = |unit: &Unit, text: &str, style| {
-            // While a tag is being written, it is shown as it is.
-            let plain = || text.chars().map(|c| if c == '\n' { Piece::NewLine } else { Piece::Char(c) }).collect();
-            texts::read(unit, text, style).unwrap_or_else(|_| plain())
-        };
+        // While a tag is being written, it is shown as it is.
+        let read =
+            |unit: &Unit, text: &str, style| texts::read(unit, text, style).unwrap_or_else(|_| menus::plain(text));
         let name = |glyphs: &[u16]| -> Vec<Piece> {
             let translated = is_translated.then(|| self.translated_name(glyphs)).flatten();
             translated.unwrap_or_else(|| glyphs.iter().map(|&glyph| Piece::Glyph(glyph)).collect())
@@ -524,13 +535,13 @@ impl Project {
 
     /// A picture of the game, or what the translation makes of it.
     pub fn preview_of(&self, picture: &str, is_translated: bool) -> Preview {
-        Preview(Content::Picture(self.shown(picture, is_translated)))
+        Preview::new(Content::Picture(self.shown(picture, is_translated)))
     }
 
     fn shown(&self, picture: &str, is_translated: bool) -> Shown {
         let own = self.others.pictures.iter().find(|own| is_translated && own.key() == picture);
         let number = TABLE.pictures.iter().position(|known| known.name == picture);
-        let is_known = number.is_some_and(|number| self.catalog.pictures.get(&number) == Some(&true));
+        let is_known = number.is_some_and(|number| self.catalog.is_known(number));
         let words = number.filter(|_| is_translated && is_known).map(|number| self.words(number));
         Shown {
             name: picture.to_owned(),
@@ -1047,8 +1058,9 @@ mod tests {
         // A line without translation shows the official text.
         assert_eq!(project.draw(place(1), true).unwrap(), project.draw(place(1), false).unwrap());
 
-        let interface = project.documents().iter().position(|document| document.section == Section::Interface);
-        let place = Place { file: interface.unwrap(), line: 0 };
+        // A text that no menu shows.
+        let place = Place { file: project.speakers.file, line: 0 };
+        project.speakers.first.clear();
         assert!(!project.has_screen(place));
         assert!(project.draw(place, false).unwrap().image.width < 1920);
         let preview = project.preview(place, false).unwrap();

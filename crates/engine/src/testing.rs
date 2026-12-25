@@ -160,13 +160,61 @@ pub(crate) fn system_script() -> Vec<u8> {
     )
 }
 
+/// The phone, the glossary and the message boards of a small game: a few contacts, two mails, two words and a page.
+fn scripts_of_the_phone() -> [(&'static str, Vec<u8>); 3] {
+    let (p, fixed) = (Style::Proportional, Style::Fixed);
+    let numbered = |count: usize, texts: &[(usize, &str)], style| -> Vec<Vec<u8>> {
+        let text = |number| texts.iter().find(|&&(known, _)| known == number).map_or("", |&(_, text)| text);
+        (0..count).map(|number| plain(text(number), style)).collect()
+    };
+    let texts = [
+        (35, "Open Mailbox"),
+        (109, "Trouble"),
+        (110, "Daru"),
+        (111, "Where are you?"),
+        (112, "Mayuri"),
+        (113, "Tutturu!"),
+    ];
+    let mail = |sent: u16, time: u16, strings: [u16; 3]| {
+        let mut mail = vec![999; 15];
+        mail[..3].copy_from_slice(&[sent, 728, time]);
+        mail[12..].copy_from_slice(&strings);
+        mail
+    };
+    let mails = [mail(1, 1254, [109, 110, 111]), mail(0, 1301, [108, 112, 113])].concat();
+    let mails = script(&[(90, mails)], &numbered(114, &texts, fixed));
+
+    let texts =
+        [(6, "No Data"), (32, "Science"), (33, "IBN 5100"), (34, "An old computer."), (35, "SERN"), (36, "They know.")];
+    let words = vec![1, 32, 33, 33, 33, 34, 1, 32, 35, 35, 35, 36, 255];
+    let words = script(&[(3, words)], &numbered(37, &texts, p));
+
+    // Only the first page has lines.
+    let texts = [(0, "294 JOHN TITOR"), (2, "  I came from"), (3, "  the year 2036."), (6, "295 Anonymous")];
+    let end = |page| (page, vec![0xFFFF]);
+    let pages: Vec<_> = [(2, (0..7).chain([0xFFFF]).collect())].into_iter().chain((3..=28).map(end)).collect();
+    let boards = script(&pages, &numbered(7, &texts, fixed));
+    [("_MAIL.SCX", mails), ("_TIPS.SCX", words), ("_ATCH.SCX", boards)]
+}
+
+/// The same game, with a phone, a glossary and message boards.
+pub fn game_with_a_phone(folder: &Folder) -> crate::Game {
+    make(folder, &scripts_of_the_phone())
+}
+
 /// A folder that looks like the game, with one scene, one font and one picture.
 pub fn game(folder: &Folder) -> crate::Game {
+    make(folder, &[])
+}
+
+fn make(folder: &Folder, others: &[(&str, Vec<u8>)]) -> crate::Game {
     let scene = script(
         &[(0, stage(3))],
         &[dialogue("Rintaro", "“Who is it?”"), dialogue("", "I open the door."), dialogue("Mayuri", "“Me.”")],
     );
-    let files = [("SG00_01.SCX", &scene[..]), ("_SYSTEM.SCX", &system_script())];
+    let system = system_script();
+    let files = [("SG00_01.SCX", &scene[..]), ("_SYSTEM.SCX", &system)];
+    let files: Vec<_> = files.into_iter().chain(others.iter().map(|(name, script)| (*name, &script[..]))).collect();
     folder.write("STEINS;GATE/USRDIR/script.mpk", archive(&files));
     let (width, height) = (64 * 48, 46 * 48);
     let mut pixels = vec![255; width * height * 4];

@@ -106,6 +106,11 @@ impl Area {
         Self(left, top, self.2.min(other.2).max(left), self.3.min(other.3).max(top))
     }
 
+    /// The smallest one that has both.
+    pub fn with(self, other: Self) -> Self {
+        Self(self.0.min(other.0), self.1.min(other.1), self.2.max(other.2), self.3.max(other.3))
+    }
+
     fn of(picture: &Image) -> Self {
         Self(0, 0, picture.width as i32, picture.height as i32)
     }
@@ -116,6 +121,12 @@ impl Area {
 
     pub fn height(self) -> usize {
         (self.3 - self.1) as usize
+    }
+}
+
+impl From<Area> for [i32; 4] {
+    fn from(area: Area) -> Self {
+        [area.0, area.1, area.2, area.3]
     }
 }
 
@@ -337,15 +348,18 @@ const NARROWEST: f32 = 0.72;
 pub fn write(picture: &mut Image, place: &Place, look: &Look, text: &str, font: &FontArc) {
     let line = Line::fitted(place, look, text, font);
     let ink = line.ink(font);
-    let left = match place.align {
-        Align::Left => place.at.0 as f32,
-        Align::Center => (place.at.0 + place.at.2) as f32 / 2.0 - ink.width / 2.0,
-        Align::Right => place.at.2 as f32 - ink.width,
-    };
-    let left = left.min(place.room.2 as f32 - ink.width).max(place.room.0 as f32);
-    // Tails and accents move the letters away from the edges.
-    let bottom = (place.at.3 as f32).min(place.room.3 as f32 - ink.below).max(place.room.1 as f32 + ink.above);
+    let (left, bottom) = ink.start(place);
     line.draw(font, picture, (left - ink.left, bottom), look);
+}
+
+/// Where the words go, as high as the official ones.
+pub fn area(place: &Place, look: &Look, text: &str, font: &FontArc) -> Area {
+    let line = Line::fitted(place, look, text, font);
+    let ink = line.ink(font);
+    let (left, bottom) = ink.start(place);
+    let top = bottom - line.scale.y * capital_height(font);
+    let [left, right, top, bottom] = [left, left + ink.width, top, bottom].map(|side| side.round() as i32);
+    Area(left, top, right, bottom)
 }
 
 /// Height of the letters once they fit in their room, compared with the official ones.
@@ -371,6 +385,21 @@ struct Ink {
     width: f32,
     above: f32,
     below: f32,
+}
+
+impl Ink {
+    /// Where the letters start in their room: their left, and the line that they stand on.
+    fn start(&self, place: &Place) -> (f32, f32) {
+        let left = match place.align {
+            Align::Left => place.at.0 as f32,
+            Align::Center => (place.at.0 + place.at.2) as f32 / 2.0 - self.width / 2.0,
+            Align::Right => place.at.2 as f32 - self.width,
+        };
+        let left = left.min(place.room.2 as f32 - self.width).max(place.room.0 as f32);
+        // Tails and accents move the letters away from the edges.
+        let bottom = (place.at.3 as f32).min(place.room.3 as f32 - self.below).max(place.room.1 as f32 + self.above);
+        (left, bottom)
+    }
 }
 
 impl Line {

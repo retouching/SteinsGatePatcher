@@ -275,6 +275,8 @@ impl Language {
             (Section::Phone, French) => "Téléphone",
             (Section::Tips, English) => "Glossary",
             (Section::Tips, French) => "Glossaire",
+            (Section::Boards, English) => "Boards",
+            (Section::Boards, French) => "Forums",
             (Section::Interface, _) => "Interface",
         }
     }

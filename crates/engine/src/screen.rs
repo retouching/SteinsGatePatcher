@@ -13,8 +13,9 @@ use crate::image::{self, Image};
 use crate::install::{modified, official};
 use crate::letters::Overlay;
 use crate::mpk::{Archive, u32_at};
+use crate::project::{Place, Spot};
 use crate::retouch::Area;
-use crate::scene::{Character, Layer, SCREEN, Shot, View};
+use crate::scene::{self, Character, SCREEN, Shot, View};
 
 /// Size of the screen, in pixels: that of the pictures of the game.
 pub const WIDTH: usize = 1920;
@@ -42,7 +43,10 @@ const CLOSE: (i32, i32) = (1280, 720);
 
 /// What the game shows for a text or a picture. A `Screen` draws it, on another thread if needed.
 #[derive(Debug, Clone)]
-pub struct Preview(pub(crate) Content);
+pub struct Preview {
+    content: Content,
+    spots: Vec<Spot>,
+}
 
 #[derive(Debug, Clone)]
 pub(crate) enum Content {
@@ -51,12 +55,63 @@ pub(crate) enum Content {
     /// A text whose place on the screen is not known.
     Page(Overlay),
     Picture(Shown),
+    /// A screen of the menus.
+    Sheet(Sheet),
+}
+
+/// What is laid on a screen, from the back to the front.
+#[derive(Debug, Clone)]
+pub(crate) struct Sheet {
+    pub size: (usize, usize),
+    pub layers: Vec<Layer>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) enum Layer {
+    Scene(Shot),
+    /// A part of a picture, and where its top left corner goes.
+    Piece {
+        shown: Shown,
+        from: Area,
+        to: (i32, i32),
+    },
+    Fill([u8; 4], Area),
+    Text(Overlay),
+    /// Around something to look at.
+    Frame(Area),
 }
 
 impl Preview {
+    pub(crate) fn new(content: Content) -> Self {
+        Self::with(content, Vec::new())
+    }
+
+    pub(crate) fn with(content: Content, spots: Vec<Spot>) -> Self {
+        Self { content, spots }
+    }
+
+    /// Where the texts of a menu are.
+    pub fn spots(&self) -> &[Spot] {
+        &self.spots
+    }
+
+    /// The same menu with a frame around a text, everywhere that it is.
+    pub fn pointing_at(mut self, text: Place) -> Self {
+        let areas = self.spots.iter().filter(|spot| spot.place == text).map(|spot| spot.area);
+        if let Content::Sheet(sheet) = &mut self.content {
+            sheet.layers.extend(areas.map(|[left, top, right, bottom]| Layer::Frame(Area(left, top, right, bottom))));
+        }
+        self
+    }
+
+    /// Size of a menu, in pixels.
+    pub fn size(&self) -> Option<(usize, usize)> {
+        if let Content::Sheet(sheet) = &self.content { Some(sheet.size) } else { None }
+    }
+
     /// Real size of a text whose place on the screen is not known.
     pub fn page(&self) -> Option<(usize, usize)> {
-        let Content::Page(text) = &self.0 else { return None };
+        let Content::Page(text) = &self.content else { return None };
         Some((text.image.width + 2 * MARGIN, text.image.height + 2 * MARGIN))
     }
 }
@@ -104,7 +159,7 @@ impl Screen {
     }
 
     fn whole(&mut self, preview: &Preview) -> Result<Image> {
-        Ok(match &preview.0 {
+        Ok(match &preview.content {
             Content::Scene(shot, text) => {
                 let mut screen = self.scene(shot)?;
                 screen.lay(&text.image, text.left, text.top);
@@ -117,45 +172,72 @@ impl Screen {
                 screen.lay(&picture, 0, 0);
                 screen
             }
+            Content::Sheet(sheet) => self.sheet(sheet)?,
         })
+    }
+
+    fn sheet(&mut self, sheet: &Sheet) -> Result<Image> {
+        let mut screen = Image::filled(sheet.size.0, sheet.size.1, [0; 4]);
+        for layer in &sheet.layers {
+            match layer {
+                Layer::Scene(shot) => screen.lay(&self.scene(shot)?, 0, 0),
+                Layer::Piece { shown, from, to } => {
+                    // Another version of the game may not have this picture.
+                    if let Some(piece) = self.piece(shown, *from)? {
+                        screen.lay(&piece, to.0, to.1);
+                    }
+                }
+                Layer::Fill(color, area) => {
+                    screen.lay(&Image::filled(area.width(), area.height(), *color), area.0, area.1);
+                }
+                Layer::Text(text) => screen.lay(&text.image, text.left, text.top),
+                Layer::Frame(area) => outline(&mut screen, *area),
+            }
+        }
+        Ok(screen)
     }
 
     /// The picture as it goes in the game, transparent where it is.
     pub fn picture(&mut self, preview: &Preview) -> Result<Image> {
-        match &preview.0 {
+        match &preview.content {
             Content::Picture(shown) => self.shown(shown),
             _ => self.draw(preview, (WIDTH, HEIGHT)),
         }
     }
 
     fn shown(&mut self, shown: &Shown) -> Result<Image> {
-        if let Some(path) = &shown.own {
-            return Ok(self.file(path)?.as_ref().clone());
+        let whole = self.official(shown)?.ok_or_else(|| Error::game_file(&shown.name, "missing"))?;
+        if shown.own.is_some() {
+            return Ok(whole.as_ref().clone());
         }
-        let (folder, stem) = shown.name.split_once('/').unwrap_or_default();
-        let missing = || Error::game_file(&shown.name, "missing");
-        let name = crate::patch::PICTURES.into_iter().find(|&name| name == folder).ok_or_else(missing)?;
-        let entry = captions::find(self.archive(name)?, stem).ok_or_else(missing)?;
-        let whole = self.entry(name, entry)?;
-        let table = TABLE.pictures.iter().find(|picture| picture.name == shown.name);
         let Some(focus) = shown.focus else {
-            let mut picture = whole.as_ref().clone();
-            if let Some(table) = table {
-                table.write(&mut picture, &shown.words, shown.font.as_ref());
-            }
-            return Ok(picture);
+            return Ok(written(shown, &whole, Area(0, 0, whole.width as i32, whole.height as i32)));
         };
         // Only what is around the words is needed.
         let (width, height) = (CLOSE.0.min(whole.width as i32), CLOSE.1.min(whole.height as i32));
         let left = ((focus.0 + focus.2 - width) / 2).clamp(0, whole.width as i32 - width);
         let top = ((focus.1 + focus.3 - height) / 2).clamp(0, whole.height as i32 - height);
-        let seen = Area(left, top, left + width, top + height);
-        let mut part = whole.part(left as usize, top as usize, width as usize, height as usize);
-        if let Some(table) = table {
-            table.write_part(&mut part, seen, &shown.words, shown.font.as_ref());
-        }
+        let mut part = written(shown, &whole, Area(left, top, left + width, top + height));
         outline(&mut part, focus.moved(-left, -top));
         Ok(part)
+    }
+
+    /// A part of a picture, with the translated words that are in it. Nothing if the game does not have it.
+    fn piece(&mut self, shown: &Shown, part: Area) -> Result<Option<Image>> {
+        let Some(whole) = self.official(shown)? else { return Ok(None) };
+        let part = part.shared(Area(0, 0, whole.width as i32, whole.height as i32));
+        Ok(Some(written(shown, &whole, part)))
+    }
+
+    /// The picture of the game, or the one that the translation puts in its place.
+    fn official(&mut self, shown: &Shown) -> Result<Option<Arc<Image>>> {
+        if let Some(path) = &shown.own {
+            return self.file(path).map(Some);
+        }
+        let (folder, stem) = shown.name.split_once('/').unwrap_or_default();
+        let Some(name) = crate::patch::PICTURES.into_iter().find(|&name| name == folder) else { return Ok(None) };
+        let Some(entry) = captions::find(self.archive(name)?, stem) else { return Ok(None) };
+        self.entry(name, entry).map(Some)
     }
 
     fn archive(&mut self, name: &'static str) -> Result<&mut Archive> {
@@ -201,14 +283,14 @@ impl Screen {
         let mut screen = Image::filled(WIDTH, HEIGHT, [0, 0, 0, 255]);
         for layer in &shot.layers {
             match *layer {
-                Layer::Background { entry, view } => {
+                scene::Layer::Background { entry, view } => {
                     // The scripts also ask for plain colors, which have no file.
                     if entry < self.archive(BACKGROUNDS)?.entries().len() {
                         let picture = self.entry(BACKGROUNDS, entry)?;
                         show_part(&mut screen, &picture, view);
                     }
                 }
-                Layer::Character(character) => {
+                scene::Layer::Character(character) => {
                     if character.entry + 1 < self.archive(CHARACTERS)?.entries().len() {
                         self.draw_character(&mut screen, character)?;
                     }
@@ -299,6 +381,16 @@ impl Drawing {
         }
         Some(Self { image, left, top })
     }
+}
+
+/// A part of a picture, with its words translated. The picture of a translation has its own words.
+fn written(shown: &Shown, whole: &Image, area: Area) -> Image {
+    let mut part = whole.part(area.0 as usize, area.1 as usize, area.width(), area.height());
+    let table = TABLE.pictures.iter().find(|picture| picture.name == shown.name);
+    if let Some(table) = table.filter(|_| shown.own.is_none()) {
+        table.write_part(&mut part, area, &shown.words, shown.font.as_ref());
+    }
+    part
 }
 
 /// Fills the screen with a part of a picture.
@@ -424,9 +516,9 @@ mod tests {
         let mut screen = Screen::new(&testing::game(&folder));
         let whole = View { left: 0.0, top: 0.0, width: SCREEN.0, height: SCREEN.1 };
         let character = Character { entry: 40, expression: 1, x: 0, y: 0, scale: 1000 };
-        let background = |entry| Layer::Background { entry, view: whole };
-        let mut center = |layers: Vec<Layer>| pixel(&screen.scene(&Shot { layers }).unwrap(), 960, 540);
-        assert_eq!(center(vec![background(0), Layer::Character(character)]), [70, 90, 60, 255]);
+        let background = |entry| scene::Layer::Background { entry, view: whole };
+        let mut center = |layers: Vec<scene::Layer>| pixel(&screen.scene(&Shot { layers }).unwrap(), 960, 540);
+        assert_eq!(center(vec![background(0), scene::Layer::Character(character)]), [70, 90, 60, 255]);
         assert_eq!(center(vec![background(4095)]), [0, 0, 0, 255]);
     }
 }
