@@ -16,20 +16,23 @@
 | `translation` | Finds translations in a folder or a file, reads `patch.toml` and the files, makes the `.sgpatch` for the players |
 | `texts` | Matches the entries with the game, checks them, writes the new strings |
 | `drawing`, `glyphs` | Draws the missing letters, and chooses the glyphs that hold them |
-| `image` | PNG, and DXT5 textures |
+| `image`, `format` | Images in memory, and how they are read and written: PNG, and DXT5 textures, a few rows at a time |
 | `pictures` | The PNG files that take the place of pictures, and the versions that they were made for |
 | `captions`, `retouch` | The words drawn in the pictures: `captions.toml` says where they are and what they look like, `retouch` erases them and writes others |
 | `patch` | Everything that a translation changes, archive by archive |
-| `install` | Installs, restores, and says what is installed |
+| `install` | Installs, restores, and says what is installed. Also writes the files of the translations |
+| `snapshot` | Tells from sizes and dates whether files changed |
 | `template` | Writes a new folder, from the texts of the game or from a `.sgpatch` |
 | `project` | A translation open in the studio: reads, checks, writes, searches |
-| `scene`, `letters`, `screen` | Draws what the game shows for a text or a picture |
+| `scene`, `letters`, `screen`, `canvas` | Draws what the game shows for a text or a picture |
 | `menus` | The screens outside of the scenes: which pictures and which texts they show, and where. One submodule for each part of the game |
 | `report`, `progress` | What the window shows after and during the work |
 
 An installation goes through `Patch::prepare` (read the translation, check it, plan the letters), then writes the archives. `check` stops after the first part.
 
-An entry of a PO file belongs to a text when the file name, the context and the source are the same. The folders do not count. When more than half of at least 100 entries match nothing, the translation is refused as made for another version of the game.
+An entry of a PO file belongs to a text when the file name, the context and the source are the same. The folders do not count. When two files have the same name, `Catalog::choose` takes the one in the usual folder, or else the one whose path is the shortest, and the other is reported as `SameTexts`.
+
+When more than half of at least 100 entries match nothing, the translation is refused as made for another version of the game.
 
 ### When the game changes
 
@@ -39,11 +42,27 @@ An entry of a PO file belongs to a text when the file name, the context and the 
 
 ### Project
 
-`Project` holds the texts of the game and those of a translation folder. `write` changes a text in memory and checks it, `save` writes the changed entries in the files as they are now on the disk. Comments, references, unknown entries and what other programs changed stay. `refresh` reads again the files whose size or date changed, and keeps what is not saved.
+`Project` holds the texts of the game and those of a translation folder. `write` changes a text in memory and checks it, `save` writes the changed entries in the files as they are now on the disk. Comments, references, unknown entries and what other programs changed stay. `refresh` reads again the files whose size or date changed, and keeps what is not saved. `patch.toml` goes through `toml_edit`: its comments and its order stay.
+
+When the folder of the translation is away, nothing is read nor written: the texts stay in memory, and the folder is not made again.
 
 `project/menus.rs` sorts the texts that are in no scene by screen. The section of a text is the one of the first menu that shows it, whatever its file is. The studio, the report of an installation and the agents all count this way.
 
 `preview` gives what a text shows, `preview_of_menu` a screen of a menu with the place of its texts, and a `Screen` draws them on any thread. The archives are closed after each drawing: Windows does not replace a file that is open.
+
+### Drawings
+
+A `Canvas` is a drawing at the size that it is shown. The pictures of the game are read a few rows at a time and reduced on the way: neither they nor a whole screen of the game are ever in memory. What a picture gives is a `Stamp`, laid on the canvas at its place. `Screen` keeps those of the last drawing, and 4 MB of others, because consecutive texts have the same ones.
+
+A picture with translated words is the official one with a few parts in the place of others. Only these parts are drawn, both in the studio and in the archives.
+
+### What is read again
+
+A `Snapshot` is made from the sizes and dates of the files. `of_a_check` has all those that `check` reads, the official archives included: the window does not check a translation again while it is the same. F5 checks anyway.
+
+### Files that someone else holds
+
+Every file is written whole under another name, then renamed. Windows refuses it while another program reads the former file, so `install.rs` tries again every 50 ms: for 2 seconds with `write_whole`, and only 4 times with `write_soon`, which the studio uses, because its window waits meanwhile. The studio tries again by itself later.
 
 ### Files and drafts
 
@@ -76,7 +95,8 @@ An archive of the game is only replaced by renaming a complete file over it. An 
 | `app` | The state of the window. `Action`s are the only way to change it |
 | `view` | Draws the state and returns the actions |
 | `studio` | The state of the studio. Its submodules draw it: `view` (bar, screen), `parts` (Dialogue, Menus…), `sets` (chapters and scenes), `menus` (the cards), `texts`, `pictures` |
-| `studio/viewer` | A thread that draws the screen, the cards and the thumbnails |
+| `studio/viewer`, `studio/gallery` | A thread that draws the screen, the cards and the thumbnails, and what is known of each picture |
+| `studio/watch` | A thread that looks at the files of the translation |
 | `dialogs` | What opens in the middle of the window |
 | `button`, `widgets` | The buttons, and the other controls that several pages share |
 | `task` | One worker thread, one job at a time: `Look`, `Check`, `Install`, `Restore`, `Create`, `Unpack`, `Edit`, `Update` |
@@ -88,9 +108,15 @@ An archive of the game is only replaced by renaming a complete file over it. An 
 | `update` | The next version of the program: finds it, downloads it and puts it in the place of this one |
 | `mcp` | The tools for agents |
 
-The window does not repaint when nothing moves. The tubes are drawn once by threads, then shown as textures. When the system asks for less motion, `theme::calm` stops the animations.
+The window does not repaint when nothing moves, and `tests/rest.rs` checks it. The tubes are drawn once by threads, then shown as textures. When the system asks for less motion, `theme::calm` stops the animations.
 
-The studio looks at the files every 1.5 seconds, and saves 1.5 seconds after the last change. What cannot be saved stays in memory: the studio says why and tries again, and the window asks before it closes.
+`Watch` looks at the files of the open translation every 1.5 seconds, and only wakes the window up when they changed. The studio saves 1.5 seconds after the last change, or when the window is left. What cannot be saved stays in memory: the studio says why and tries again, and the window asks before it closes.
+
+After 10 seconds:
+
+- without anything to draw, `Viewer` forgets its stamps
+- without a key, the cursor of the text stops blinking
+- behind the translations, the studio stops `Watch` and forgets its thumbnails. Its texts stay in memory
 
 Under 640 × 420 points (`SMALLEST`), everything scrolls together.
 
@@ -113,6 +139,7 @@ The bright orange belongs to the tubes, the bars, what is translated or installe
 - `switch` is for what is on or off, `link` for an address
 - The lines of a list or of a menu have no box. A button inside a field is a part of the field
 - The words of a button start with a verb. They end with `…` when it asks for something before it does it
+- The buttons of a dialog take up to three lines in a narrow window, and the orange one ends the last
 
 ### Keyboard and screen readers
 

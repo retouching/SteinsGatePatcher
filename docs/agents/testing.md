@@ -13,6 +13,17 @@ The tests that need the game find it like the program does, or in `$STEINSGATE_D
 
 The window is tested with egui_kittest: `Bench` opens it on the small game, finds the buttons by their accessible name and clicks them. A text that is only painted has no such name.
 
+| File of `crates/app/src/tests/` | What it covers |
+|---|---|
+| `page` | The page of the translations with quick hands, unexpected files and bad luck |
+| `studio` | The studio when a folder moves, a disk refuses, or someone else writes |
+| `buttons` | One look for all the buttons, on each page, in each dialog and in narrow windows |
+| `keyboard` | Tab, the arrows, Escape and the menus, without a mouse |
+| `rest` | What is not done twice, and a window that sleeps when nobody uses it |
+| `update` | The next version of the program |
+
+`pictures()` lists the states of the window, and `buttons` goes through the same list: a new page that is in it is tested too. `settle` waits for the work of the window, `wait_for_the_studio` for its drawings, and `let_it_look` for the next look at the files.
+
 `mcp/tests.rs` is an agent that translates the small game. `crates/app/tests/program.rs` starts the program itself and talks to it. `crates/app/tests/release.rs` compares the version with the links of the README and with the changelog. `crates/app/tests/licenses.rs` looks for each library in the list of the licenses.
 
 No test goes on the network. Those of the updates ask a server that they open on `127.0.0.1`, whose programs are scripts. A test that clicks on **Update and restart** gives a file of its own to `App::program`: otherwise the program of the tests is replaced.
@@ -23,7 +34,7 @@ No test goes on the network. Those of the updates ask a server that they open on
 - `SGP_ONLY`: names to draw, separated by commas. The default is all of them
 - `SGP_SCALE`: scale of the display, for example `1.5`. The default is `1`
 
-Two tests of the engine use them too: `pictures_of_the_scenes` draws texts of the game (`SGP_ONLY=SG01_13:10,SG05_03:120`), and `pictures_with_words` the pictures of the captions with other words.
+Three tests of the engine use them too: `pictures_of_the_scenes` draws texts of the game (`SGP_ONLY=SG01_13:10,SG05_03:120`), `pictures_of_the_menus` the screens outside of the scenes, and `pictures_with_words` the pictures of the captions with other words.
 
 Those of the window need Vulkan, and Mesa's software driver is enough. One process draws its pictures one after the other: several Vulkan instances that start together crash.
 
