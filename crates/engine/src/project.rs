@@ -349,6 +349,11 @@ impl Project {
         self.documents.iter().any(Document::is_changed)
     }
 
+    /// Number of texts that are not saved yet.
+    pub fn changes(&self) -> usize {
+        self.documents.iter().flat_map(|document| &document.lines).filter(|line| line.is_changed).count()
+    }
+
     /// Writes the changes in the files. What someone else changed in them since stays.
     pub fn save(&mut self) -> Result<()> {
         // A file that cannot be written must not keep the others from being saved.
@@ -958,7 +963,8 @@ mod tests {
         assert!(project.refresh().unwrap());
         assert_eq!(project.documents()[0].error, Some((1, ProblemKind::Syntax(po::Mistake::Quotes))));
         project.write(place(1), "Je sors.", false).unwrap();
-        assert!(project.save().is_err());
+        assert!(matches!(project.save(), Err(Error::BadText { line: 1, .. })));
+        assert_eq!(project.changes(), 1);
         assert_eq!(bench.scene(), "msgid \"broken");
         assert!(project.is_changed());
         bench.folder.write("fr/text/story/SG00_01.po", SCENE);

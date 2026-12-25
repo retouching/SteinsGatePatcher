@@ -13,7 +13,7 @@ use eframe::egui::{Color32, Context, TextureHandle, TextureOptions};
 use sgp_engine::{Coverage, Error, Game, Info, Place, Preview, ProblemKind, Project, Result};
 
 use self::gallery::{Gallery, Wanted as WantedPictures};
-pub use self::view::{BAR, GLASS, View};
+pub use self::view::{BAR, GLASS, View, state};
 use self::viewer::{Drawn, Lit, Subject, Viewer};
 use crate::config::Turns;
 
@@ -50,12 +50,21 @@ pub struct Chapter {
 #[derive(Debug)]
 pub enum Message {
     Failed(Error),
+    /// Something that was typed is not on the disk. `Studio::unsaved` tells why.
+    NotSaved,
     /// The translation could not go in a `.zip` file.
     NotExported(Error),
     /// A picture cannot take the place of the one of the game.
     Refused(ProblemKind),
     /// A file was written.
     Written(PathBuf),
+}
+
+/// What the translators write for themselves, while it is on the screen or not saved yet.
+struct Notes {
+    text: String,
+    /// What the file had the last time.
+    known: String,
 }
 
 pub struct Studio {
@@ -84,6 +93,9 @@ pub struct Studio {
     pub is_large: bool,
     pub stage: Stage,
     pub message: Option<Message>,
+    /// Why the texts or the notes could not be saved the last time.
+    pub unsaved: Option<Error>,
+    notes: Option<Notes>,
     turns: Turns,
     coverages: Vec<Coverage>,
     /// Goes up with each change of the texts.
@@ -113,6 +125,8 @@ impl Studio {
             is_large: false,
             stage: Stage::new(ctx, game),
             message: None,
+            unsaved: None,
+            notes: None,
             turns,
             coverages: (0..project.documents().len()).map(|file| project.coverage(file)).collect(),
             project,
@@ -189,8 +203,8 @@ impl Studio {
             Ok(false) => {}
             Err(error) => self.message = Some(Message::Failed(error)),
         }
-        // What could not be saved is tried again.
-        if self.changed.is_none() && self.project.is_changed() {
+        // What could not be saved is tried again, and the notes of an agent show.
+        if self.changed.is_none() {
             self.save();
         }
     }
@@ -206,18 +220,72 @@ impl Studio {
     }
 
     pub fn is_saved(&self) -> bool {
-        !self.project.is_changed()
+        !self.project.is_changed() && self.notes.as_ref().is_none_or(|notes| notes.text == notes.known)
     }
 
     pub fn save(&mut self) {
         self.changed = None;
-        if self.is_saved() {
+        if self.is_saved() && self.notes.is_none() {
             return;
         }
         let _turn = self.turns.texts();
-        if let Err(error) = self.project.save() {
-            self.message = Some(Message::Failed(error));
+        let notes = self.save_notes();
+        let was_told = self.unsaved.is_some();
+        self.unsaved = self.project.save().and(notes).err();
+        // The message comes with the first failure only, and leaves once everything is saved.
+        match (&self.unsaved, was_told) {
+            (Some(_), false) => self.message = Some(Message::NotSaved),
+            (None, true) => _ = self.message.take_if(|message| matches!(message, Message::NotSaved)),
+            _ => {}
         }
+    }
+
+    /// The same for someone who waits for it: the message comes again.
+    pub fn save_and_tell(&mut self) {
+        self.unsaved = None;
+        self.save();
+    }
+
+    /// Reads the notes, unless some are still to be saved.
+    pub fn open_notes(&mut self) -> Result<()> {
+        if self.notes.is_none() {
+            let known = self.project.notes()?;
+            self.notes = Some(Notes { text: known.clone(), known });
+        }
+        Ok(())
+    }
+
+    pub fn notes(&self) -> &str {
+        self.notes.as_ref().map_or("", |notes| &notes.text)
+    }
+
+    pub fn write_notes(&mut self, text: String) {
+        if let Some(notes) = &mut self.notes {
+            notes.text = text;
+            self.changed = Some(self.now);
+        }
+    }
+
+    /// The notes leave the screen. They stay here if they cannot be saved.
+    pub fn close_notes(&mut self) {
+        self.save();
+        self.notes.take_if(|notes| notes.text == notes.known);
+    }
+
+    /// Takes what an agent wrote in the notes, and saves what was typed here.
+    fn save_notes(&mut self) -> Result<()> {
+        let Some(notes) = &mut self.notes else { return Ok(()) };
+        let found = self.project.notes()?;
+        if notes.text == notes.known {
+            notes.text.clone_from(&found);
+        } else if let Some(added) = found.strip_prefix(notes.known.trim_end()).filter(|_| found != notes.known) {
+            notes.text = format!("{}{added}", notes.text.trim_end());
+        }
+        if notes.text != found {
+            self.project.set_notes(&notes.text)?;
+        }
+        notes.known.clone_from(&notes.text);
+        Ok(())
     }
 
     pub fn open_tab(&mut self, tab: Tab) {
@@ -402,11 +470,6 @@ impl Studio {
     pub fn set_info(&mut self, info: Info) -> Result<()> {
         let _turn = self.turns.texts();
         self.project.set_info(info)
-    }
-
-    pub fn set_notes(&mut self, notes: &str) {
-        let _turn = self.turns.texts();
-        self.message = self.project.set_notes(notes).err().map(Message::Failed);
     }
 
     pub fn folder(&self) -> &Path {

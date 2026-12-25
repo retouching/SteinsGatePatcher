@@ -1,5 +1,6 @@
 //! What the studio shows: a bar with the tubes, a list, the screen of the game, and what to write under it.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use eframe::egui::emath::GuiRounding;
@@ -54,6 +55,12 @@ pub struct View<'a> {
     /// A menu or a dialog is open in front.
     pub is_behind: bool,
     pub actions: Vec<Action>,
+}
+
+/// What the button of a message does.
+enum Answer {
+    Open(PathBuf),
+    Save,
 }
 
 impl View<'_> {
@@ -114,9 +121,9 @@ impl View<'_> {
     /// The name of the translation, which opens what concerns all of it.
     fn heading(&mut self, ui: &mut Ui, area: Rect) {
         let t = self.t;
-        let state = if self.studio.is_saved() { t.saved() } else { t.saving() };
+        let (state, color) = state(self.studio, t);
         let state = format!("{} · {state}", t.translated(self.studio.share()));
-        let heading = widgets::heading(ui, area, &self.studio.project.info().name, (&state, theme::FAINT));
+        let heading = widgets::heading(ui, area, &self.studio.project.info().name, (&state, color));
         widgets::menu(&heading, RectAlign::BOTTOM_START, |ui| {
             self.menu_item(ui, t.details(), Action::Details);
             self.menu_item(ui, t.notes(), Action::Notes);
@@ -156,27 +163,32 @@ impl View<'_> {
         let alone = |title: &str| [title.to_owned(), String::new()];
         let Some(message) = &self.studio.message else { return };
         let is_bad = !matches!(message, Message::Written(_));
-        let ([title, help], folder) = match message {
+        let ([title, help], answer) = match message {
             Message::Failed(error) => (t.failure_in_the_studio(error), None),
+            Message::NotSaved => {
+                let reason = self.studio.unsaved.as_ref().map(|error| t.error_in_the_studio(error));
+                let reason = reason.unwrap_or_default();
+                ([t.not_saved_title().to_owned(), reason], Some((t.try_again(), Answer::Save)))
+            }
             Message::NotExported(error) => (t.export_failure(error), None),
             Message::Refused(problem) => (alone(&t.problem(problem)), None),
             Message::Written(path) => {
                 let folder = path.parent().unwrap_or(path).to_owned();
-                (alone(&t.written(path, self.studio.folder())), Some(folder))
+                (alone(&t.written(path, self.studio.folder())), Some((t.open_folder(), Answer::Open(folder))))
             }
         };
         widgets::announce(ui, "message", &format!("{title} {help}"), is_bad);
         let background = ui.painter().add(Shape::Noop);
         let mut is_closed = !self.is_behind && ui.input(|input| input.key_pressed(Key::Escape));
         let content = Rect::from_min_max(area.min + vec2(14.0, 5.0), pos2(area.right() - 6.0, area.bottom()));
+        let mut wanted = None;
         let bottom = within(ui, content, |ui| {
             ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                 is_closed |= icon_button(ui, Icon::Cross, t.close()).clicked();
-                if let Some(folder) = folder
-                    && theme::button(ui, Kind::Secondary, t.open_folder()).clicked()
+                if let Some((label, answer)) = answer
+                    && theme::button(ui, Kind::Secondary, label).clicked()
                 {
-                    self.actions.push(Action::Open(folder));
-                    is_closed = true;
+                    wanted = Some(answer);
                 }
                 ui.with_layout(Layout::top_down(Align::Min), |ui| {
                     ui.spacing_mut().item_spacing.y = 3.0;
@@ -197,10 +209,18 @@ impl View<'_> {
         let shadow = ui.visuals().popup_shadow.as_shape(rect, 11);
         let front = RectShape::new(rect, 11, fill, Stroke::new(1.0, edge), StrokeKind::Inside);
         ui.painter().set(background, Shape::Vec(vec![shadow.into(), front.into()]));
-        if is_closed {
-            self.studio.message = None;
-            self.studio.takes_focus = true;
+        if !is_closed && wanted.is_none() {
+            return;
         }
+        match wanted {
+            Some(Answer::Save) => self.studio.save_and_tell(),
+            Some(Answer::Open(folder)) => {
+                self.actions.push(Action::Open(folder));
+                self.studio.message = None;
+            }
+            None => self.studio.message = None,
+        }
+        self.studio.takes_focus = true;
     }
 
     /// Goes back to the texts from the large screen.
@@ -222,7 +242,7 @@ impl View<'_> {
             }
         }
         if pressed(&SAVE) {
-            self.studio.save();
+            self.studio.save_and_tell();
         }
         if pressed(&SEARCH) {
             // The list is not on the large screen.
@@ -405,6 +425,17 @@ fn width_of_the_list(area: Rect) -> f32 {
     let height = area.height() - GAP - EDITOR - 2.0 * BEZEL;
     let screen = height * 16.0 / 9.0 + 2.0 * BEZEL;
     if screen < WRITABLE { share } else { (area.width() - GAP - screen).clamp(share, largest) }
+}
+
+/// Whether what was typed is on the disk, in words.
+pub fn state(studio: &Studio, t: Language) -> (&'static str, Color32) {
+    if studio.unsaved.is_some() {
+        (t.not_saved(), theme::BAD)
+    } else if studio.is_saved() {
+        (t.saved(), theme::FAINT)
+    } else {
+        (t.saving(), theme::FAINT)
+    }
 }
 
 /// A text to read.

@@ -97,6 +97,10 @@ texts! {
     leave: "Back to the translations", "Retour aux traductions";
     saved: "Saved", "Enregistré";
     saving: "Saving…", "Enregistrement…";
+    not_saved: "Not saved", "Non enregistré";
+    not_saved_title: "Your last texts are not saved", "Vos derniers textes ne sont pas enregistrés";
+    try_again: "Try again", "Réessayer";
+    quit_anyway: "Quit without saving", "Quitter sans enregistrer";
     export: "Export…", "Exporter…";
     search: "Search the whole game", "Chercher dans tout le jeu";
     clear: "Clear", "Effacer";
@@ -352,6 +356,18 @@ impl Language {
         match self {
             English => format!("Texts of {file}"),
             French => format!("Textes de {file}"),
+        }
+    }
+
+    /// What is lost if the window closes now. The notes are the only thing left when no text has changed.
+    pub fn would_be_lost(self, texts: usize) -> String {
+        match (self, texts) {
+            (English, 0) => "If you quit now, what you wrote is lost.".into(),
+            (English, 1) => "If you quit now, 1 text is lost.".into(),
+            (English, _) => format!("If you quit now, {} texts are lost.", self.number(texts)),
+            (French, 0) => "Si vous quittez maintenant, ce que vous avez écrit est perdu.".into(),
+            (French, 1) => "Si vous quittez maintenant, 1 texte est perdu.".into(),
+            (French, _) => format!("Si vous quittez maintenant, {} textes sont perdus.", self.number(texts)),
         }
     }
 

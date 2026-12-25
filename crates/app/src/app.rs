@@ -45,7 +45,10 @@ pub enum Action {
     Details,
     Notes,
     Agent,
-    SetNotes(String),
+    /// Tries again to save the texts, then closes the window.
+    SaveAndQuit,
+    /// Closes the window. What could not be saved is lost.
+    Quit,
 }
 
 /// A message about the last thing that was done.
@@ -99,8 +102,8 @@ pub struct App {
     draft: Option<Info>,
     /// The player closed the window during the work.
     closing: bool,
-    /// The window stayed open because some texts could not be saved.
-    is_warned: bool,
+    /// The window closes even if something cannot be saved.
+    gives_up: bool,
 }
 
 impl App {
@@ -129,7 +132,7 @@ impl App {
             choice: None,
             draft: None,
             closing: false,
-            is_warned: false,
+            gives_up: false,
         }
     }
 
@@ -223,9 +226,8 @@ impl App {
                 Some(_) => {}
             }
         }
-        if close && !self.saves_the_texts() {
+        if close && !self.saves_everything(ctx) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            self.is_in_studio = true;
         } else if close && self.work().is_some() {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.closing = true;
@@ -239,11 +241,18 @@ impl App {
         self.start_next(ctx);
     }
 
-    /// Saves the texts before the window closes. A second try closes it whatever happens.
-    fn saves_the_texts(&mut self) -> bool {
-        let Some(studio) = self.studio.as_mut().filter(|studio| !studio.is_saved()) else { return true };
+    /// Saves the texts and the notes before the window closes, or asks what to do if they cannot be.
+    fn saves_everything(&mut self, ctx: &Context) -> bool {
+        let Some(studio) = self.studio.as_mut().filter(|_| !self.gives_up) else { return true };
         studio.save();
-        studio.is_saved() || std::mem::replace(&mut self.is_warned, true)
+        if studio.is_saved() {
+            return true;
+        }
+        // The dialog says it, and more.
+        studio.message = None;
+        self.is_in_studio = true;
+        self.open_dialog(ctx, Dialog::Unsaved);
+        false
     }
 
     /// Starts what comes next: first what the player asked for.
@@ -471,7 +480,11 @@ impl App {
                     self.ask(job);
                 }
             }
-            Action::Details | Action::Notes | Action::Agent | Action::SetNotes(_) => self.act_in_studio(ctx, &action),
+            Action::Details | Action::Notes | Action::Agent => self.act_in_studio(ctx, &action),
+            Action::SaveAndQuit | Action::Quit => {
+                self.gives_up = matches!(action, Action::Quit);
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+            }
         }
     }
 
@@ -482,12 +495,11 @@ impl App {
                 let form = Form::of(studio.project.info());
                 self.open_dialog(ctx, Dialog::Details(form));
             }
-            Action::Notes => match studio.project.notes() {
-                Ok(notes) => self.open_dialog(ctx, Dialog::Notes(notes)),
+            Action::Notes => match studio.open_notes() {
+                Ok(()) => self.open_dialog(ctx, Dialog::Notes),
                 Err(error) => studio.message = Some(Message::Failed(error)),
             },
             Action::Agent => self.open_dialog(ctx, Dialog::Agent),
-            Action::SetNotes(notes) => studio.set_notes(notes),
             _ => {}
         }
     }
@@ -525,7 +537,7 @@ impl App {
     /// Goes back to the translations, unless some texts could not be saved: the studio says why.
     fn leave(&mut self) {
         if let Some(studio) = self.open_studio() {
-            studio.save();
+            studio.save_and_tell();
             self.is_in_studio = !studio.is_saved();
             self.stale = true;
             self.remember_place();

@@ -11,7 +11,7 @@ use sgp_engine::{Info, Problem};
 
 use crate::app::Action;
 use crate::language::{self, COMMON, Language};
-use crate::studio::Studio;
+use crate::studio::{self, Message, Studio};
 use crate::theme::{self, Kind};
 use crate::widgets::{self, Icon, dialog, field};
 
@@ -26,10 +26,12 @@ pub enum Dialog {
     New(Form),
     /// What `patch.toml` says about the translation of the studio.
     Details(Form),
-    /// What the translators write for themselves.
-    Notes(String),
+    /// What the translators write for themselves. The studio has it.
+    Notes,
     /// How an agent can use the studio.
     Agent,
+    /// The window was about to close, and what was written cannot be saved.
+    Unsaved,
 }
 
 /// The details of a translation, while they are written.
@@ -127,9 +129,10 @@ pub fn show(
         (Dialog::Problems, _) => show_problems(ui, t, problems),
         (Dialog::New(form), _) => show_form(ui, t, form, None, actions),
         (Dialog::Details(form), Some(studio)) => show_form(ui, t, form, Some(studio), actions),
-        (Dialog::Notes(notes), _) => show_notes(ui, t, notes, actions),
+        (Dialog::Notes, Some(studio)) => show_notes(ui, t, studio),
         (Dialog::Agent, Some(studio)) => show_agent(ui, t, studio.folder()),
-        (Dialog::Details(_) | Dialog::Agent, None) => false,
+        (Dialog::Unsaved, Some(studio)) => show_unsaved(ui, t, studio, actions),
+        (Dialog::Details(_) | Dialog::Notes | Dialog::Agent | Dialog::Unsaved, None) => false,
     }
 }
 
@@ -333,23 +336,66 @@ fn text_area(ui: &mut Ui, name: RichText, text: &mut String, height: f32) -> Res
     widgets::hollow(ui, rect, false, |ui| widgets::write_text(ui, name.id, margin, edit)).labelled_by(name.id)
 }
 
-fn show_notes(ui: &Ui, t: Language, notes: &mut String, actions: &mut Vec<Action>) -> bool {
-    let mut is_closed = false;
+/// The notes are saved as they are typed, like the texts.
+fn show_notes(ui: &Ui, t: Language, studio: &mut Studio) -> bool {
+    let mut notes = studio.notes().to_owned();
+    let (state, color) = studio::state(studio, t);
+    let (mut is_typed, mut is_closed) = (false, false);
     let content = |ui: &mut Ui| {
         ui.set_width(ui.available_width());
         let height = (ui.ctx().content_rect().height() - 260.0).clamp(80.0, 300.0);
-        Some(text_area(ui, theme::body(t.notes_help()), notes, height))
+        let response = text_area(ui, theme::body(t.notes_help()), &mut notes, height);
+        is_typed = response.changed();
+        Some(response)
     };
     let buttons = |ui: &mut Ui| {
         let close = theme::button(ui, Kind::Secondary, t.close());
         is_closed = close.clicked();
+        ui.with_layout(Layout::left_to_right(Align::Center), |ui| ui.label(theme::small(state).color(color)));
         Some(close)
     };
     let is_left = dialog(ui, t.notes_title(), 620.0, content, buttons);
+    if is_typed {
+        studio.write_notes(notes);
+    }
     if is_closed || is_left {
-        actions.push(Action::SetNotes(notes.clone()));
+        studio.close_notes();
     }
     !is_closed && !is_left
+}
+
+/// What to do when the window closes with texts that cannot be saved.
+fn show_unsaved(ui: &Ui, t: Language, studio: &mut Studio, actions: &mut Vec<Action>) -> bool {
+    if studio.is_saved() {
+        // The studio has tried again meanwhile.
+        actions.push(Action::Quit);
+        return false;
+    }
+    let reason = studio.unsaved.as_ref().map(|error| t.error(error)).unwrap_or_default();
+    let content = |ui: &mut Ui| {
+        ui.set_width(ui.available_width());
+        ui.add(Label::new(theme::body(reason).color(theme::TEXT)).wrap());
+        ui.add(Label::new(theme::body(t.would_be_lost(studio.project.changes()))).wrap());
+        None
+    };
+    let mut answer = None;
+    let buttons = |ui: &mut Ui| {
+        let again = theme::button(ui, Kind::Primary, t.try_again());
+        if again.clicked() {
+            answer = Some(Action::SaveAndQuit);
+        }
+        if theme::button(ui, Kind::Quiet, t.quit_anyway()).clicked() {
+            answer = Some(Action::Quit);
+        }
+        Some(again)
+    };
+    let is_left = dialog(ui, t.not_saved_title(), 520.0, content, buttons);
+    if is_left {
+        studio.message = Some(Message::NotSaved);
+    }
+    let is_answered = answer.is_some();
+    actions.extend(answer);
+    !is_left && !is_answered
 }
 
 /// How to give the studio to an agent.

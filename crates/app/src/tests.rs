@@ -428,6 +428,31 @@ fn a_form_says_what_it_lacks_and_loses_nothing() {
     assert_eq!(studio(&window).project.info().authors, ["Okabe", "Daru"]);
 }
 
+#[test]
+fn does_not_close_over_texts_that_cannot_be_saved() {
+    let bench = Bench::new();
+    let mut window = open_the_studio(&bench, SCENE, USUAL);
+    let texts = bench.folder.path.join("Esperanto/text");
+    let aside = bench.folder.path.join("aside");
+    write(&mut window, "J’ouvre.");
+    // A file takes the place of the folder of the texts.
+    std::fs::rename(&texts, &aside).unwrap();
+    std::fs::write(&texts, "").unwrap();
+    let close = |window: &mut Harness<'_, App>| {
+        let viewport = window.input_mut().viewports.entry(ViewportId::ROOT).or_default();
+        viewport.events.push(ViewportEvent::Close);
+        window.run_steps(3);
+    };
+    close(&mut window);
+    window.get_by_label("If you quit now, 1 text is lost.");
+    std::fs::remove_file(&texts).unwrap();
+    std::fs::rename(&aside, &texts).unwrap();
+    click(&mut window, "Try again");
+    assert!(window.state().dialog.is_none());
+    let scene = String::from_utf8(bench.folder.read("Esperanto/text/story/SG00_01.po")).unwrap();
+    assert!(scene.contains("msgstr \"J’ouvre.\""));
+}
+
 /// During the work, what would be in its way is out of use, and the rest is not.
 #[test]
 fn some_actions_wait_for_the_end_of_the_work() {
