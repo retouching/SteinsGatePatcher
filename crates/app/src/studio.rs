@@ -151,6 +151,8 @@ pub struct Studio {
     pub is_list_waiting: bool,
     pub gallery: Gallery,
     thumbnails: Thumbnails,
+    /// The picture that waits for the file being chosen.
+    pub replacing: Option<String>,
     /// The screen shows the translation, and not the official text.
     pub is_translated: bool,
     /// The screen takes the whole window.
@@ -200,6 +202,7 @@ impl Studio {
             is_list_waiting: false,
             gallery: Gallery::default(),
             thumbnails: Thumbnails::new(project.menus().len()),
+            replacing: None,
             is_translated: true,
             is_large: false,
             stage: Stage::new(ctx, game),
@@ -342,7 +345,9 @@ impl Studio {
                 Subject::Screen(_) => {}
             }
         }
-        if self.changed.is_some_and(|changed| self.now >= changed + PAUSE) {
+        // Someone who left for another window has stopped typing. The time stops too while this one is hidden.
+        let is_left = !ctx.input(|input| input.raw.focused);
+        if self.changed.is_some_and(|changed| is_left || self.now >= changed + PAUSE) {
             self.save();
         }
         if self.now >= self.looked + LOOK {
@@ -355,18 +360,30 @@ impl Studio {
     /// Reads what another program wrote.
     fn look(&mut self) {
         self.looked = self.now;
-        let found = self.project.refresh();
-        let was_unread = std::mem::replace(&mut self.is_unread, found.is_err());
-        match found {
-            Ok(true) => self.renew(),
-            Ok(false) => {}
-            // Told once, and never in the place of what could not be saved.
-            Err(error) if !was_unread && self.unsaved.is_none() => self.message = Some(Message::Unread(error)),
-            Err(_) => {}
+        let (has_changed, result) = self.project.refresh();
+        let was_unread = std::mem::replace(&mut self.is_unread, result.is_err());
+        if has_changed {
+            self.renew();
+        }
+        // Told once, and never in the place of what could not be saved.
+        if let Err(error) = result
+            && !was_unread
+            && self.unsaved.is_none()
+        {
+            self.tell(Message::Unread(error));
         }
         if !self.is_unread {
-            self.message.take_if(|message| matches!(message, Message::Unread(_)));
+            let is_over = |message: &mut Message| {
+                matches!(message, Message::Unread(_) | Message::Failed(Error::BadTranslation { .. }))
+            };
+            self.message.take_if(is_over);
         }
+        // What could not be drawn is tried again.
+        if self.stage.failure.is_some() {
+            self.stage.wanted = None;
+        }
+        self.gallery.try_again();
+        self.thumbnails.try_again();
         // What could not be saved is tried again, and the notes of an agent show.
         if self.changed.is_none() {
             self.save();
@@ -380,8 +397,30 @@ impl Studio {
         self.revision += 1;
         self.list();
         if let Err(error) = self.gallery.renew(&self.project) {
-            self.message = Some(Message::Failed(error));
+            self.tell(Message::Failed(error));
         }
+    }
+
+    /// Says something, unless a picture that is nowhere else is on the screen: it would be lost.
+    pub fn tell(&mut self, message: Message) {
+        let holds_a_picture =
+            |message: &Message| matches!(message, Message::Removed(_) | Message::Replaced(_) | Message::NotPutBack(..));
+        if !self.message.as_ref().is_some_and(holds_a_picture) {
+            self.message = Some(message);
+        }
+    }
+
+    /// The message leaves. What could not be saved comes after it, if the message was about something else.
+    pub fn close_message(&mut self) {
+        let was_told = matches!(self.message.take(), Some(Message::NotSaved));
+        if !was_told && self.unsaved.is_some() {
+            self.message = Some(Message::NotSaved);
+        }
+    }
+
+    /// Whether a picture could not come back, and is nowhere else.
+    pub fn holds_a_picture(&self) -> bool {
+        matches!(self.message, Some(Message::NotPutBack(..)))
     }
 
     pub fn is_saved(&self) -> bool {
@@ -403,7 +442,7 @@ impl Studio {
         self.unsaved = self.project.save().and(notes).err();
         // The message comes with the first failure only, and leaves once everything is saved.
         match (&self.unsaved, was_told) {
-            (Some(_), false) => self.message = Some(Message::NotSaved),
+            (Some(_), false) => self.tell(Message::NotSaved),
             (None, true) => _ = self.message.take_if(|message| matches!(message, Message::NotSaved)),
             _ => {}
         }
@@ -450,7 +489,11 @@ impl Studio {
         if notes.text == notes.known {
             notes.text.clone_from(&found);
         } else if let Some(added) = found.strip_prefix(notes.known.trim_end()).filter(|_| found != notes.known) {
-            notes.text = format!("{}{added}", notes.text.trim_end());
+            let gap = if added.starts_with(['\r', '\n']) || notes.text.trim().is_empty() { "" } else { "\n\n" };
+            notes.text = format!("{}{gap}{added}", notes.text.trim_end());
+        } else if found != notes.known {
+            // Both wrote at the same time: nothing is lost, and the translator sorts it out.
+            notes.text = format!("{}\n\n{found}", notes.text.trim_end());
         }
         if notes.text != found {
             self.project.set_notes(&notes.text)?;
@@ -476,7 +519,7 @@ impl Studio {
             Some(shelf) => self.stand_at(shelf.section, shelf.stop),
             None => {
                 if let Err(error) = self.gallery.open(&self.project) {
-                    self.message = Some(Message::Failed(error));
+                    self.tell(Message::Failed(error));
                 }
             }
         }
@@ -550,7 +593,7 @@ impl Studio {
         match self.filter {
             Filter::All => true,
             Filter::ToDo => self.is_to_do(place),
-            Filter::ToReview => line.is_draft,
+            Filter::ToReview => line.is_to_review(),
             // The first text of an unreadable file stands for all of it.
             Filter::Problems => {
                 let is_first = || texts_of(&self.project, set).find(|text| text.file == place.file) == Some(place);
@@ -583,11 +626,14 @@ impl Studio {
         self.list();
     }
 
-    /// Lists the texts of a file or of a menu. Starts with the first one to translate, or goes on from the current one.
+    /// Lists the texts of a file or of a menu. Starts with the first one to translate, or goes on from the current
+    /// one. If the filter hides it, starts with the first text that the filter keeps.
     pub fn open_set(&mut self, set: Set) {
         self.is_choosing = false;
         self.words.clear();
-        self.go(set, if set == self.set { self.current } else { start_of(&self.project, set) });
+        let usual = if set == self.set { self.current } else { start_of(&self.project, set) };
+        let kept = [usual].into_iter().chain(texts_of(&self.project, set)).find(|&place| self.is_wanted(set, place));
+        self.go(set, kept.unwrap_or(usual));
         self.list();
     }
 
@@ -692,7 +738,10 @@ impl Studio {
     /// Changes a translation.
     pub fn write(&mut self, place: Place, translation: &str, is_draft: bool) {
         if let Err(error) = self.project.write(place, translation, is_draft) {
-            self.message = Some(Message::Failed(error));
+            self.tell(Message::Failed(error));
+        }
+        for picture in self.project.pictures_with(place) {
+            self.gallery.has_changed(picture);
         }
         self.count_around(place);
         self.revision += 1;
@@ -732,9 +781,10 @@ impl Studio {
     }
 
     /// Asks for the thumbnail of a picture, once.
-    fn ask_for_thumbnail(&self, name: &str, room: (usize, usize)) {
+    fn ask_for_thumbnail(&mut self, name: &str, room: (usize, usize)) {
         let subject = Subject::Picture(name.to_owned());
         if !self.stage.viewer.is_waiting_for(&subject) {
+            self.gallery.is_asked_for(name);
             self.stage.viewer.draw(subject, self.project.preview_of(name, true), room);
         }
     }
@@ -752,14 +802,40 @@ impl Studio {
         }
     }
 
+    /// Tries again to put back a picture that could not be, before anything else takes its message.
+    /// Whether it is still nowhere else.
+    pub fn is_holding(&mut self) -> bool {
+        if self.holds_a_picture() {
+            let selected = self.gallery.current().map(|picture| picture.name.clone());
+            self.put_back();
+            // What was asked is about the selected picture, and not about the one that came back.
+            selected.iter().for_each(|name| self.gallery.select_named(name));
+        }
+        self.holds_a_picture()
+    }
+
+    /// Puts the chosen file in the place of the picture whose button was clicked: another one may be
+    /// selected since.
+    pub fn replace_chosen(&mut self, file: &Path) {
+        if let Some(name) = self.replacing.take() {
+            self.gallery.select_named(&name);
+        }
+        self.replace_picture(file);
+    }
+
     /// Puts a PNG file in the place of the selected picture.
     pub fn replace_picture(&mut self, file: &Path) {
+        if self.is_holding() {
+            return;
+        }
         self.save();
         self.change_picture(|project, name| {
             let kept = project.keep_picture(name)?;
-            Ok(match project.import_picture(name, file)? {
-                Ok(()) => kept.map(Message::Replaced),
-                Err(problem) => Some(Message::Refused(problem)),
+            let done = project.import_picture(name, file);
+            Ok(match (kept, done) {
+                (Some(kept), _) if !kept.is_there() => Some(Message::Replaced(kept)),
+                (_, Err(error)) => return Err(error),
+                (_, Ok(done)) => done.err().map(Message::Refused),
             })
         });
     }
@@ -769,16 +845,26 @@ impl Studio {
         match files {
             [] => {}
             [file] => self.replace_picture(file),
-            _ => self.message = Some(Message::TooManyPictures),
+            _ => {
+                if !self.is_holding() {
+                    self.message = Some(Message::TooManyPictures);
+                }
+            }
         }
     }
 
     /// Goes back to the picture of the game.
     pub fn remove_picture(&mut self) {
+        if self.is_holding() {
+            return;
+        }
         self.change_picture(|project, name| {
             let kept = project.keep_picture(name)?;
-            project.remove_picture(name)?;
-            Ok(kept.map(Message::Removed))
+            let done = project.remove_picture(name);
+            Ok(match kept.filter(|kept| !kept.is_there()) {
+                Some(kept) => Some(Message::Removed(kept)),
+                None => done.map(|()| None)?,
+            })
         });
     }
 
@@ -788,30 +874,36 @@ impl Studio {
         else {
             return;
         };
-        self.gallery.select_named(&kept.picture);
-        self.change_picture(|project, _| {
-            let result = project.put_back(&kept);
-            Ok(result.err().map(|error| Message::NotPutBack(kept, error)))
+        let name = kept.picture.clone();
+        self.change(&name, |project, _| match project.put_back(&kept) {
+            Err(error) if !kept.is_there() => Ok(Some(Message::NotPutBack(kept, error))),
+            done => done.map(|()| None),
         });
+        self.gallery.select_named(&name);
     }
 
     /// Changes what takes the place of the selected picture, then says how it went.
     fn change_picture(&mut self, change: impl FnOnce(&mut Project, &str) -> Result<Option<Message>>) {
         let Some(name) = self.gallery.current().map(|picture| picture.name.clone()) else { return };
+        self.change(&name, change);
+    }
+
+    fn change(&mut self, name: &str, change: impl FnOnce(&mut Project, &str) -> Result<Option<Message>>) {
         let turn = self.turns.texts();
-        let message = change(&mut self.project, &name).unwrap_or_else(|error| Some(Message::Failed(error)));
+        let message = change(&mut self.project, name).unwrap_or_else(|error| Some(Message::Failed(error)));
         drop(turn);
-        self.placed = message.is_none().then(|| name.clone());
+        self.placed = message.is_none().then(|| name.to_owned());
         // Texts that are not saved keep their message when there is nothing else to say.
-        if message.is_some() || !matches!(self.message, Some(Message::NotSaved)) {
-            self.message = message;
-        }
-        self.gallery.forget(&name);
+        self.message = message.or_else(|| self.unsaved.is_some().then_some(Message::NotSaved));
+        self.gallery.has_changed(name);
         self.renew();
     }
 
     /// Saves the selected picture as a model to draw another one from.
     pub fn export_picture(&mut self) {
+        if self.is_holding() {
+            return;
+        }
         let Some(picture) = self.gallery.current() else { return };
         self.message = Some(match self.project.export_picture(&picture.name, self.is_translated) {
             Ok(path) => Message::Written(path),
@@ -822,7 +914,7 @@ impl Studio {
     /// Puts the translation in a file for the players.
     pub fn export(&mut self, chosen: &Path) {
         self.save_and_tell();
-        if self.is_saved() {
+        if self.is_saved() && !self.is_holding() {
             let file = with_its_extension(chosen);
             // The chooser asked before it gave the name of a file that exists, but not for the name with its extension.
             let is_taken = file != chosen && file.exists() && !self.project.is_in(&file);
@@ -838,9 +930,9 @@ impl Studio {
         }
     }
 
-    pub fn set_info(&mut self, info: Info) -> Result<()> {
+    pub fn set_info(&mut self, old: &Info, new: &Info) -> Result<()> {
         let _turn = self.turns.texts();
-        self.project.set_info(info)
+        self.project.set_info(old, new)
     }
 
     pub fn folder(&self) -> &Path {
@@ -979,7 +1071,7 @@ fn progress(project: &Project, texts: impl Iterator<Item = Place> + Clone) -> Pr
     let files: HashSet<_> = texts.clone().map(|text| text.file).collect();
     let unreadable = files.into_iter().filter(|&file| project.documents()[file].error.is_some()).count();
     Progress {
-        to_review: count(|line| line.is_draft),
+        to_review: count(Line::is_to_review),
         wrong: count(|line| line.problem.is_some()) + unreadable,
         coverage: project.coverage_of(texts),
     }

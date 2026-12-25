@@ -132,15 +132,16 @@ impl View<'_> {
         let is_current = gallery.is_selected(number);
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::CLICK);
         let name = picture.name.rsplit('/').next().unwrap_or(&picture.name);
-        let (state, color) = match (&picture.problem, &picture.own, words) {
+        let (state, color) = match (&picture.problem, &picture.own, words, translated) {
             (Some(_), ..) => (t.is_ignored().to_owned(), theme::BAD),
-            (None, Some(_), _) => (t.is_replaced().to_owned(), theme::SOFT),
-            (None, None, 0) => (String::new(), theme::FAINT),
+            (None, Some(_), ..) => (t.is_replaced().to_owned(), theme::SOFT),
+            (None, None, 0, _) => (String::new(), theme::FAINT),
+            (None, None, _, None) => (t.unreadable().to_owned(), theme::BAD),
             // In a few signs: the list is narrow.
-            (None, None, _) => (t.words_done(words, translated), theme::FAINT),
+            (None, None, _, Some(translated)) => (t.words_done(words, translated), theme::FAINT),
         };
-        let said = match (&picture.problem, &picture.own, words) {
-            (None, None, 1..) => t.words(words, translated),
+        let said = match (&picture.problem, &picture.own, words, translated) {
+            (None, None, 1.., Some(translated)) => t.words(words, translated),
             _ => state.clone(),
         };
         let said = if said.is_empty() { name.to_owned() } else { format!("{name}, {said}") };
@@ -148,22 +149,16 @@ impl View<'_> {
         widgets::line_back(ui, &response, is_current);
         let place = Rect::from_min_size(rect.min + vec2(8.0, 6.0), THUMBNAIL.into());
         ui.painter().rect_filled(place, CORNER, theme::WALL_TOP);
-        match gallery.thumbnail(&picture.name) {
-            Some(Some(texture)) => {
-                let size = texture.resolution_vec2();
-                let scale = (place.width() / size.x).min(place.height() / size.y);
-                let shown = Rect::from_center_size(place.center(), (size * scale).round());
-                let uv = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
-                // A picture of another shape keeps its corners.
-                let radius = if shown.contains_rect(place.shrink(1.0)) { CORNER } else { 0 };
-                ui.painter().add(RectShape::filled(shown, radius, Color32::WHITE).with_texture(texture.id(), uv));
-            }
-            Some(None) => {}
-            None => {
-                let side = |length: f32| (length * ui.pixels_per_point()).round() as usize;
-                self.studio.ask_for_thumbnail(&picture.name, THUMBNAIL.map(side).into());
-            }
+        if let Some(Some(texture)) = gallery.thumbnail(&picture.name) {
+            let size = texture.resolution_vec2();
+            let scale = (place.width() / size.x).min(place.height() / size.y);
+            let shown = Rect::from_center_size(place.center(), (size * scale).round());
+            let uv = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
+            // A picture of another shape keeps its corners.
+            let radius = if shown.contains_rect(place.shrink(1.0)) { CORNER } else { 0 };
+            ui.painter().add(RectShape::filled(shown, radius, Color32::WHITE).with_texture(texture.id(), uv));
         }
+        let wanted = gallery.needs_thumbnail(&picture.name).then(|| picture.name.clone());
         // The dark ones would be lost in the list.
         let edge = Stroke::new(1.0, Color32::from_white_alpha(26));
         ui.painter().rect_stroke(place, CORNER, edge, StrokeKind::Inside);
@@ -172,6 +167,10 @@ impl View<'_> {
         let down = if state.is_empty() { 0.0 } else { 9.0 };
         line_of(ui, theme::strong(name), pos2(left, rect.center().y - down), room);
         line_of(ui, theme::small(state).color(color), pos2(left, rect.center().y + 11.0), room);
+        if let Some(name) = wanted {
+            let side = |length: f32| (length * ui.pixels_per_point()).round() as usize;
+            self.studio.ask_for_thumbnail(&name, THUMBNAIL.map(side).into());
+        }
         response
     }
 
@@ -213,6 +212,15 @@ impl View<'_> {
                     }
                 } else if words.is_empty() {
                     ui.add(Label::new(theme::body(t.without_words())).wrap());
+                } else if let Some((path, (line, problem))) = words.first().and_then(|place| {
+                    let document = &self.studio.project.documents()[place.file];
+                    Some((document.path.clone(), document.error.clone()?))
+                }) {
+                    let place = if line == 0 { path } else { format!("{path}:{line}") };
+                    ui.add(Label::new(theme::strong(t.unreadable_file()).color(theme::BAD)).wrap());
+                    ui.add(Label::new(theme::small(place)).wrap());
+                    ui.add(Label::new(theme::body(t.problem(&problem)).color(theme::TEXT)).wrap());
+                    ui.add(Label::new(theme::body(t.unreadable_file_help())).wrap());
                 } else {
                     for (number, &place) in words.iter().enumerate() {
                         let next = words.get(number + 1).copied().unwrap_or(place);
@@ -230,6 +238,7 @@ impl View<'_> {
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 let replace = theme::button(ui, Kind::Secondary, t.replace_picture());
                 if widgets::explain(replace, &t.size_of_the_picture(picture.size)).clicked() {
+                    self.studio.replacing = Some(picture.name.clone());
                     self.actions.push(Action::Choose(Choice::Picture));
                 }
                 let save = theme::button(ui, Kind::Quiet, t.save_picture());

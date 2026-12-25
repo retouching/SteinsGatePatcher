@@ -6,7 +6,7 @@ use std::path::Path;
 use crate::captions::{TABLE, find, fingerprint};
 use crate::error::{Error, Result};
 use crate::image::{self, Texture};
-use crate::install::write_whole;
+use crate::install::write_soon;
 use crate::mpk::Archive;
 use crate::patch::{PICTURES, Source};
 use crate::report::{ProblemKind, Report};
@@ -127,7 +127,7 @@ impl Fingerprints {
         const HEADER: &str = "# The pictures of the game that these ones were made from.\n\
                               # SteinsGatePatcher writes this file, to know when the game changes one of them.\n\n";
         let text = toml::to_string(&self.0).expect("a list of names is valid TOML");
-        write_whole(format!("{HEADER}{text}").as_bytes(), &folder.join(FINGERPRINTS))
+        write_soon(format!("{HEADER}{text}").as_bytes(), &folder.join(FINGERPRINTS))
     }
 }
 

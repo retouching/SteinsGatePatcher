@@ -240,7 +240,7 @@ impl<'a> Workspace<'a> {
 
         for archive in &record.archives {
             let new = self.folder.join(NEW).join(format!("{}.mpk", archive.name));
-            rename(&new, &self.game.archive(&archive.name))?;
+            rename(&new, &self.game.archive(&archive.name), PATIENCE)?;
         }
         // Archives that only the previous translation changed.
         for name in self.backups() {
@@ -280,7 +280,7 @@ impl<'a> Workspace<'a> {
         if !self.is_ours(name)? {
             return remove(&backup);
         }
-        rename(&self.official(name)?, &self.game.archive(name))
+        rename(&self.official(name)?, &self.game.archive(name), PATIENCE)
     }
 
     /// Removes the files being written, and the folders that end up empty.
@@ -307,17 +307,35 @@ impl<'a> Workspace<'a> {
     }
 }
 
+/// How many more times a file is tried, 50 ms apart, when another program holds it.
+const PATIENCE: u32 = 40;
+
 /// Writes a file that only takes its name once all of it is on the disk.
-pub(crate) fn write_whole(mut content: impl Read, path: &Path) -> Result<()> {
+pub(crate) fn write_whole(content: impl Read, path: &Path) -> Result<()> {
+    write(content, path, PATIENCE)
+}
+
+/// The same for the studio, whose window waits meanwhile. It tries again by itself later.
+pub(crate) fn write_soon(content: impl Read, path: &Path) -> Result<()> {
+    write(content, path, 4)
+}
+
+fn write(mut content: impl Read, path: &Path, tries: u32) -> Result<()> {
     let draft = path.with_extension("tmp");
     let mut file = File::create(&draft).at(path)?;
-    io::copy(&mut content, &mut file).and_then(|_| file.sync_all()).at(path)?;
-    rename(&draft, path)
+    let written = io::copy(&mut content, &mut file).and_then(|_| file.sync_all()).at(path);
+    drop(file);
+    let result = written.and_then(|()| rename(&draft, path, tries));
+    if result.is_err() {
+        // What was written of it would keep a full disk full.
+        let _ = fs::remove_file(&draft);
+    }
+    result
 }
 
 /// On Windows, a file cannot be replaced while someone reads it: an antivirus, or a window of the studio.
-fn rename(from: &Path, to: &Path) -> Result<()> {
-    let mut tries = if cfg!(windows) { 40 } else { 0 };
+fn rename(from: &Path, to: &Path, tries: u32) -> Result<()> {
+    let mut tries = if cfg!(windows) { tries } else { 0 };
     loop {
         match fs::rename(from, to) {
             Err(error) if is_held(&error) && tries > 0 => {

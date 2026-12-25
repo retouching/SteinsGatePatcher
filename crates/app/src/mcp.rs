@@ -229,6 +229,8 @@ impl Server {
             Err("SteinsGatePatcher ran into a bug and stopped this call.".into())
         });
         let is_error = answer.is_err();
+        // The answer said that these texts are not written: they must not go to the disk later.
+        self.open.take_if(|open| open.project.is_changed());
         let contents = answer.unwrap_or_else(|Refusal(reason)| vec![Content::Text(reason)]);
         let contents = contents.into_iter().map(|content| match content {
             Content::Text(text) => json!({ "type": "text", "text": text }),
@@ -254,7 +256,7 @@ impl Server {
             self.load(&folder.ok_or("No translation is open. `status` lists those of this computer.")?)?;
         }
         let open = self.open.as_mut().expect("the translation was just opened");
-        open.project.refresh()?;
+        open.project.refresh().1?;
         Ok(open)
     }
 

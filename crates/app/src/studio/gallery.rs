@@ -7,8 +7,10 @@ use sgp_engine::{Picture, Place, Project, Result};
 
 use super::viewer::Lit;
 
-/// The pictures of the menus, then those of the scenes. The characters are made of pieces, and stay out.
+/// The pictures of the menus, then those of the scenes.
 const ARCHIVES: [&str; 3] = ["system", "manual", "bg"];
+/// The characters are made of pieces, and the transitions are shapes: only those that are replaced are listed.
+const OTHERS: [&str; 2] = ["chara", "mask"];
 
 /// The pictures to list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,6 +31,8 @@ pub struct Gallery {
     selected: usize,
     /// Nothing for the pictures that cannot be drawn.
     thumbnails: HashMap<String, Option<TextureHandle>>,
+    /// Those to draw again, and whether they were asked for since they changed. The old ones stay until then.
+    stale: HashMap<String, bool>,
     /// The texts of the pictures that were listed. The game has them in the same place all along.
     words: HashMap<String, Vec<Place>>,
 }
@@ -42,6 +46,7 @@ impl Default for Gallery {
             rows: Vec::new(),
             selected: 0,
             thumbnails: HashMap::new(),
+            stale: HashMap::new(),
             words: HashMap::new(),
         }
     }
@@ -58,10 +63,15 @@ impl Gallery {
     }
 
     fn read(&mut self, project: &Project) -> Result<()> {
-        self.pictures.clear();
+        // The list keeps the pictures it has if the game cannot be read.
+        let mut pictures = Vec::new();
         for archive in ARCHIVES {
-            self.pictures.extend(project.pictures(archive)?);
+            pictures.extend(project.pictures(archive)?);
         }
+        for archive in OTHERS {
+            pictures.extend(project.pictures(archive)?.into_iter().filter(|picture| picture.own.is_some()));
+        }
+        self.pictures = pictures;
         self.list();
         Ok(())
     }
@@ -75,7 +85,7 @@ impl Gallery {
         self.read(project)?;
         let has_changed = changing.iter().chain(self.pictures.iter().filter(|picture| can_change(picture)));
         for picture in has_changed {
-            self.thumbnails.remove(&picture.name);
+            self.stale.insert(picture.name.clone(), false);
         }
         Ok(())
     }
@@ -126,14 +136,16 @@ impl Gallery {
         self.selected = self.rows.get(next).copied().unwrap_or(self.selected);
     }
 
-    /// How many texts a picture has, and how many of them the game takes.
-    pub fn count(&mut self, project: &Project, number: usize) -> (usize, usize) {
+    /// How many texts a picture has, and how many of them the game takes, if their file can be read.
+    pub fn count(&mut self, project: &Project, number: usize) -> (usize, Option<usize>) {
         let name = &self.pictures[number].name;
         if !self.words.contains_key(name) {
             self.words.insert(name.clone(), project.words_in(name));
         }
         let places = &self.words[name];
-        (places.len(), places.iter().filter(|&&place| project.line(place).is_done()).count())
+        let is_readable = places.first().is_none_or(|place| project.documents()[place.file].error.is_none());
+        let done = || places.iter().filter(|&&place| project.line(place).is_done()).count();
+        (places.len(), is_readable.then(done))
     }
 
     /// The thumbnail of a picture, once it is drawn.
@@ -141,11 +153,32 @@ impl Gallery {
         self.thumbnails.get(name)
     }
 
-    pub fn forget(&mut self, name: &str) {
-        self.thumbnails.remove(name);
+    /// Whether a thumbnail has to be drawn, for the first time or again.
+    pub fn needs_thumbnail(&self, name: &str) -> bool {
+        self.stale.contains_key(name) || !self.thumbnails.contains_key(name)
+    }
+
+    /// A picture has changed. Its thumbnail stays until the new one comes.
+    pub fn has_changed(&mut self, name: &str) {
+        self.stale.insert(name.to_owned(), false);
+    }
+
+    /// The game may be back: what could not be drawn is drawn again.
+    pub fn try_again(&mut self) {
+        let failed = self.thumbnails.iter().filter(|(_, texture)| texture.is_none());
+        self.stale.extend(failed.map(|(name, _)| (name.clone(), false)));
+    }
+
+    /// Its new thumbnail is asked for, with what it shows now.
+    pub fn is_asked_for(&mut self, name: &str) {
+        self.stale.entry(name.to_owned()).and_modify(|is_asked| *is_asked = true);
     }
 
     pub fn keep(&mut self, ctx: &Context, name: String, result: Result<Lit>) {
+        // What changed since it was asked for is drawn too.
+        if self.stale.get(&name) == Some(&true) {
+            self.stale.remove(&name);
+        }
         let texture = result.ok().map(|lit| ctx.load_texture(&name, lit.image, TextureOptions::LINEAR));
         self.thumbnails.insert(name, texture);
     }

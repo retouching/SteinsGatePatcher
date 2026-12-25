@@ -7,7 +7,8 @@ use eframe::egui::emath::GuiRounding;
 use eframe::egui::text::LayoutJob;
 use eframe::egui::{
     Align, Color32, CursorIcon, FontId, Galley, Id, Key, KeyboardShortcut, Label, Layout, Modifiers, Rect, RectAlign,
-    Response, RichText, Role, ScrollArea, Sense, Shadow, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
+    Response, RichText, Role, ScrollArea, Sense, Shadow, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo,
+    pos2, vec2,
 };
 use eframe::epaint::RectShape;
 use sgp_engine::Place;
@@ -205,7 +206,9 @@ impl View<'_> {
         let mut is_closed = !self.is_behind && ui.input(|input| input.key_pressed(Key::Escape));
         let content = Rect::from_min_max(area.min + vec2(14.0, 5.0), pos2(area.right() - 6.0, area.bottom()));
         let mut wanted = None;
-        let bottom = within(ui, content, |ui| {
+        // The clicks on it are not for the screen that is under it.
+        let builder = UiBuilder::new().max_rect(content).sense(Sense::CLICK);
+        let bottom = ui.scope_builder(builder, |ui| {
             ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                 is_closed |= icon_button(ui, Icon::Cross, t.close()).clicked();
                 if let Some((label, answer)) = answer
@@ -224,7 +227,7 @@ impl View<'_> {
             });
             ui.min_rect().bottom()
         });
-        let rect = area.with_max_y(bottom + 5.0);
+        let rect = area.with_max_y(bottom.inner + 5.0);
         let (fill, edge) = match is_bad {
             false => (theme::CASE_TOP, theme::CASE_EDGE),
             true => (theme::BAD_BACK, theme::BAD.gamma_multiply(0.45)),
@@ -240,9 +243,9 @@ impl View<'_> {
             Some(Answer::Save) => self.studio.save_and_tell(),
             Some(Answer::Open(folder)) => {
                 self.actions.push(Action::Open(folder));
-                self.studio.message = None;
+                self.studio.close_message();
             }
-            None => self.studio.message = None,
+            None => self.studio.close_message(),
         }
         // The button is still there for one more try.
         self.studio.takes_focus = self.studio.message.is_none() || ui.input(|input| input.pointer.any_click());
@@ -345,7 +348,7 @@ impl View<'_> {
         }
         ui.painter().rect_filled(area, theme::PANEL, theme::WALL_TOP);
         let stage = &self.studio.stage;
-        if let Some(picture) = stage.picture.as_ref().filter(|picture| picture.is_page) {
+        if let Some(picture) = stage.picture.as_ref().filter(|picture| picture.is_page && stage.failure.is_none()) {
             let size = picture.texture.resolution_vec2() / pixels;
             // What is longer than the band can take the keyboard, to go down in it.
             let long = (size.y > area.height() + 1.0).then(|| {
@@ -398,7 +401,9 @@ impl View<'_> {
         let name = if self.studio.is_large { self.t.reduce() } else { self.t.enlarge() };
         let response = ui.interact(rect, ui.scope_id().with("screen"), Sense::click());
         response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
-        let picture = self.studio.stage.picture.as_ref().filter(|picture| !picture.is_page);
+        let stage = &self.studio.stage;
+        // Over the picture of another text, what went wrong could not be read.
+        let picture = stage.picture.as_ref().filter(|picture| !picture.is_page && stage.failure.is_none());
         if let Some(picture) = picture {
             // The screen lights the case around it. A white picture must not drown the texts that are there.
             let [red, green, blue, _] = picture.light.to_array();

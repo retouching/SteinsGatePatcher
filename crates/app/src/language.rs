@@ -866,6 +866,10 @@ impl Language {
             (ProblemKind::Syntax(mistake), _) => self.mistake(*mistake).into(),
             (ProblemKind::UnknownFile, English) => "The game has no file of this name.".into(),
             (ProblemKind::UnknownFile, French) => "Le jeu n’a aucun fichier de ce nom.".into(),
+            (ProblemKind::SameTexts(other), English) => format!("{other} has the same texts. This file is left out."),
+            (ProblemKind::SameTexts(other), French) => {
+                format!("{other} a les mêmes textes. Ce fichier est laissé de côté.")
+            }
             (ProblemKind::UnknownText, English) => {
                 "The game does not have this text: its msgid or its msgctxt has changed.".into()
             }

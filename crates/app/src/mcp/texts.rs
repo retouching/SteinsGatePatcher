@@ -40,6 +40,9 @@ pub fn read_texts(server: &mut Server, arguments: &Arguments) -> Answer {
     let file = open.file(arguments.needed("file"))?;
     let document = &open.project.documents()[file];
     let mut out = format!("{}: {}\n", document.name, Count::of(&document.lines));
+    if let Err(Refusal(reason)) = readable(document) {
+        let _ = writeln!(out, "! {reason}");
+    }
     let lines = document.lines.iter().enumerate().skip(from - 1).filter(|(_, line)| is_in(line, state));
     let places: Vec<_> = lines.map(|(line, _)| Place { file, line }).collect();
     let given = write_list(&mut out, &open.project, &places, arguments.number("count").unwrap_or(USUAL_TEXTS));
@@ -225,15 +228,17 @@ pub fn show_texts(server: &mut Server, arguments: &Arguments) -> Answer {
 }
 
 /// Whether the file of a document can be read. Otherwise, nothing can be written in it.
-fn readable(document: &Document) -> Result<(), Refusal> {
+pub fn readable(document: &Document) -> Result<(), Refusal> {
     let Some((line, problem)) = &document.error else { return Ok(()) };
-    Err(format!("{}, line {line}: {} Repair it first.", document.path, ENGLISH.problem(problem)).into())
+    // The whole file is wrong when there is no line.
+    let place = if *line == 0 { document.path.clone() } else { format!("{}, line {line}", document.path) };
+    Err(format!("{place}: {} Repair it first.", ENGLISH.problem(problem)).into())
 }
 
 fn is_in(line: &Line, state: Option<&str>) -> bool {
     match state {
         Some("to_translate") => line.translation.is_empty(),
-        Some("to_review") => line.is_draft,
+        Some("to_review") => line.is_to_review(),
         Some("problem") => line.problem.is_some(),
         _ => true,
     }
@@ -253,7 +258,7 @@ impl Count {
         lines.into_iter().fold(Self::default(), |sum, line| Self {
             total: sum.total + 1,
             translated: sum.translated + usize::from(line.is_done()),
-            to_review: sum.to_review + usize::from(line.is_draft),
+            to_review: sum.to_review + usize::from(line.is_to_review()),
             wrong: sum.wrong + usize::from(line.problem.is_some()),
         })
     }

@@ -367,12 +367,12 @@ fn a_full_translation_opens_in_the_studio() {
     assert!(!project.search("el psy").is_empty());
     timer("search", start);
     let start = std::time::Instant::now();
-    assert!(!project.refresh().unwrap());
+    assert!(!project.refresh().0);
     timer("look for changes", start);
     let scene = translation.join(&project.documents()[1].path);
     std::fs::write(&scene, std::fs::read_to_string(&scene).unwrap() + "\n").unwrap();
     let start = std::time::Instant::now();
-    assert!(project.refresh().unwrap());
+    assert!(project.refresh().0);
     timer("read a file again", start);
     let mut screen = Screen::new(&game);
     for name in ["draw the first text", "draw the next one"] {

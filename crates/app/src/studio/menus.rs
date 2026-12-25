@@ -53,6 +53,11 @@ impl Thumbnails {
         (drawn != Some(version)).then_some(version)
     }
 
+    /// The game may be back: what could not be drawn is drawn again.
+    pub fn try_again(&mut self) {
+        self.0.iter_mut().filter(|thumbnail| thumbnail.texture.is_none()).for_each(|thumbnail| thumbnail.drawn = None);
+    }
+
     pub fn keep(&mut self, ctx: &Context, menu: usize, version: u64, result: Result<Lit>) {
         let thumbnail = &mut self.0[menu];
         thumbnail.drawn = Some(version);

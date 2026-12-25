@@ -7,6 +7,7 @@ use std::io::{BufRead, BufReader, Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use toml_edit::{Array, DocumentMut, Item, Value};
 use zip::ZipArchive;
 
 use crate::error::{At, Error, Result};
@@ -86,6 +87,40 @@ impl Info {
             description: cut(self.description.trim(), 3000).replace('\u{202F}', "\u{A0}"),
             website: self.website.map(|address| line(&address)).filter(|address| !address.is_empty()),
         }
+    }
+
+    /// The text of a `patch.toml` where only what differs between two states has changed: the comments, and what
+    /// someone else wrote in it, stay.
+    pub(crate) fn rewrite(text: &str, old: &Self, new: &Self) -> Option<String> {
+        let mut file: DocumentMut = text.parse().ok()?;
+        let mut put = |key: &str, value: Option<Value>| {
+            let Some(mut value) = value else {
+                file.remove(key);
+                return;
+            };
+            let item = &mut file[key];
+            if let Some(known) = item.as_value() {
+                // The comment at the end of the line.
+                *value.decor_mut() = known.decor().clone();
+            }
+            *item = Item::Value(value);
+        };
+        let texts = [
+            ("name", &old.name, &new.name),
+            ("language", &old.language, &new.language),
+            ("version", &old.version, &new.version),
+            ("description", &old.description, &new.description),
+        ];
+        for (key, _, new) in texts.into_iter().filter(|(_, old, new)| old != new) {
+            put(key, Some(new.as_str().into()));
+        }
+        if old.authors != new.authors {
+            put("authors", Some(new.authors.iter().map(String::as_str).collect::<Array>().into()));
+        }
+        if old.website != new.website {
+            put("website", new.website.as_deref().map(Into::into));
+        }
+        Some(file.to_string())
     }
 
     pub fn to_toml(&self) -> String {

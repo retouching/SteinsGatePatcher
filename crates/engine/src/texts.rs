@@ -143,7 +143,13 @@ impl<'a> Builder<'a> {
     fn read(&mut self, files: &Files, font: Option<&FontFile>) -> Result<()> {
         let mut translated = HashSet::new();
         let (mut matching, mut total) = (0, 0);
+        let chosen = self.catalog.choose(files.list("text", &["po"]));
         for path in files.list("text", &["po"]) {
+            let other = self.catalog.file_of(path).and_then(|file| chosen[file]).filter(|&other| other != path);
+            if let Some(other) = other {
+                self.report.add(path, 0, ProblemKind::SameTexts(other.to_owned()));
+                continue;
+            }
             let Ok(text) = String::from_utf8(files.read(path)?) else {
                 self.report.add(path, 0, ProblemKind::NotUtf8);
                 continue;

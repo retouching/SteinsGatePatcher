@@ -19,7 +19,7 @@ use crate::error::{At, Error, Result};
 use crate::game::Game;
 use crate::glyphs::Glyphs;
 use crate::image;
-use crate::install::{modified, official, write_whole};
+use crate::install::{modified, official, write_soon};
 use crate::letters::{Letters, Overlay};
 use crate::markup::Piece;
 use crate::mpk::Archive;
@@ -74,6 +74,11 @@ impl Line {
         !self.is_draft && !self.translation.is_empty()
     }
 
+    /// Whether someone has to look at the translation again. Without a translation, there is nothing to look at.
+    pub fn is_to_review(&self) -> bool {
+        self.is_draft && !self.translation.is_empty()
+    }
+
     /// The text that was translated, when the game now has another one and nobody looked at it.
     pub fn former(&self) -> Option<&str> {
         self.former.as_deref().filter(|_| self.is_draft)
@@ -124,6 +129,13 @@ pub struct Kept {
     fingerprint: Option<String>,
 }
 
+impl Kept {
+    /// Whether the disk still has it.
+    pub fn is_there(&self) -> bool {
+        self.files.iter().all(|(path, png)| fs::read(path).is_ok_and(|known| known == *png))
+    }
+}
+
 pub struct Project {
     game: Game,
     folder: PathBuf,
@@ -146,6 +158,8 @@ struct Others {
     /// The pictures with words that have another one in their place.
     replaced: BTreeSet<usize>,
     font: Option<FontFile>,
+    /// A font file cannot be read: the letters that it would bring are missing.
+    has_bad_font: bool,
     /// The files when they were read.
     stamps: Vec<(String, Stamp)>,
 }
@@ -171,10 +185,8 @@ impl Project {
         progress.advance(1)?;
 
         let mut documents: Vec<_> = catalog.files.iter().map(Document::new).collect();
-        for path in files.list("text", &["po"]) {
-            if let Some(file) = catalog.file_of(path) {
-                documents[file].path = path.to_owned();
-            }
+        for (document, path) in documents.iter_mut().zip(catalog.choose(files.list("text", &["po"]))) {
+            document.path = path.map_or_else(|| document.path.clone(), str::to_owned);
         }
         for (document, file) in documents.iter_mut().zip(&catalog.files) {
             document.read(&location.path, file)?;
@@ -192,14 +204,24 @@ impl Project {
         &self.folder
     }
 
+    /// The game that the texts come from.
+    pub fn game(&self) -> &Game {
+        &self.game
+    }
+
     pub fn info(&self) -> &Info {
         &self.info
     }
 
-    /// Changes what `patch.toml` says.
-    pub fn set_info(&mut self, info: Info) -> Result<()> {
-        write_whole(info.to_toml().as_bytes(), &self.folder.join(MANIFEST))?;
-        self.info = info;
+    /// Changes what `patch.toml` says, from what it said when someone began to change it. The rest stays.
+    pub fn set_info(&mut self, old: &Info, new: &Info) -> Result<()> {
+        // What someone wrote with a mistake stays, like in the texts, until someone repairs it.
+        translation(&self.folder)?;
+        let path = self.folder.join(MANIFEST);
+        let text = fs::read_to_string(&path).at(&path)?;
+        let text = Info::rewrite(&text, old, new).ok_or_else(|| Error::NotATranslation(self.folder.clone()))?;
+        write_soon(text.as_bytes(), &path)?;
+        self.info = translation(&self.folder)?.1;
         self.others.stamps = stamps(&self.folder)?;
         Ok(())
     }
@@ -319,20 +341,25 @@ impl Project {
             font: self.others.font.as_ref(),
             replaced: &self.others.replaced,
         };
-        texts::check(&checks, file, &file.units[place.line], translation)
+        let found = texts::check(&checks, file, &file.units[place.line], translation)?;
+        // Someone who has just added a font is not told to add one.
+        Ok(found.map(|problem| match problem {
+            ProblemKind::MissingCharacter(_) if self.others.has_bad_font => ProblemKind::BadFont,
+            problem => problem,
+        }))
     }
 
-    /// The texts that contain some words, in the original or in the translation. Capitals and accents
-    /// do not matter.
+    /// The texts that contain some words, in the original or in the translation. Capitals, accents and
+    /// tags do not matter, unless a tag is looked for.
     pub fn search(&self, words: &str) -> Vec<Place> {
-        let wanted = plain(words.trim());
+        let (wanted, has_tags) = (plain(words.trim(), true), words.contains('{'));
         let mut found = Vec::new();
         if wanted.is_empty() {
             return found;
         }
         for (file, (texts, document)) in self.catalog.files.iter().zip(&self.documents).enumerate() {
             for (line, (unit, translated)) in texts.units.iter().zip(&document.lines).enumerate() {
-                if [&unit.source, &translated.translation].iter().any(|text| plain(text).contains(&wanted)) {
+                if [&unit.source, &translated.translation].iter().any(|text| plain(text, has_tags).contains(&wanted)) {
                     found.push(Place { file, line });
                 }
             }
@@ -345,12 +372,13 @@ impl Project {
         let path = self.folder.join(NOTES);
         match fs::read(&path) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(String::new()),
-            data => data.at(&path).map(|data| String::from_utf8_lossy(&data).into_owned()),
+            // Its unknown letters would be lost with the next note.
+            data => String::from_utf8(data.at(&path)?).map_err(|_| Error::BadText { file: NOTES.into(), line: 0 }),
         }
     }
 
     pub fn set_notes(&self, notes: &str) -> Result<()> {
-        write_whole(notes.as_bytes(), &self.folder.join(NOTES))
+        write_soon(notes.as_bytes(), &self.folder.join(NOTES))
     }
 
     /// Puts the translation, as it was last saved, in a file for the players.
@@ -379,8 +407,16 @@ impl Project {
         self.documents.iter().flat_map(|document| &document.lines).filter(|line| line.is_changed).count()
     }
 
+    /// Without its folder, a new one would take what is written, and nobody would know.
+    fn check_folder(&self) -> Result<()> {
+        fs::metadata(&self.folder).map(drop).at(&self.folder)
+    }
+
     /// Writes the changes in the files. What someone else changed in them since stays.
     pub fn save(&mut self) -> Result<()> {
+        if self.is_changed() {
+            self.check_folder()?;
+        }
         // A file that cannot be written must not keep the others from being saved.
         let mut result = Ok(());
         for (document, file) in self.documents.iter_mut().zip(&self.catalog.files) {
@@ -391,24 +427,43 @@ impl Project {
         result
     }
 
-    /// Reads again the files that another program changed. Returns whether there were any.
-    pub fn refresh(&mut self) -> Result<bool> {
-        let mut changed = Vec::new();
-        for (number, (document, file)) in self.documents.iter_mut().zip(&self.catalog.files).enumerate() {
-            if document.stamp != stamp(&self.folder.join(&document.path)) {
-                document.read(&self.folder, file)?;
-                changed.push(number);
+    /// Reads again the files that another program changed. Returns whether there were any, and why the others
+    /// could not be read.
+    pub fn refresh(&mut self) -> (bool, Result<()>) {
+        let mut has_changed = false;
+        let result = self.read_changes(&mut has_changed);
+        (has_changed, result)
+    }
+
+    fn read_changes(&mut self, has_changed: &mut bool) -> Result<()> {
+        // First: without its folder, the files would look deleted, and their texts would leave the memory.
+        let found = stamps(&self.folder)?;
+        // Translators move their files.
+        let files = Files::open(&Location::new(self.folder.clone()))?;
+        for (document, path) in self.documents.iter_mut().zip(self.catalog.choose(files.list("text", &["po"]))) {
+            if let Some(path) = path.filter(|path| *path != document.path) {
+                (document.path, document.stamp) = (path.to_owned(), None);
             }
         }
-        if self.others.stamps != stamps(&self.folder)? {
-            self.read_others()?;
-            self.look_for_problems()?;
-            return Ok(true);
+        let (mut changed, mut result) = (Vec::new(), Ok(()));
+        for (number, (document, file)) in self.documents.iter_mut().zip(&self.catalog.files).enumerate() {
+            if document.stamp != stamp(&self.folder.join(&document.path)) {
+                match document.read(&self.folder, file) {
+                    Ok(()) => changed.push(number),
+                    Err(error) => result = result.and(Err(error)),
+                }
+            }
         }
+        *has_changed = !changed.is_empty();
         for &file in &changed {
             self.look_for_problems_in(file)?;
         }
-        Ok(!changed.is_empty())
+        if self.others.stamps != found {
+            self.read_others()?;
+            *has_changed = true;
+            self.look_for_problems()?;
+        }
+        result
     }
 
     fn read_others(&mut self) -> Result<()> {
@@ -582,6 +637,15 @@ impl Project {
         })
     }
 
+    /// The pictures that show a text.
+    pub fn pictures_with(&self, place: Place) -> impl Iterator<Item = &str> {
+        let words = match &self.unit(place).target {
+            Target::Words(words) => words.as_slice(),
+            _ => &[],
+        };
+        words.iter().map(|&(picture, _)| TABLE.pictures[picture].name.as_str())
+    }
+
     /// The translated words of a picture of the table.
     fn words(&self, picture: usize) -> BTreeMap<usize, String> {
         let translated = self.places_in(picture).filter_map(|(place, word)| {
@@ -599,13 +663,15 @@ impl Project {
         // Someone may be drawing over the model that was saved before.
         let is_free = |path: &PathBuf| !path.exists() || fs::read(path).is_ok_and(|known| known == png);
         let path = paths.find(is_free).expect("there is always a free name");
+        self.check_folder()?;
         create_parent(&path)?;
-        write_whole(png.as_slice(), &path)?;
+        write_soon(png.as_slice(), &path)?;
         Ok(path)
     }
 
     /// Puts a PNG file in the place of a picture of the game, or says why it cannot be.
     pub fn import_picture(&mut self, picture: &str, file: &Path) -> Result<Result<(), ProblemKind>> {
+        translation(&self.folder)?;
         let missing = || Error::game_file(picture, "missing");
         let (folder, stem) = picture.split_once('/').ok_or_else(missing)?;
         let name = PICTURES.into_iter().find(|&name| name == folder).ok_or_else(missing)?;
@@ -628,6 +694,7 @@ impl Project {
 
     /// Goes back to the picture of the game.
     pub fn remove_picture(&mut self, picture: &str) -> Result<()> {
+        translation(&self.folder)?;
         let mut fingerprints = Fingerprints::read(&self.files()?)?;
         if fingerprints.0.remove(picture).is_some() {
             fingerprints.write(&self.folder)?;
@@ -647,6 +714,7 @@ impl Project {
 
     /// Puts back what took the place of a picture.
     pub fn put_back(&mut self, Kept { picture, files, fingerprint }: &Kept) -> Result<()> {
+        translation(&self.folder)?;
         self.put_files(picture, files)?;
         let mut fingerprints = Fingerprints::read(&self.files()?)?;
         fingerprints.0.remove(picture);
@@ -662,7 +730,7 @@ impl Project {
         let mut written = Vec::new();
         for (path, png) in files {
             create_parent(path)?;
-            write_whole(png.as_slice(), path)?;
+            write_soon(png.as_slice(), path)?;
             written.push(path.canonicalize().at(path)?);
         }
         for path in self.files_of(picture)? {
@@ -692,15 +760,17 @@ impl Others {
         let mut report = Report::default();
         let pictures = pictures::list(&|name| official(game, name), files, &mut report)?;
         let replaced = pictures.iter().filter_map(pictures::Picture::captions).collect();
-        let mut font = None;
+        let (mut font, mut has_bad_font) = (None, false);
         for path in files.list("font", &["ttf", "otf"]) {
-            font = font.or(FontFile::new(files.read(path)?));
+            let read = FontFile::new(files.read(path)?);
+            has_bad_font |= read.is_none();
+            font = font.or(read);
         }
         let mut system = Archive::open(&official(game, SYSTEM)?)?;
         let sheet = pictures.iter().find(|picture| picture.archive == SYSTEM && picture.name == FONTS[0]);
         let sheet = sheet.map_or_else(|| system.read_named(FONTS[0]), |picture| files.read(&picture.path))?;
         let letters = Letters::new(&mut system, Sheet::decode(FONTS[0], &sheet)?, Glyphs::default())?;
-        Ok((Self { pictures, problems: report.problems, replaced, font, stamps }, letters))
+        Ok((Self { pictures, problems: report.problems, replaced, font, has_bad_font, stamps }, letters))
     }
 }
 
@@ -719,12 +789,12 @@ impl Document {
     /// Reads the file. The changes that are not saved yet stay.
     fn read(&mut self, folder: &Path, file: &TextFile) -> Result<()> {
         let path = folder.join(&self.path);
-        self.error = None;
-        self.stamp = stamp(&path);
+        let stamp = stamp(&path);
         let data = match fs::read(&path) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
             data => data.at(&path)?,
         };
+        (self.error, self.stamp) = (None, stamp);
         let entries = match String::from_utf8(data).map(|text| po::parse(&text)) {
             Ok(Ok(entries)) => entries,
             Ok(Err(error)) => {
@@ -807,7 +877,7 @@ impl Document {
         })?;
         create_parent(&path)?;
         let is_known = self.stamp == stamp(&path);
-        write_whole(updated.as_bytes(), &path)?;
+        write_soon(updated.as_bytes(), &path)?;
         for line in &mut self.lines {
             line.is_changed = false;
             line.former.take_if(|_| !line.is_draft);
@@ -863,37 +933,58 @@ fn is_png_of(path: &str, picture: &str) -> bool {
 }
 
 /// A text without its capitals nor its accents, and with the quotes that keyboards have.
-fn plain(text: &str) -> String {
+fn plain(text: &str, has_tags: bool) -> String {
     let mut out = String::with_capacity(text.len());
-    text.chars().for_each(|c| push_plain(c, &mut out));
+    shown(text, has_tags).for_each(|(_, c)| push_plain(c, &mut out));
     out
+}
+
+/// The characters of a text and where they are, with its tags or without them.
+fn shown(text: &str, has_tags: bool) -> impl Iterator<Item = (usize, char)> {
+    // Where the tag ends. A `{` without `}` is a mistake, and hides nothing.
+    let mut end = 0;
+    text.char_indices().filter(move |&(at, c)| {
+        if c == '{' && at >= end && !has_tags {
+            let rest = &text[at..];
+            // `{{` is the character `{`.
+            if rest.starts_with("{{") {
+                end = at + 2;
+                return true;
+            }
+            end = rest.find('}').map_or(at, |length| at + length + 1);
+        }
+        at >= end
+    })
 }
 
 /// The same for a character. An accent alone gives nothing, and a ligature gives its letters.
 fn push_plain(c: char, out: &mut String) {
-    let simple = |c: char| match c {
-        '’' | '‘' => '\'',
-        '“' | '”' | '«' | '»' => '"',
-        c if c.is_whitespace() => ' ',
-        c => c,
+    let mut push = |c: char| match c {
+        '’' | '‘' => out.push('\''),
+        '“' | '”' | '«' | '»' => out.push('"'),
+        'œ' => out.push_str("oe"),
+        'æ' => out.push_str("ae"),
+        'ß' => out.push_str("ss"),
+        c if c.is_whitespace() => out.push(' '),
+        c => out.push(c),
     };
     decompose_compatible(c, |c| {
         if !is_combining_mark(c) {
-            out.extend(c.to_lowercase().map(simple));
+            c.to_lowercase().for_each(&mut push);
         }
     });
 }
 
 /// Where some words are in a text, compared the way `Project::search` does it.
 pub fn find_words(text: &str, words: &str) -> Option<Range<usize>> {
-    let wanted = plain(words.trim());
+    let (wanted, has_tags) = (plain(words.trim(), true), words.contains('{'));
     if wanted.is_empty() {
         return None;
     }
     let mut simple = String::with_capacity(text.len());
     // The character that each byte of the plain text comes from.
     let mut origins = Vec::with_capacity(text.len());
-    for (at, c) in text.char_indices() {
+    for (at, c) in shown(text, has_tags) {
         push_plain(c, &mut simple);
         origins.resize(simple.len(), at);
     }
@@ -1011,17 +1102,17 @@ mod tests {
         project.write(place(1), "J'ouvre.", false).unwrap();
         let longer = SCENE.replace("là ?", "là, à cette heure ?");
         bench.folder.write("fr/text/story/SG00_01.po", &longer);
-        assert!(project.refresh().unwrap());
+        assert!(project.refresh().0);
         assert_eq!(project.line(place(0)).translation, "« Qui est là, à cette heure ? »");
         assert_eq!(project.line(place(1)).translation, "J'ouvre.");
-        assert!(!project.refresh().unwrap());
+        assert!(!project.refresh().0);
         project.save().unwrap();
         assert!(bench.scene().starts_with(&longer) && bench.scene().contains("J'ouvre."));
-        assert!(!project.refresh().unwrap(), "its own changes are known");
+        assert!(!project.refresh().0, "its own changes are known");
 
         // A file with a mistake is not touched.
         bench.folder.write("fr/text/story/SG00_01.po", "msgid \"broken");
-        assert!(project.refresh().unwrap());
+        assert!(project.refresh().0);
         assert_eq!(project.documents()[0].error, Some((1, ProblemKind::Syntax(po::Mistake::Quotes))));
         project.write(place(1), "Je sors.", false).unwrap();
         assert!(matches!(project.save(), Err(Error::BadText { line: 1, .. })));
@@ -1029,7 +1120,7 @@ mod tests {
         assert_eq!(bench.scene(), "msgid \"broken");
         assert!(project.is_changed());
         bench.folder.write("fr/text/story/SG00_01.po", SCENE);
-        assert!(project.refresh().unwrap());
+        assert!(project.refresh().0);
         project.save().unwrap();
         assert!(bench.scene().starts_with(SCENE) && bench.scene().contains("Je sors."));
     }
@@ -1072,6 +1163,22 @@ mod tests {
         let preview = project.preview(place, false).unwrap();
         let drawn = Screen::new(&bench.game).draw(&preview, (4000, 4000)).unwrap();
         assert_eq!(preview.page(), Some((drawn.width, drawn.height)));
+    }
+
+    #[test]
+    fn finds_words_across_the_tags() {
+        let part = |text: &str, words: &str| find_words(text, words).map(|range| text[range].to_owned());
+        assert_eq!(part("la {em}porte{/em} du labo", "porte du labo").as_deref(), Some("porte{/em} du labo"));
+        assert_eq!(part("la {em}porte{/em} du labo", "la porte").as_deref(), Some("la {em}porte"));
+        assert_eq!(part("quelqu’{em}un{/em}", "quelqu'un").as_deref(), Some("quelqu’{em}un"));
+        assert_eq!(part("la {em}porte{/em}", "{em}").as_deref(), Some("{em}"));
+        assert_eq!(part("la {em}porte{/em}", "em"), None, "a tag is not a word");
+        assert_eq!(part("la {em porte", "porte").as_deref(), Some("porte"), "a mistake hides nothing");
+        assert_eq!(part("{{a} b", "a} b").as_deref(), Some("a} b"));
+        assert_eq!(part("Un Cœur battant", "coeur b").as_deref(), Some("Cœur b"));
+        assert_eq!(part("Un cœur battant", "cœur").as_deref(), Some("cœur"));
+        assert_eq!(part("Un cœur battant", "oe").as_deref(), Some("œ"));
+        assert_eq!(part("Straße", "strasse").as_deref(), Some("Straße"));
     }
 
     #[test]
@@ -1144,7 +1251,7 @@ mod tests {
 
         // Another version of the game has another picture there.
         bench.folder.write("fr/images/fingerprints.toml", format!("\"system/SIGN\" = \"{}\"", "0".repeat(64)));
-        assert!(project.refresh().unwrap());
+        assert!(project.refresh().0);
         assert_eq!(picture(&project).problem, Some(ProblemKind::PictureChanged("system/SIGN".into())));
         project.import_picture("system/SIGN", &model).unwrap().unwrap();
         assert_eq!(picture(&project).problem, None);

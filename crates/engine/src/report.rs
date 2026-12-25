@@ -57,6 +57,8 @@ pub enum ProblemKind {
     Syntax(po::Mistake),
     /// The game has no text file, picture or archive of this name.
     UnknownFile,
+    /// Another file of the translation has the texts of the same scene, and takes its place.
+    SameTexts(String),
     /// The game does not have this text.
     UnknownText,
     /// `{` without `}`.

@@ -263,6 +263,20 @@ impl Catalog {
         self.files.iter().position(|file| file.stem().eq_ignore_ascii_case(stem))
     }
 
+    /// The file of a translation that has the texts of each file of the game: the one in the usual place, or the
+    /// one with the shortest path, since a copy adds to a name. The others are copies.
+    pub fn choose<'p>(&self, paths: impl IntoIterator<Item = &'p str>) -> Vec<Option<&'p str>> {
+        let mut chosen: Vec<Option<&str>> = vec![None; self.files.len()];
+        for path in paths {
+            let Some(file) = self.file_of(path) else { continue };
+            let rank = |path: &str| (path != format!("text/{}.po", self.files[file].path), path.len());
+            if chosen[file].is_none_or(|other| rank(path) < rank(other)) {
+                chosen[file] = Some(path);
+            }
+        }
+        chosen
+    }
+
     pub fn message(&self, id: StringId) -> Result<Message<'_>> {
         message(&self.scripts[id.script], id.index)
     }

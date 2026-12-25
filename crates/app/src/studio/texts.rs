@@ -414,7 +414,8 @@ impl View<'_> {
             }
             let last = if self.studio.is_searching() { t.last_found() } else { t.last_text() };
             widgets::explain(next, if is_last { last } else { t.next_help() });
-            let review = widgets::toggle(ui, !translation.is_empty(), t.to_review(), is_draft);
+            let is_to_review = is_draft && !translation.is_empty();
+            let review = widgets::toggle(ui, !translation.is_empty(), t.to_review(), is_to_review);
             if review.clicked() {
                 self.studio.write(place, &translation, !is_draft);
             }

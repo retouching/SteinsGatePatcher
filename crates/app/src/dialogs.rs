@@ -295,7 +295,7 @@ fn show_form(ui: &Ui, t: Language, form: &mut Form, studio: Option<&mut Studio>,
                     actions.push(Action::Create(info));
                     return false;
                 };
-                form.failure = studio.set_info(info).err().map(|error| t.error_in_the_studio(&error));
+                form.failure = studio.set_info(&form.opened, &info).err().map(|error| t.error_in_the_studio(&error));
                 (form.is_new_failure, form.is_leaving) = (form.failure.is_some(), false);
                 form.failures += 1;
                 return form.is_new_failure;
@@ -417,17 +417,25 @@ fn show_other_draft(
 
 /// What to do when the window closes with texts that cannot be saved.
 fn show_unsaved(ui: &Ui, t: Language, studio: &mut Studio, actions: &mut Vec<Action>) -> bool {
-    if studio.is_saved() {
+    if studio.is_saved() && !studio.holds_a_picture() {
         // The studio has tried again meanwhile.
         actions.push(Action::Quit);
         return false;
     }
-    let reason = studio.unsaved.as_ref().map(|error| t.error_in_the_studio(error)).unwrap_or_default();
+    let (title, reason, lost) = match (&studio.unsaved, &studio.message) {
+        (None, Some(Message::NotPutBack(_, error))) => (t.not_put_back(), t.error_in_the_studio(error), None),
+        (unsaved, _) => {
+            let reason = unsaved.as_ref().map(|error| t.error_in_the_studio(error)).unwrap_or_default();
+            let lost = t.would_be_lost(studio.project.changes(), studio.has_unsaved_notes());
+            (t.not_saved_title(), reason, Some(lost))
+        }
+    };
     let content = |ui: &mut Ui| {
         ui.set_width(ui.available_width());
         ui.add(Label::new(theme::body(reason).color(theme::TEXT)).wrap());
-        let lost = t.would_be_lost(studio.project.changes(), studio.has_unsaved_notes());
-        ui.add(Label::new(theme::body(lost)).wrap());
+        if let Some(lost) = lost {
+            ui.add(Label::new(theme::body(lost)).wrap());
+        }
         None
     };
     let (mut answer, mut is_back) = (None, false);
@@ -442,9 +450,9 @@ fn show_unsaved(ui: &Ui, t: Language, studio: &mut Studio, actions: &mut Vec<Act
         }
         Some(again)
     };
-    let is_left = dialog(ui, ("unsaved", t.not_saved_title()), 520.0, content, buttons) || is_back;
-    if is_left {
-        studio.message = Some(Message::NotSaved);
+    let is_left = dialog(ui, ("unsaved", title), 520.0, content, buttons) || is_back;
+    if is_left && !studio.is_saved() {
+        studio.tell(Message::NotSaved);
     }
     let is_answered = answer.is_some();
     actions.extend(answer);

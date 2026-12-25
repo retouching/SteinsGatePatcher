@@ -2999,6 +2999,7 @@ dependencies = [
  "texpresso",
  "thiserror 2.0.24",
  "toml",
+ "toml_edit",
  "unicode-normalization",
  "winreg",
  "zip",
@@ -3423,6 +3424,7 @@ dependencies = [
  "indexmap",
  "toml_datetime",
  "toml_parser",
+ "toml_writer",
  "winnow",
 ]
 

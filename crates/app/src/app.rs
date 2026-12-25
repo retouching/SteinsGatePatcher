@@ -4,6 +4,8 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use eframe::egui::text_edit::TextEditState;
+use eframe::egui::util::IdTypeMap;
 use eframe::egui::{Context, Event, Id, Key, Memory, ViewportCommand};
 use sgp_engine::{Error, Game, Info, Location, Project, Report, State, find_translations};
 
@@ -217,7 +219,7 @@ impl App {
                 Answer::Path(path) => self.chosen(choice, path),
                 Answer::Nothing => {}
                 Answer::NoChooser => match self.open_studio() {
-                    Some(studio) => studio.message = Some(Message::NoChooser),
+                    Some(studio) => studio.tell(Message::NoChooser),
                     None => self.notice = Some(Notice::NoChooser),
                 },
             }
@@ -260,11 +262,11 @@ impl App {
     fn saves_everything(&mut self, ctx: &Context) -> bool {
         let Some(studio) = self.studio.as_mut().filter(|_| !self.gives_up) else { return true };
         studio.save();
-        if studio.is_saved() {
+        if !studio.is_holding() && studio.is_saved() {
             return true;
         }
         // The dialog says it, and more.
-        studio.message = None;
+        studio.message.take_if(|message| matches!(message, Message::NotSaved));
         self.is_in_studio = true;
         self.open_dialog(ctx, Dialog::Unsaved);
         false
@@ -342,6 +344,8 @@ impl App {
     }
 
     fn open_project(&mut self, ctx: &Context, game: &Game, project: Project) {
+        // The fields have the same names in all the translations: what can be undone belongs to the one that leaves.
+        ctx.data_mut(IdTypeMap::remove_by_type::<TextEditState>);
         let mut studio = Studio::new(ctx, game, project, self.config.turns());
         if let Some((file, line)) = self.config.last(studio.folder()) {
             studio.go_back_to(file, line);
@@ -397,7 +401,7 @@ impl App {
             }
             Choice::Export | Choice::Picture => {
                 let Some(studio) = &mut self.studio else { return };
-                if choice == Choice::Export { studio.export(&path) } else { studio.replace_picture(&path) }
+                if choice == Choice::Export { studio.export(&path) } else { studio.replace_chosen(&path) }
             }
         }
     }
@@ -551,8 +555,10 @@ impl App {
                 }
             }
             Action::Edit(Location { path: folder, .. }) => {
-                let is_open = self.studio.as_ref().is_some_and(|studio| studio.folder() == folder);
-                if is_open {
+                // The texts come from the game: the ones of another game are to be read.
+                let is_same_game = |project: &Project| self.game().is_none_or(|game| game == project.game());
+                let is_open = |studio: &Studio| studio.folder() == folder && is_same_game(&studio.project);
+                if self.studio.as_ref().is_some_and(is_open) {
                     self.is_in_studio = true;
                 } else if let Some(game) = self.game().cloned() {
                     self.ask(Job::Edit(game, folder));
@@ -561,7 +567,8 @@ impl App {
             Action::Leave => self.leave(),
             Action::InstallProject => {
                 self.leave();
-                let project = self.studio.as_ref().filter(|studio| studio.is_saved()).map(|studio| &studio.project);
+                let is_whole = |studio: &&Studio| studio.is_saved() && !studio.holds_a_picture();
+                let project = self.studio.as_ref().filter(is_whole).map(|studio| &studio.project);
                 if let (Some(project), Some(game)) = (project, self.game()) {
                     let (location, info) = (Location::new(project.folder().to_owned()), project.info().clone());
                     let job = Job::Install(game.clone(), location.clone(), info);
@@ -595,7 +602,7 @@ impl App {
             }
             Action::Notes => match studio.open_notes() {
                 Ok(()) => self.open_dialog(ctx, Dialog::Notes),
-                Err(error) => studio.message = Some(Message::Failed(error)),
+                Err(error) => studio.tell(Message::Failed(error)),
             },
             Action::Agent => self.open_dialog(ctx, Dialog::Agent),
             _ => {}
@@ -648,11 +655,11 @@ impl App {
         }
     }
 
-    /// Goes back to the translations, unless some texts could not be saved: the studio says why.
+    /// Goes back to the translations, unless a text or a picture could not be saved: the studio says why.
     fn leave(&mut self) {
         if let Some(studio) = self.open_studio() {
             studio.save_and_tell();
-            self.is_in_studio = !studio.is_saved();
+            self.is_in_studio = studio.is_holding() || !studio.is_saved();
             self.stale = true;
             self.remember_place();
         }

@@ -6,7 +6,7 @@ use sgp_engine::{
     self as engine, Coverage, Info, Location, Place, Problem, ProblemKind, Project, Report, Section, State,
 };
 
-use super::texts::Count;
+use super::texts::{Count, readable};
 use super::tools::Arguments;
 use super::{Answer, ENGLISH, Refusal, Server, full_path, said};
 use crate::dialogs::Form;
@@ -86,9 +86,15 @@ fn write_progress(out: &mut String, project: &Project) {
             let _ = writeln!(out, "`list_files` with the state {state} says where these {count} are.");
         }
     }
+    for document in project.documents() {
+        if let Err(Refusal(reason)) = readable(document) {
+            let _ = writeln!(out, "! {reason}");
+        }
+    }
     // The names come first: they are in every scene.
     let names = project.file("names").map(|file| &project.documents()[file]);
-    let next = names.into_iter().chain(project.documents()).find_map(|document| {
+    let documents = names.into_iter().chain(project.documents());
+    let next = documents.filter(|document| document.error.is_none()).find_map(|document| {
         let line = document.lines.iter().position(|line| line.translation.is_empty())?;
         Some((&document.name, line + 1))
     });
@@ -134,9 +140,10 @@ pub fn create_translation(server: &mut Server, arguments: &Arguments) -> Answer 
 
 pub fn edit_details(server: &mut Server, arguments: &Arguments) -> Answer {
     let open = server.open()?;
-    let info = edited(Form::of(open.project.info()), arguments)?;
+    let opened = open.project.info().clone();
+    let info = edited(Form::of(&opened), arguments)?;
     let _turn = open.turns.texts();
-    open.project.set_info(info)?;
+    open.project.set_info(&opened, &info)?;
     said(format!("patch.toml now has:\n\n{}", open.project.info().to_toml()))
 }
 
