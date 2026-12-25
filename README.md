@@ -1,9 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/images/hero-dark-still.svg">
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/hero-light-still.svg">
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.svg">
-    <img src="docs/images/hero-light.svg" width="830" alt="SteinsGatePatcher">
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/hero-still.svg">
+    <img src="docs/images/hero.svg" width="830" alt="SteinsGatePatcher">
   </picture>
 </p>
 
