@@ -2,25 +2,25 @@
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-fn read(file: &str) -> String {
-    std::fs::read_to_string(format!("{}/../../{file}", env!("CARGO_MANIFEST_DIR"))).unwrap()
+fn read(file: &str) -> Option<String> {
+    std::fs::read_to_string(format!("{}/../../{file}", env!("CARGO_MANIFEST_DIR"))).ok()
 }
 
+/// `scripts/release.sh` writes them together.
 #[test]
-fn the_readme_links_to_this_version() {
-    // It stays on the last finished version.
-    if VERSION.contains('-') {
+fn the_download_buttons_and_the_changelog_come_with_a_version() {
+    let readme = read("README.md").unwrap();
+    let links = readme.split("/releases/download/").skip(1).map(|link| link.split('"').next().unwrap());
+    let links: Vec<_> = links.collect();
+    let Some(changelog) = read("CHANGELOG.md") else {
+        assert!(links.is_empty(), "nothing is out yet");
         return;
-    }
-    let readme = read("README.md");
-    let links: Vec<_> =
-        readme.split("/releases/download/").skip(1).map(|link| link.split('"').next().unwrap()).collect();
-    let file = |system: &str| format!("v{VERSION}/SteinsGatePatcher.{VERSION}.{system}");
-    assert_eq!(links, [file("Win.x86_64.exe"), file("Linux.x86_64")], "scripts/release.sh writes them");
-}
-
-#[test]
-fn the_changelog_speaks_of_this_version() {
+    };
     let title = format!("## {VERSION}");
-    assert!(read("CHANGELOG.md").lines().any(|line| line.split(" (").next() == Some(&title)), "{title}");
+    assert!(changelog.lines().any(|line| line.split(" (").next() == Some(&title)), "{title}");
+    // The README stays on the last finished version.
+    if !VERSION.contains('-') {
+        let file = |system: &str| format!("v{VERSION}/SteinsGatePatcher.{VERSION}.{system}");
+        assert_eq!(links, [file("Win.x86_64.exe"), file("Linux.x86_64")]);
+    }
 }

@@ -29,10 +29,12 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v5
+      # The tests compare the version with the README and the changelog.
       - name: Compare the tag with the version
-        run: grep -qxF "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+        run: |
+          grep -qxF "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+          test -f CHANGELOG.md
       - run: rustup update stable --no-self-update
-      # They also compare the version with the README and the changelog.
       - run: cargo test --workspace --locked
       - run: cargo build --release --locked -p steins-gate-patcher
       - name: Name the program

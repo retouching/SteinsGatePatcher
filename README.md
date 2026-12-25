@@ -9,18 +9,15 @@
 
 <h3 align="center">El Psy Kongroo, in your language.</h3>
 
-<p align="center">Install a fan translation into the Steam version of STEINS;GATE, or write your own.</p>
+<p align="center">Install a fan translation into the Steam version of STEINS;GATE, or write your own.<br>The program runs on Windows and Linux, in English and French.</p>
 
-<p align="center">
-  <a href="https://github.com/retouching/SteinsGatePatcher/releases/download/v0.1.0/SteinsGatePatcher.0.1.0.Win.x86_64.exe"><img src="docs/images/download-windows.svg" height="48" alt="Download for Windows"></a>
-  <a href="https://github.com/retouching/SteinsGatePatcher/releases/download/v0.1.0/SteinsGatePatcher.0.1.0.Linux.x86_64"><img src="docs/images/download-linux.svg" height="48" alt="Download for Linux"></a>
-</p>
-
-<p align="center">Run the file, there is nothing to install. On Linux, make it executable first.<br>The program is in English and French. See <a href="CHANGELOG.md">what is new</a>.</p>
+<!-- download -->
+<p align="center">The first version is not out yet.</p>
+<!-- /download -->
 
 ## Play
 
-You also need a translation. It is a `.sgpatch` file, and this project does not include any.
+You need a translation. It is a `.sgpatch` file, and this project does not include any.
 
 1. Click **Choose a .sgpatch file…** and open it. For the next ones, use **Add**.
 2. Click **Install**, then start the game.

@@ -18,9 +18,11 @@ macOS is not built or tested. The game does not exist there.
 
 ## Release
 
-1. Write what is new in `CHANGELOG.md`, in a new section at the top: `## 0.2.0`. This section is the page of the release: a picture, two sentences, then what changes for players and for translators. Its pictures go in `docs/images/0.2.0/`.
-2. Run `scripts/release.sh 0.2.0`. It writes the version in `Cargo.toml` and in the links of the README, and the date in the changelog. Then it runs the tests, commits and puts the tag `v0.2.0`.
+1. Write what is new in `CHANGELOG.md`, in a new section at the top: `## 0.2.0`. This section is the page of the release: a picture, two sentences, then what changes for players and for translators. Its pictures go in `docs/images/0.2.0/`. Do not commit them.
+2. Run `scripts/release.sh 0.2.0`. It writes the version in `Cargo.toml` and the date in the changelog, and puts the download buttons of this version in the README, between the comments `download`. Then it runs the tests, commits everything and puts the tag `v0.2.0`.
 3. Push the branch and the tag, with the command that it prints.
+
+Without a tag, there is no changelog and no download button.
 
 `.github/workflows/release.yml` then runs on GitHub. It tests and builds on Windows and on Ubuntu 22.04, and publishes the programs under names that the README links to:
 
