@@ -187,7 +187,7 @@ pub fn translations(config: &Config) -> Vec<(Location, Result<Info, Error>)> {
     let mut list: Vec<(Location, _)> = Vec::new();
     for path in config.translations.iter().chain(&delivered) {
         let found =
-            engine::find_translations(path).unwrap_or_else(|error| vec![(Location::new(path.clone()), Err(error))]);
+            engine::find_translations(path).unwrap_or_else(|error| vec![(Location::unread(path.clone()), Err(error))]);
         for (location, info) in found {
             if list.iter().all(|(known, _)| *known != location) {
                 list.push((location, info));

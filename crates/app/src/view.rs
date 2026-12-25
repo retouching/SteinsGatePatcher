@@ -1,6 +1,7 @@
 //! What the window shows.
 
 use std::cmp::Ordering;
+use std::io::ErrorKind;
 use std::time::Duration;
 
 use eframe::egui::accesskit::Node;
@@ -483,6 +484,7 @@ impl View<'_> {
         let info = match info {
             Ok(info) => info,
             Err(Error::NewerFormat(_)) => return line(t.too_recent(), theme::BAD, None),
+            Err(error) if is_gone(error) => return line(t.not_found(), theme::FAINT, None),
             Err(_) => return line(t.unreadable(), theme::BAD, None),
         };
         match (app.work(), app.state()) {
@@ -519,7 +521,8 @@ impl View<'_> {
                     Err(error) => {
                         let title = ui.add(Label::new(theme::title(location.name(), 17.0)).wrap());
                         widgets::is_a_title(&title, &location.name());
-                        readable(ui, theme::body(self.error_of(location, error)).color(theme::BAD));
+                        let words = theme::body(self.error_of(location, error));
+                        readable(ui, if is_gone(error) { words } else { words.color(theme::BAD) });
                     }
                 });
                 if !self.is_behind {
@@ -858,6 +861,11 @@ fn content(case: Rect) -> Rect {
     let side = (case.width() * SIDE).round().clamp(smallest, usual);
     let width = (case.width() - 2.0 * side).min(WIDEST);
     Rect::from_center_size(case.center(), vec2(width, case.height()))
+}
+
+/// The file was moved or deleted, or its disk is away: nothing is wrong with the translation.
+fn is_gone(error: &Error) -> bool {
+    matches!(error, Error::Io { source, .. } if source.kind() == ErrorKind::NotFound)
 }
 
 fn is_empty(report: &Report) -> bool {

@@ -68,6 +68,7 @@ texts! {
     choose_folder: "Choose a translation folder…", "Choisir un dossier de traduction…";
     a_draft: "draft", "brouillon";
     unreadable: "Unreadable", "Illisible";
+    not_found: "Not found", "Introuvable";
     too_recent: "Update the program", "Mettez le programme à jour";
     update_the_program: "Update SteinsGatePatcher…", "Mettre SteinsGatePatcher à jour…";
     installed: "Installed", "Installée";

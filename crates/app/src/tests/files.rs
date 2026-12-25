@@ -201,6 +201,31 @@ fn two_files_have_two_drafts() {
     }
 }
 
+/// The downloads folder is emptied, or a download stopped halfway. The one who plays cannot repair a file.
+#[test]
+fn a_file_that_is_gone_is_not_a_draft() {
+    let bench = Bench::new();
+    let source = testing::translation(&bench.folder, "Esperanto", SCENE);
+    let file = share_as(&bench, &source, "one.sgpatch");
+    let whole = std::fs::read(&file).unwrap();
+    let mut window = open(bench.app(Language::English, vec![file.clone()]), USUAL, true);
+    settle(&mut window);
+    std::fs::remove_file(&file).unwrap();
+    window.event(Event::WindowFocused(true));
+    settle(&mut window);
+    assert_eq!(lines(&window), ["one.sgpatch, Not found"]);
+    window.get_by_label_contains("Put it back in");
+    std::fs::write(&file, &whole[..whole.len() / 2]).unwrap();
+    window.event(Event::WindowFocused(true));
+    settle(&mut window);
+    assert_eq!(lines(&window), ["one.sgpatch, Unreadable"]);
+    window.get_by_label_contains("Download it again");
+    std::fs::write(&file, whole).unwrap();
+    window.event(Event::WindowFocused(true));
+    settle(&mut window);
+    assert_eq!(lines(&window), ["Esperanto, Français · 1"]);
+}
+
 /// The folder and the file have the same texts. The next window opens on the one that was installed.
 #[test]
 fn opens_on_what_was_installed() {
