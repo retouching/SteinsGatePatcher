@@ -134,6 +134,7 @@ pub fn create_translation(server: &mut Server, arguments: &Arguments) -> Answer 
         let _turn = server.config.turns().game(&server.progress)?;
         engine::create(&game, &folder, &info)?;
     }
+    server.config.forget_files(&folder);
     server.load(&folder)?;
     status(server, arguments)
 }
@@ -240,6 +241,9 @@ pub fn export_translation(server: &mut Server, arguments: &Arguments) -> Answer 
         return Err(format!("{} exists, and is not this translation. Choose another name.", file.display()).into());
     }
     project.pack(&file)?;
+    let draft = project.folder().to_owned();
+    let content = server.content_of(&Location::of_a_file(file.clone()))?;
+    server.config.add_file(&draft, &content);
     said(format!("The players can install {}.", file.display()))
 }
 

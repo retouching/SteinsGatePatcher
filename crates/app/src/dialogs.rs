@@ -416,7 +416,7 @@ fn show_other_draft(
     let answers = (Button::new(t.cancel()), Some(Button::main(t.start_from_file())));
     let answer = dialog(ui, ("other draft", t.other_draft()), NARROW, content, aside, answers);
     if opens_the_draft {
-        actions.push(Action::Edit(draft.clone()));
+        actions.push(Action::GoOn(draft.clone(), file.clone()));
     } else if answer == Some(Answer::Main) {
         actions.push(Action::Unpack(file.clone(), info.clone()));
     }

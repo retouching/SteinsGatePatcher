@@ -628,9 +628,15 @@ impl Language {
         }
     }
 
-    /// The draft of a translation was made from another version than the file that someone wants to change.
+    /// The draft of a translation does not have all that the file that someone wants to change has.
     pub fn other_draft_help(self, draft: &str, file: &str) -> String {
         match self {
+            English if draft == file => format!(
+                "Your draft and this file are both version\u{a0}{file}, but your draft was not made from this file. If you start from the file, your draft stays in the list."
+            ),
+            French if draft == file => format!(
+                "Votre brouillon et ce fichier sont tous les deux en version\u{a0}{file}, mais votre brouillon ne vient pas de ce fichier. Si vous partez du fichier, votre brouillon reste dans la liste."
+            ),
             English => format!(
                 "Your draft of this translation is version\u{a0}{draft}, and this file is version\u{a0}{file}. If you start from the file, your draft stays in the list."
             ),

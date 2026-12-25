@@ -282,18 +282,31 @@ impl Server {
         Ok(())
     }
 
-    /// The draft that already has this version of a translation, or a new one.
-    fn draft_of(&self, file: &Location, info: &Info) -> Result<PathBuf, Refusal> {
+    /// The draft that already has what a file has, or a new one.
+    fn draft_of(&mut self, file: &Location, info: &Info) -> Result<PathBuf, Refusal> {
+        let content = self.content_of(file)?;
         let listed = task::translations(&self.config).into_iter();
         let listed = listed.filter_map(|(location, theirs)| Some((location, theirs.ok()?)));
         // The user may have taken it out of the list.
         let mut drafts = listed.filter(|(location, _)| location.is_folder()).chain(task::drafts(&self.config));
-        if let Some((location, _)) = drafts.find(|(_, theirs)| is_same_version(info, theirs)) {
+        let has_it = |(draft, theirs): &(Location, Info)| {
+            is_same_version(info, theirs) && !self.config.has_other_files(&draft.path, Some(&content))
+        };
+        if let Some((location, _)) = drafts.find(has_it) {
             return Ok(location.path);
         }
         let folder = self.config.new_draft(info);
         sgp_engine::unpack(file, &folder)?;
+        self.config.forget_files(&folder);
+        self.config.add_file(&folder, &content);
         Ok(folder)
+    }
+
+    /// What tells a translation from another state of it.
+    fn content_of(&mut self, translation: &Location) -> Result<String, Refusal> {
+        let game = self.game()?;
+        let _turn = self.config.turns().game(&self.progress)?;
+        Ok(sgp_engine::check(&game, translation, &self.progress)?.content)
     }
 }
 

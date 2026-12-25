@@ -315,6 +315,29 @@ fn goes_on_from_a_file() {
     assert_eq!(fs::read(&file).unwrap(), shared);
 }
 
+/// Someone sends a file with other texts and the same version. The draft does not have them.
+#[test]
+fn a_draft_does_not_take_the_place_of_another_file() {
+    let mut agent = Agent::new();
+    let files = ["mine", "theirs"].map(|name| agent.path(&format!("{name}.sgpatch")));
+    let drafts = ["steins-gate-eo", "steins-gate-eo-2"].map(|name| agent.path(&format!("drafts/{name}")));
+    let theirs = agent.path("theirs");
+    for (file, folder, text) in [(&files[0], &drafts[0], "“Kiu estas?”"), (&files[1], &theirs, "“Kiu?”")] {
+        let translation = json!({ "folder": folder, "name": "Esperanto", "language": "eo" });
+        agent.call("create_translation", translation);
+        agent.call("write_texts", json!({ "file": "SG00_01", "texts": { "1": text } }));
+        agent.call("export_translation", json!({ "path": file }));
+    }
+    fs::remove_dir_all(&theirs).unwrap();
+    for _ in 0..2 {
+        for (file, draft) in files.iter().zip(&drafts) {
+            let opened = agent.call("open_translation", json!({ "path": file }));
+            assert_has(&opened, &["version 0.1", &format!("Folder: {draft}\n")]);
+        }
+    }
+    assert_has(&agent.call("read_texts", json!({ "file": "SG00_01" })), &["= “Kiu?”"]);
+}
+
 #[test]
 fn sees_what_the_others_write() {
     let mut agent = Agent::at_work();

@@ -39,6 +39,8 @@ pub enum Action {
     Dismiss,
     /// Opens a translation in the studio. One that is in a file needs a draft.
     Edit(Location),
+    /// Opens a draft in the place of a file that is not one of its own.
+    GoOn(Location, Location),
     /// Makes a draft of the translation of a file, and opens it.
     Unpack(Location, Info),
     /// Asks what a new translation is.
@@ -123,6 +125,8 @@ pub struct App {
     checked: HashMap<Location, Option<Snapshot>>,
     /// Where the translation to select will come from.
     added: Option<PathBuf>,
+    /// A draft, and the file that was made from it, until what it has is known.
+    exported: Option<(PathBuf, Location)>,
     /// The files may have changed since the last look.
     stale: bool,
     task: Option<Task>,
@@ -161,6 +165,7 @@ impl App {
             reports: HashMap::new(),
             checked: HashMap::new(),
             added: None,
+            exported: None,
             stale: true,
             task: None,
             asked: None,
@@ -343,6 +348,8 @@ impl App {
         }
         let job = if let Some(job) = self.asked.take() {
             job
+        } else if let (Some(game), Some((_, file))) = (self.game(), &self.exported) {
+            Job::Check(game.clone(), file.clone())
         } else if self.is_in_studio {
             return;
         } else if self.stale {
@@ -392,6 +399,13 @@ impl App {
         };
         if let Some(found) = found {
             self.show_found(found);
+        }
+        let is_exported = |(_, file): &mut (_, _)| matches!(&job, Job::Check(_, checked) if checked == file);
+        if !matches!(result, Some(Err(Error::Cancelled)))
+            && let Some((draft, _)) = self.exported.take_if(is_exported)
+            && let Some(Ok(report)) = &result
+        {
+            self.config.add_file(&draft, &report.content);
         }
         if let (Some(project), Job::Create(game, ..) | Job::Unpack(game, ..) | Job::Edit(game, _)) = (project, &job) {
             self.open_project(ctx, game, project);
@@ -494,7 +508,11 @@ impl App {
             }
             Choice::Export | Choice::Picture => {
                 let Some(studio) = &mut self.studio else { return };
-                if choice == Choice::Export { studio.export(&path) } else { studio.replace_chosen(&path) }
+                if choice == Choice::Picture {
+                    studio.replace_chosen(&path);
+                } else if let Some(file) = studio.export(&path) {
+                    self.exported = Some((studio.folder().to_owned(), Location::of_a_file(file)));
+                }
             }
         }
     }
@@ -570,7 +588,8 @@ impl App {
     /// Whether nothing is running nor about to.
     #[cfg(test)]
     pub fn is_idle(&self) -> bool {
-        self.task.is_none() && self.asked.is_none() && !self.stale && self.to_check().is_none()
+        let is_waiting = self.task.is_some() || self.asked.is_some() || self.exported.is_some();
+        !is_waiting && !self.stale && self.to_check().is_none()
     }
 
     pub fn act(&mut self, ctx: &Context, action: Action) {
@@ -628,34 +647,50 @@ impl App {
             }
             Action::Create(info) => {
                 if let Some(game) = self.game().cloned() {
-                    self.ask(Job::Create(game, self.config.new_draft(&info), info));
+                    let draft = self.config.new_draft(&info);
+                    self.config.forget_files(&draft);
+                    self.ask(Job::Create(game, draft, info));
                 }
             }
             Action::Unpack(file, info) => {
                 if let Some(game) = self.game().cloned() {
-                    self.ask(Job::Unpack(game, file, self.config.new_draft(&info)));
+                    let draft = self.config.new_draft(&info);
+                    self.config.forget_files(&draft);
+                    self.add_file(&draft, &file);
+                    self.ask(Job::Unpack(game, file, draft));
                 }
             }
             Action::Edit(file) if !file.is_folder() => {
                 let known = self.translations().iter().find(|(location, _)| *location == file);
                 let Some(info) = known.and_then(|(_, info)| info.as_ref().ok()).cloned() else { return };
-                match self.draft_of(&info) {
-                    None => self.act(ctx, Action::Unpack(file, info)),
-                    // The draft has what the file has, and maybe more.
-                    Some((draft, theirs)) if compare(&theirs.version, &info.version).is_some_and(Ordering::is_ge) => {
-                        self.act(ctx, Action::Edit(draft));
-                    }
-                    Some(draft) => self.open_dialog(ctx, Dialog::OtherDraft { draft, file: (file, info) }),
+                let Some((draft, theirs)) = self.draft_of(&file, &info) else {
+                    return self.act(ctx, Action::Unpack(file, info));
+                };
+                // The draft has what the file has, and maybe more.
+                let has_it_all = match compare(&theirs.version, &info.version) {
+                    Some(Ordering::Greater) => true,
+                    Some(Ordering::Equal) => !self.config.has_other_files(&draft.path, self.content_of(&file)),
+                    Some(Ordering::Less) | None => false,
+                };
+                if has_it_all {
+                    self.act(ctx, Action::Edit(draft));
+                } else {
+                    self.open_dialog(ctx, Dialog::OtherDraft { draft: (draft, theirs), file: (file, info) });
                 }
             }
-            Action::Edit(Location { path: folder, .. }) => {
+            Action::GoOn(draft, file) => {
+                // The same version of the same file does not ask again.
+                self.add_file(&draft.path, &file);
+                self.act(ctx, Action::Edit(draft));
+            }
+            Action::Edit(draft) => {
                 // The texts come from the game: the ones of another game are to be read.
                 let is_same_game = |project: &Project| self.game().is_none_or(|game| game == project.game());
-                let is_open = |studio: &Studio| studio.folder() == folder && is_same_game(&studio.project);
+                let is_open = |studio: &Studio| studio.folder() == draft.path && is_same_game(&studio.project);
                 if self.studio.as_ref().is_some_and(is_open) {
                     self.is_in_studio = true;
                 } else if let Some(game) = self.game().cloned() {
-                    self.ask(Job::Edit(game, folder));
+                    self.ask(Job::Edit(game, draft.path.clone()));
                 }
             }
             Action::Leave => self.leave(),
@@ -693,19 +728,30 @@ impl App {
         }
     }
 
-    /// The draft of a translation: the one of the same version if there are several. One that left the list comes back
-    /// to it.
-    fn draft_of(&mut self, info: &Info) -> Option<(Location, Info)> {
-        let is_another = |(_, theirs): &(Location, Info)| theirs.version != info.version;
+    /// The draft of the translation of a file: the one of the same version, or made from this file, if there are
+    /// several. One that left the list comes back to it.
+    fn draft_of(&mut self, file: &Location, info: &Info) -> Option<(Location, Info)> {
+        let content = self.content_of(file);
+        let distance = |(draft, theirs): &(Location, Info)| {
+            (theirs.version != info.version, self.config.has_other_files(&draft.path, content))
+        };
         let listed = self.translations().iter().filter(|(location, _)| location.is_folder());
         let listed = listed.filter_map(|(location, theirs)| Some((location.clone(), theirs.as_ref().ok()?.clone())));
-        let listed = listed.filter(|(_, theirs)| is_same(info, theirs)).min_by_key(is_another);
-        listed.or_else(|| {
-            let forgotten = task::drafts(&self.config).filter(|(_, theirs)| is_same(info, theirs));
-            let draft = forgotten.min_by_key(is_another)?;
-            self.add(draft.0.path.clone());
-            Some(draft)
-        })
+        let listed = listed.filter(|(_, theirs)| is_same(info, theirs)).min_by_key(distance);
+        if listed.is_some() {
+            return listed;
+        }
+        let forgotten = task::drafts(&self.config).filter(|(_, theirs)| is_same(info, theirs));
+        let draft = forgotten.min_by_key(distance)?;
+        self.add(draft.0.path.clone());
+        Some(draft)
+    }
+
+    /// Remembers that a draft has what a file has.
+    fn add_file(&mut self, draft: &Path, file: &Location) {
+        if let Some(content) = self.content_of(file).map(str::to_owned) {
+            self.config.add_file(draft, &content);
+        }
     }
 
     fn act_in_studio(&mut self, ctx: &Context, action: &Action) {

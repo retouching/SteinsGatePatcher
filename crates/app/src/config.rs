@@ -31,6 +31,9 @@ pub struct Config {
     given: Vec<PathBuf>,
     /// The last text opened in the studio, for each translation: its file and its number.
     last: BTreeMap<String, (String, usize)>,
+    /// What the files of each draft had: the one that it was made from, those that were made from it, and those that
+    /// it was opened for.
+    sources: BTreeMap<String, Vec<String>>,
     /// Where the settings are saved.
     #[serde(skip)]
     file: Option<PathBuf>,
@@ -128,6 +131,33 @@ impl Config {
         if self.last(folder) != Some((file, line)) {
             let place = (file.to_owned(), line);
             self.change(|config| _ = config.last.insert(folder.to_string_lossy().into_owned(), place));
+        }
+    }
+
+    /// Whether a draft is known to have other files than the one with this content.
+    pub fn has_other_files(&self, draft: &Path, content: Option<&str>) -> bool {
+        let known = self.sources.get(&*draft.to_string_lossy());
+        known.zip(content).is_some_and(|(known, content)| known.iter().all(|other| other != content))
+    }
+
+    pub fn add_file(&mut self, draft: &Path, content: &str) {
+        /// The last ones are enough.
+        const MOST: usize = 20;
+        let draft = draft.to_string_lossy();
+        if !self.sources.get(&*draft).is_some_and(|known| known.iter().any(|other| other == content)) {
+            self.change(|config| {
+                let known = config.sources.entry(draft.into_owned()).or_default();
+                known.drain(..known.len().saturating_sub(MOST - 1));
+                known.push(content.to_owned());
+            });
+        }
+    }
+
+    /// A new draft can be where another one was.
+    pub fn forget_files(&mut self, draft: &Path) {
+        let draft = draft.to_string_lossy();
+        if self.sources.contains_key(&*draft) {
+            self.change(|config| _ = config.sources.remove(&*draft));
         }
     }
 

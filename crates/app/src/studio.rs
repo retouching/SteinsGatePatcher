@@ -1097,23 +1097,26 @@ impl Studio {
         });
     }
 
-    /// Puts the translation in a file for the players.
-    pub fn export(&mut self, chosen: &Path) {
+    /// Puts the translation in a file for the players, and returns this file.
+    pub fn export(&mut self, chosen: &Path) -> Option<PathBuf> {
         self.save_and_tell();
-        if self.is_saved() && !self.is_holding() {
-            let file = with_its_extension(chosen);
-            // The chooser asked before it gave the name of a file that exists, but not for the name with its extension.
-            let is_taken = file != chosen && file.exists() && !self.project.is_in(&file);
-            let result = if is_taken {
-                Err(Error::Io { path: file.clone(), source: ErrorKind::AlreadyExists.into() })
-            } else {
-                self.project.pack(&file)
-            };
-            self.message = Some(match result {
-                Ok(()) => Message::Written(file),
-                Err(error) => Message::NotExported(error),
-            });
+        if !self.is_saved() || self.is_holding() {
+            return None;
         }
+        let file = with_its_extension(chosen);
+        // The chooser asked before it gave the name of a file that exists, but not for the name with its extension.
+        let is_taken = file != chosen && file.exists() && !self.project.is_in(&file);
+        let result = if is_taken {
+            Err(Error::Io { path: file.clone(), source: ErrorKind::AlreadyExists.into() })
+        } else {
+            self.project.pack(&file)
+        };
+        let (message, file) = match result {
+            Ok(()) => (Message::Written(file.clone()), Some(file)),
+            Err(error) => (Message::NotExported(error), None),
+        };
+        self.message = Some(message);
+        file
     }
 
     pub fn folder(&self) -> &Path {

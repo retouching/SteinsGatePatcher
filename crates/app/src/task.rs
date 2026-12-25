@@ -165,7 +165,7 @@ pub fn is_a_translation(file: &Path) -> bool {
 }
 
 /// The drafts that are where the studio puts them, even those that left the list of the player.
-pub fn drafts(config: &Config) -> impl Iterator<Item = (Location, Info)> {
+pub fn drafts(config: &Config) -> impl Iterator<Item = (Location, Info)> + use<> {
     let found = engine::find_translations(&config.drafts).unwrap_or_default().into_iter();
     found.filter(|(location, _)| location.is_folder()).filter_map(|(location, info)| Some((location, info.ok()?)))
 }

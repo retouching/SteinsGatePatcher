@@ -151,6 +151,17 @@ impl Location {
         Self { path, inside: Some(folder) }
     }
 
+    /// A file for the players, whose folder is at its top.
+    pub fn of_a_file(path: PathBuf) -> Self {
+        Self::in_a_file(path, String::new())
+    }
+
+    /// What could not be read, or is gone.
+    pub fn unread(path: PathBuf) -> Self {
+        let is_named_so = path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case(EXTENSION));
+        if is_named_so && !path.is_dir() || path.is_file() { Self::of_a_file(path) } else { Self::new(path) }
+    }
+
     /// Whether it is a folder, whose files can be changed.
     pub fn is_folder(&self) -> bool {
         self.inside.is_none()
