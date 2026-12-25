@@ -2,7 +2,8 @@
 
 use std::collections::BTreeMap;
 use std::io::Cursor;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use crate::captions::{TABLE, find, fingerprint};
 use crate::error::{At, Error, Result};
@@ -13,6 +14,7 @@ use crate::install::{official, write_soon};
 use crate::mpk::Archive;
 use crate::patch::PICTURES;
 use crate::report::{ProblemKind, Report};
+use crate::snapshot::Stamp;
 use crate::translation::Files;
 
 /// Says which picture of the game each picture of the translation was made from.
@@ -122,10 +124,20 @@ pub fn size(archive: &mut Archive, entry: usize) -> Result<(usize, usize)> {
     format::size(&start).map_err(|reason| Error::game_file(&archive.entries()[entry].name, reason))
 }
 
+/// The fingerprints of the pictures of the game that were computed so far, and the archives that they come from. On an
+/// old computer, those of the whole game take half a second.
+static KNOWN: Mutex<BTreeMap<(PathBuf, Stamp, usize), String>> = Mutex::new(BTreeMap::new());
+
 /// What tells a picture of the game from another version of it.
 pub fn fingerprint_of(archive: &mut Archive, entry: usize) -> Result<String> {
-    let found = fingerprint(archive.entry(entry));
-    found.at(archive.path())
+    let known = || KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    let key = (archive.path().to_owned(), archive.stamp(), entry);
+    if let Some(found) = known().get(&key) {
+        return Ok(found.clone());
+    }
+    let found = fingerprint(archive.entry(entry)).at(&key.0)?;
+    known().insert(key, found.clone());
+    Ok(found)
 }
 
 /// Checks that a PNG file can take the place of a picture of this size, from its first bytes.

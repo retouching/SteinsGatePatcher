@@ -491,8 +491,8 @@ fn pictures_with_words() {
     for picture in captions::TABLE.pictures.iter().filter(|picture| only.is_empty() || only.contains(&picture.name)) {
         let mut archive = archive(&format!("{}.mpk", picture.archive()));
         let Some(entry) = picture.find_in(&archive) else { continue };
+        assert!(picture.is(&mut archive, entry).unwrap(), "{} is not the picture of the table", picture.name);
         let data = archive.read(entry).unwrap();
-        assert!(picture.is(data.as_slice()).unwrap(), "{} is not the picture of the table", picture.name);
         let mut source = format::Source::new(Cursor::new(&data)).unwrap();
         let name = picture.name.replace('/', "-");
         let same = picture.words.iter().map(|words| words.text.clone());

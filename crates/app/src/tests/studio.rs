@@ -15,11 +15,6 @@ fn state<'a>(window: &'a mut Harness<'_, App>) -> &'a mut Studio {
     window.state_mut().studio.as_mut().unwrap()
 }
 
-/// Lets the time go by, for the files to be saved and read again.
-fn wait(window: &mut Harness<'_, App>) {
-    window.run_steps(12);
-}
-
 /// What a file of the translation has.
 fn read(path: PathBuf) -> String {
     std::fs::read_to_string(path).unwrap()
@@ -201,6 +196,7 @@ fn a_thumbnail_follows_its_words() {
     assert_ne!(thumbnail(&window), before);
     for turn in 0..3 {
         std::fs::write(folder.join("text/story/SG00_01.po"), SCENE.replace("là", &format!("là {turn}"))).unwrap();
+        let_it_look(&window);
         for _ in 0..8 {
             window.step();
             assert!(thumbnail(&window).is_some());

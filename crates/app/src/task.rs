@@ -1,11 +1,12 @@
 //! Work done away from the window, one piece at a time.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use eframe::egui::Context;
-use sgp_engine::{self as engine, Error, Game, Info, Location, Progress, Project, Report, State};
+use sgp_engine::{self as engine, Error, Game, Info, Location, Progress, Project, Report, Snapshot, State};
 
 use crate::config::Config;
 
@@ -31,6 +32,8 @@ pub struct Found {
     /// What is installed. It means nothing without a game.
     pub state: State,
     pub translations: Vec<(Location, Result<Info, Error>)>,
+    /// What a check of each of them would read, if it can be looked at.
+    pub seen: HashMap<Location, Snapshot>,
 }
 
 pub struct Outcome {
@@ -127,7 +130,13 @@ fn run(job: &Job, config: &Config, progress: &Progress) -> Answer {
         Ok(state) => (state, result),
         Err(error) => (State::Incomplete(None), result.and(Err(error))),
     };
-    Answer { result, found: Some(Found { game, state, translations: translations(config) }), project: None }
+    let translations = translations(config);
+    let look = |game| {
+        let locations = translations.iter().filter(|(_, info)| info.is_ok()).map(|(location, _)| location);
+        locations.filter_map(|location| Some((location.clone(), Snapshot::of_a_check(game, location).ok()?))).collect()
+    };
+    let seen = game.as_ref().map_or_default(look);
+    Answer { result, found: Some(Found { game, state, translations, seen }), project: None }
 }
 
 /// Whether the name of a file is that of a translation.

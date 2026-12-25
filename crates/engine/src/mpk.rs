@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use crate::error::{At, Error, Result};
 use crate::progress::Progress;
+use crate::snapshot::{Stamp, size_and_date};
 
 pub(crate) const HEADER: usize = 0x40;
 pub(crate) const ENTRY: usize = 0x100;
@@ -78,6 +79,11 @@ impl Archive {
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// The file that is open: another one may have taken its place since.
+    pub fn stamp(&self) -> Stamp {
+        self.file.metadata().ok().as_ref().map(size_and_date)
     }
 
     pub fn entries(&self) -> &[Entry] {

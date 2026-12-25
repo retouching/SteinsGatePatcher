@@ -49,6 +49,7 @@ const LATEST_VERSION: &str = "https://github.com/retouching/SteinsGatePatcher/re
 impl App {
     pub fn show(&mut self, ui: &mut Ui) {
         theme::notice_the_keyboard(ui.ctx());
+        theme::rest_the_cursor(ui);
         let window = ui.max_rect().size();
         if window == window.max(SMALLEST) {
             return self.show_all(ui);
@@ -153,13 +154,14 @@ impl App {
             None if has_no_game => [t.drop_the_game(), t.drop_the_game_help()],
             None => [t.drop_here(), t.drop_help()],
             Some(_) if is_behind => [t.nothing_to_drop(), t.close_first()],
-            Some(studio) => match studio.gallery.current().filter(|_| studio.part == Part::Pictures) {
-                Some(picture) => {
+            Some(studio) => {
+                let size = studio.gallery.size(&studio.project);
+                if let Some(picture) = studio.gallery.current().filter(|_| studio.part == Part::Pictures) {
                     let name = picture.name.rsplit('/').next().unwrap_or(&picture.name);
-                    return [t.drop_a_picture(name), t.size_of_the_picture(picture.size)];
+                    return [t.drop_a_picture(name), size.map_or_default(|size| t.size_of_the_picture(size))];
                 }
-                None => [t.nothing_to_drop(), t.nothing_to_drop_help()],
-            },
+                [t.nothing_to_drop(), t.nothing_to_drop_help()]
+            }
         };
         words.map(str::to_owned)
     }

@@ -16,12 +16,13 @@ use crate::error::{At, Error, Result};
 use crate::format::{Source, encode_with};
 use crate::game::Game;
 use crate::image::{Area, Image, Pixel};
-use crate::install::{modified, official};
+use crate::install::official;
 use crate::letters::{Overlay, Text};
 use crate::mpk::{Archive, u32_at};
 use crate::patch::{FONTS, PICTURES, SYSTEM};
 use crate::project::{Place, Spot};
 use crate::scene::{self, Character, SCREEN, Shot, View};
+use crate::snapshot::modified;
 
 /// Size of the screen, in pixels: that of the pictures of the game.
 pub const WIDTH: usize = 1920;

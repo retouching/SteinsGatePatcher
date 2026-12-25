@@ -187,9 +187,12 @@ impl View<'_> {
         let at = line.left_center() + vec2(2.0, 0.0);
         let shown = caption(ui, theme::strong(name), at, line.width() - 90.0);
         widgets::is_a_title(&shown, name);
-        let after = pos2(shown.rect.right() + 10.0, at.y);
-        let size = format!("{} × {}", picture.size.0, picture.size.1);
-        caption(ui, theme::small(size).color(theme::SOFT), after, line.right() - after.x);
+        let size = self.studio.gallery.size(&self.studio.project);
+        if let Some((width, height)) = size {
+            let after = pos2(shown.rect.right() + 10.0, at.y);
+            let size = theme::small(format!("{width} × {height}"));
+            caption(ui, size.color(theme::SOFT), after, line.right() - after.x);
+        }
 
         let is_placed = picture.own.is_some() && self.studio.placed.as_ref() == Some(&picture.name);
         let is_broken = picture.own.is_some() && picture.problem.is_none() && self.studio.is_broken();
@@ -244,8 +247,11 @@ impl View<'_> {
         });
         within(ui, footer, |ui| {
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                let replace = theme::button(ui, Kind::Secondary, t.replace_picture());
-                if widgets::explain(replace, &t.size_of_the_picture(picture.size)).clicked() {
+                let mut replace = theme::button(ui, Kind::Secondary, t.replace_picture());
+                if let Some(size) = size {
+                    replace = widgets::explain(replace, &t.size_of_the_picture(size));
+                }
+                if replace.clicked() {
                     self.studio.replacing = Some(picture.name.clone());
                     self.actions.push(Action::Choose(Choice::Picture));
                 }

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use eframe::egui::text_edit::TextEditState;
 use eframe::egui::util::IdTypeMap;
 use eframe::egui::{Context, Event, Id, Key, Memory, ViewportCommand};
-use sgp_engine::{Error, Game, Info, Location, Project, Report, State, find_translations};
+use sgp_engine::{Error, Game, Info, Location, Project, Report, Snapshot, State, find_translations};
 
 use crate::config::Config;
 use crate::dialogs::{Dialog, Form};
@@ -98,8 +98,8 @@ pub struct App {
     pub form: Option<Form>,
     /// What the checks said.
     pub reports: HashMap<Location, Result<Report, Error>>,
-    /// The translation whose report is up to date.
-    checked: Option<Location>,
+    /// The translations whose reports are up to date, and what each check read, if it could be looked at.
+    checked: HashMap<Location, Option<Snapshot>>,
     /// Where the translation to select will come from.
     added: Option<PathBuf>,
     /// The files may have changed since the last look.
@@ -133,7 +133,7 @@ impl App {
             is_keyboard_lost: false,
             form: None,
             reports: HashMap::new(),
-            checked: None,
+            checked: HashMap::new(),
             added: None,
             stale: true,
             task: None,
@@ -208,8 +208,8 @@ impl App {
             self.task = None;
             self.finish(ctx, outcome);
         }
-        if let Some(studio) = self.open_studio() {
-            studio.update(ctx);
+        if let Some(studio) = &mut self.studio {
+            if self.is_in_studio { studio.update(ctx) } else { studio.wait(ctx) }
         }
         if let Some((choice, answer)) =
             self.chooser.as_ref().and_then(|chooser| Some((chooser.choice, chooser.answer()?)))
@@ -230,6 +230,9 @@ impl App {
             (dropped, is_back, input.key_pressed(Key::F5), input.viewport().close_requested())
         });
         self.stale |= is_back || is_renewed;
+        if is_renewed {
+            self.checked.clear();
+        }
         let is_closed = || !self.game().is_some_and(Game::is_running);
         if is_renewed || is_back && matches!(self.notice, Some(Notice::Failed(Error::GameRunning))) && is_closed() {
             self.notice = None;
@@ -298,7 +301,12 @@ impl App {
 
     /// The selected translation, if its report is out of date.
     fn to_check(&self) -> Option<(&Location, &Info)> {
-        self.selection().filter(|(location, _)| self.checked.as_ref() != Some(location))
+        self.selection().filter(|(location, _)| self.checked.get(location) != Some(&self.seen(location)))
+    }
+
+    /// What a check of a translation would read, as it was at the last look.
+    fn seen(&self, translation: &Location) -> Option<Snapshot> {
+        self.found.as_ref()?.seen.get(translation).copied()
     }
 
     /// The selected translation, if it can be read.
@@ -309,17 +317,21 @@ impl App {
     }
 
     fn finish(&mut self, ctx: &Context, Outcome { job, result, found, project }: Outcome) {
+        // The files may have changed since the work began. The next look tells.
+        let checked = match (&job, &result) {
+            (Job::Check(..), Some(Err(Error::Cancelled))) => None,
+            (Job::Check(_, translation), _) | (Job::Install(_, translation, _), Some(Ok(_))) => {
+                Some((translation.clone(), self.seen(translation)))
+            }
+            _ => None,
+        };
         if let Some(found) = found {
             self.show_found(found);
         }
         if let (Some(project), Job::Create(game, ..) | Job::Unpack(game, ..) | Job::Edit(game, _)) = (project, &job) {
             self.open_project(ctx, game, project);
         }
-        if let Job::Check(_, translation) = &job
-            && !matches!(result, Some(Err(Error::Cancelled)))
-        {
-            self.checked = Some(translation.clone());
-        }
+        self.checked.extend(checked);
         match (job, result) {
             (_, Some(Err(Error::Cancelled))) => {}
             (_, None) => self.notice = Some(Notice::Crashed),
@@ -383,7 +395,9 @@ impl App {
             .or_else(|| first(&|_, info| info.zip(installed).is_some_and(|(info, other)| is_same(info, other))))
             .or_else(|| first(&|_, _| true));
         self.reports.retain(|location, _| is_listed(location));
-        self.checked = None;
+        // What kept a check from ending may be gone.
+        let is_done = |location: &Location| matches!(self.reports.get(location), Some(Ok(_)));
+        self.checked.retain(|location, seen| seen.is_some() && is_done(location));
         self.found = Some(found);
     }
 

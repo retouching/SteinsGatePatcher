@@ -14,15 +14,16 @@ use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
 
 use crate::captions::fingerprint;
 use crate::error::{At, Error, Result, is_held};
 use crate::game::Game;
 use crate::mpk::Archive;
-use crate::patch::Patch;
+use crate::patch::{PICTURES, Patch, SCRIPTS};
 use crate::progress::Progress;
 use crate::report::Report;
+use crate::snapshot::modified;
 use crate::translation::{Info, Location};
 use serde::{Deserialize, Serialize};
 
@@ -79,6 +80,12 @@ pub fn check(game: &Game, translation: &Location, progress: &Progress) -> Result
 /// Path of the official version of an archive.
 pub(crate) fn official(game: &Game, name: &str) -> Result<PathBuf> {
     Workspace::open(game).official(name)
+}
+
+/// The same for all the archives that a translation can change.
+pub(crate) fn official_files(game: &Game) -> Result<Vec<PathBuf>> {
+    let workspace = Workspace::open(game);
+    [SCRIPTS].into_iter().chain(PICTURES).map(|name| workspace.official(name)).collect()
 }
 
 /// Looks at what is installed, and removes what an interrupted operation left.
@@ -350,12 +357,6 @@ fn remove(path: &Path) -> Result<()> {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error).at(path),
         _ => Ok(()),
     }
-}
-
-/// Date of a file, in milliseconds.
-pub(crate) fn modified(metadata: &fs::Metadata) -> u64 {
-    let since = metadata.modified().ok().and_then(|date| date.duration_since(UNIX_EPOCH).ok());
-    since.map_or(0, |since| since.as_millis() as u64)
 }
 
 fn hash(path: &Path) -> Result<String> {

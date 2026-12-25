@@ -8,7 +8,7 @@ use unicode_normalization::{IsNormalized, UnicodeNormalization, is_nfc_quick};
 
 use crate::captions;
 use crate::catalog::{Catalog, Finder, Lines, Section, StringId, Target, TextFile, Unit, style_of_name};
-use crate::charset::{self, Style};
+use crate::charset::{self, FULL_WIDTH, Style};
 use crate::drawing::{self, FontFile, Sheet};
 use crate::error::{Error, Result};
 use crate::glyphs::{Glyphs, Needs, Side};
@@ -347,7 +347,7 @@ impl Texts {
                 Err(problem) => report.add(self.origin(text).0, self.origin(text).1, problem),
             }
         }
-        for (&id, &text) in self.bodies.iter().filter(|&(_, &text)| self.list[text].room != Room::Any) {
+        for (&id, &text) in self.bodies.iter().filter(|&(_, &text)| !self.is_short(text)) {
             let message = catalog.message(id)?;
             let pieces: Vec<_> = self.pieces(text, message.style).collect();
             if let Some(problem) = too_long(&pieces, self.list[text].room, &message, &self.glyphs) {
@@ -355,6 +355,18 @@ impl Texts {
             }
         }
         Ok(())
+    }
+
+    /// Whether a text is sure to fit, before anyone reads it: even the widest letters would.
+    fn is_short(&self, text: usize) -> bool {
+        let content = self.content_of(text);
+        let widest = content.len() as u32 * FULL_WIDTH;
+        match self.list[text].room {
+            // Two lines that follow each other are wider than the box, or the second one would still be on the first.
+            Room::Dialogue => widest <= BOX_LINES as u32 / 2 * BOX_WIDTH && !content.contains('\n'),
+            Room::Page => widest <= PAGE_WIDTH,
+            Room::Any => true,
+        }
     }
 
     /// Reports each character that cannot be shown, where it appears first.
@@ -899,6 +911,20 @@ mod tests {
     fn signs_stay_with_their_word() {
         assert_eq!(bound("« Quoi ? » dit-il : 50 %"), "«\u{A0}Quoi\u{A0}?\u{A0}» dit-il\u{A0}: 50\u{A0}%");
         assert_eq!(bound("What? {left 12}No."), "What? {left 12}No.");
+    }
+
+    /// A text that is not read before the installation takes no more lines than the box has.
+    #[test]
+    fn the_widest_short_text_fits() {
+        assert!((0..=u16::MAX).all(|glyph| charset::width(glyph) <= FULL_WIDTH));
+        let most = (BOX_LINES as u32 / 2 * BOX_WIDTH / FULL_WIDTH) as usize;
+        let lines = |length: usize, words: usize, first: usize| {
+            let letter = |at: usize| Piece::Char(if (at + first) % words == words - 1 { ' ' } else { 'W' });
+            wrap(&(0..length).map(letter).collect::<Vec<_>>(), BOX_WIDTH, |_| FULL_WIDTH).len()
+        };
+        let all = |length| (1..=length).flat_map(move |words| (0..words).map(move |first| lines(length, words, first)));
+        assert!((1..=most).all(|length| all(length).all(|lines| lines <= BOX_LINES)));
+        assert!(all(2 * most).any(|lines| lines > BOX_LINES));
     }
 
     #[test]

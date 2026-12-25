@@ -28,7 +28,7 @@ pub fn list_pictures(server: &mut Server, arguments: &Arguments) -> Answer {
     let from = arguments.number("from").unwrap_or(1);
     let mut out = format!("{} pictures.\n", pictures.len());
     for picture in pictures.iter().skip(from - 1).take(MOST_PICTURES) {
-        describe(&mut out, open, picture);
+        describe(&mut out, open, picture)?;
     }
     if from - 1 + MOST_PICTURES < pictures.len() {
         let _ = writeln!(out, "Go on from {}.", from + MOST_PICTURES);
@@ -37,8 +37,9 @@ pub fn list_pictures(server: &mut Server, arguments: &Arguments) -> Answer {
 }
 
 /// Writes a line about a picture: its size, its words, and what takes its place.
-fn describe(out: &mut String, open: &Open, picture: &Picture) {
-    let _ = write!(out, "{}: {} × {}", picture.name, picture.size.0, picture.size.1);
+fn describe(out: &mut String, open: &Open, picture: &Picture) -> Result<(), Refusal> {
+    let (width, height) = open.project.size_of(&picture.name)?;
+    let _ = write!(out, "{}: {width} × {height}", picture.name);
     if let Some(own) = &picture.own {
         let _ = write!(out, ", replaced by {}", own.display());
     } else if picture.has_words {
@@ -48,6 +49,7 @@ fn describe(out: &mut String, open: &Open, picture: &Picture) {
         Some(problem) => writeln!(out, "\n  ! {}", ENGLISH.problem(problem)),
         None => writeln!(out),
     };
+    Ok(())
 }
 
 /// The numbers of the texts that are words of a picture: `1-9, 12`.
@@ -71,7 +73,7 @@ pub fn show_picture(server: &mut Server, arguments: &Arguments) -> Answer {
     let open = server.open()?;
     let picture = find(open, arguments.needed("name"))?;
     let mut text = String::new();
-    describe(&mut text, open, &picture);
+    describe(&mut text, open, &picture)?;
     let preview = open.project.preview_of(&picture.name, !arguments.flag("original"));
     let image = open.screen.draw(&preview, ROOM)?;
     Ok(vec![Content::Text(text), Content::Picture(image)])
@@ -81,7 +83,8 @@ pub fn save_picture(server: &mut Server, arguments: &Arguments) -> Answer {
     let open = server.open()?;
     let picture = find(open, arguments.needed("name"))?;
     let path = open.project.export_picture(&picture.name, !arguments.flag("original"))?;
-    said(format!("Saved as {}. It is {} × {}.", path.display(), picture.size.0, picture.size.1))
+    let (width, height) = open.project.size_of(&picture.name)?;
+    said(format!("Saved as {}. It is {width} × {height}.", path.display()))
 }
 
 pub fn replace_picture(server: &mut Server, arguments: &Arguments) -> Answer {
@@ -92,7 +95,7 @@ pub fn replace_picture(server: &mut Server, arguments: &Arguments) -> Answer {
     drop(turn);
     replaced.map_err(|problem| ENGLISH.problem(&problem))?;
     let mut text = String::new();
-    describe(&mut text, open, &find(open, &picture.name)?);
+    describe(&mut text, open, &find(open, &picture.name)?)?;
     said(text)
 }
 

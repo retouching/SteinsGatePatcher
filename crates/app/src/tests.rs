@@ -2,8 +2,10 @@
 
 mod keyboard;
 mod page;
+mod rest;
 mod studio;
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -203,6 +205,23 @@ fn studio<'a>(window: &'a Harness<'_, App>) -> &'a Studio {
     window.state().studio.as_ref().unwrap()
 }
 
+/// Lets the studio look at all its files as they are now.
+fn let_it_look(window: &Harness<'_, App>) {
+    let looks = || studio(window).looks().expect("the studio is in front");
+    // The current look may have passed them already.
+    let enough = looks() + 2;
+    while looks() < enough {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// Lets the time go by, for the files to be saved and read again.
+fn wait(window: &mut Harness<'_, App>) {
+    window.run_steps(8);
+    let_it_look(window);
+    window.run_steps(8);
+}
+
 #[test]
 fn translates_in_the_studio() {
     let bench = Bench::new();
@@ -234,7 +253,7 @@ fn translates_in_the_studio() {
     let other = scene().replace("Qui est là ?", "C’est qui ?");
     std::thread::sleep(Duration::from_millis(20));
     bench.folder.write("Esperanto/text/story/SG00_01.po", other);
-    window.run_steps(12);
+    wait(&mut window);
     window.get_by_label_contains("C’est qui ?");
 
     // The results show the text where the words are, here the original of a translated line.
@@ -1079,6 +1098,7 @@ fn draw(bench: &Bench, picture: &Picture, folder: &Path) {
             (shared(brazilian), Ok(sample("Tradução brasileira", "pt-BR", "1.2"))),
             (shared(spanish), Err(Error::NewerFormat("patch.toml".into()))),
         ],
+        seen: HashMap::new(),
     });
     let share = |translated| Coverage { translated, total: 1000 };
     let sections = vec![

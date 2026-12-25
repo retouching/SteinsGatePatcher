@@ -55,6 +55,11 @@ impl Thumbnails {
         (drawn != Some(version)).then_some(version)
     }
 
+    /// Whether something could not be drawn, and may be a little later.
+    pub fn can_try_again(&self) -> bool {
+        self.0.iter().any(|thumbnail| thumbnail.can_come_back)
+    }
+
     /// The game may be back: what could not be drawn is drawn again.
     pub fn try_again(&mut self) {
         self.0.iter_mut().filter(|thumbnail| thumbnail.can_come_back).for_each(|thumbnail| thumbnail.drawn = None);

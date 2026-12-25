@@ -2,7 +2,7 @@
 //! get. This file is a zip with the same files. Any zip of such a folder reads the same way, whatever its name is.
 
 use std::cell::RefCell;
-use std::fs::{self, File};
+use std::fs::{self, File, Metadata};
 use std::io::{BufRead, BufReader, Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 
@@ -12,6 +12,7 @@ use zip::ZipArchive;
 
 use crate::error::{At, Error, Result};
 use crate::install::write_whole;
+use crate::snapshot::{Stamp, size_and_date};
 
 /// Extension of the files for the players.
 pub const EXTENSION: &str = "sgpatch";
@@ -212,8 +213,16 @@ fn find_in_zip(path: &Path) -> Result<Vec<(Location, Result<Info>)>> {
 pub struct Files {
     location: Location,
     zip: Option<RefCell<ZipArchive<BufReader<File>>>>,
-    /// Path of each file from the translation, with `/` between the folders, and its place in the zip.
-    list: Vec<(String, usize)>,
+    list: Vec<Listed>,
+}
+
+struct Listed {
+    /// Path from the translation, with `/` between the folders.
+    path: String,
+    /// Place in the zip.
+    entry: usize,
+    /// What the file was when it was listed, for those of a folder.
+    stamp: Stamp,
 }
 
 impl Files {
@@ -221,10 +230,10 @@ impl Files {
         let mut list = Vec::new();
         let zip = if let Some(inside) = &location.inside {
             let zip = open_zip(&location.path)?;
-            for index in 0..zip.len() {
-                let name = entry_name(&zip, index).filter(|name| !name.ends_with('/'));
-                if let Some(name) = name.as_deref().and_then(|name| name.strip_prefix(inside.as_str())) {
-                    list.push((name.to_owned(), index));
+            for entry in 0..zip.len() {
+                let name = entry_name(&zip, entry).filter(|name| !name.ends_with('/'));
+                if let Some(path) = name.as_deref().and_then(|name| name.strip_prefix(inside.as_str())) {
+                    list.push(Listed { path: path.to_owned(), entry, stamp: None });
                 }
             }
             Some(RefCell::new(zip))
@@ -232,15 +241,33 @@ impl Files {
             walk(&location.path, &mut String::new(), &mut list)?;
             None
         };
-        list.retain(|(path, _)| !path.split('/').any(|part| part.starts_with('.')));
-        list.sort();
+        list.retain(|file| !file.path.split('/').any(|part| part.starts_with('.')));
+        list.sort_by(|a, b| a.path.cmp(&b.path));
         list.truncate(MAX_FILES);
         Ok(Self { location: location.clone(), zip, list })
     }
 
+    pub fn folder(&self) -> &Path {
+        &self.location.path
+    }
+
+    pub fn all(&self) -> impl Iterator<Item = &str> {
+        self.list.iter().map(|file| file.path.as_str())
+    }
+
+    fn find(&self, path: &str) -> Option<&Listed> {
+        let place = self.list.binary_search_by(|known| known.path.as_str().cmp(path));
+        place.ok().map(|place| &self.list[place])
+    }
+
+    /// What a file of a folder was when it was listed. Nothing if it was not there.
+    pub fn stamp(&self, path: &str) -> Stamp {
+        self.find(path)?.stamp
+    }
+
     /// Files of a folder and of its subfolders that have one of these extensions.
     pub fn list<'a>(&'a self, folder: &'a str, extensions: &'a [&str]) -> impl Iterator<Item = &'a str> {
-        self.list.iter().map(|(path, _)| path.as_str()).filter(move |path| {
+        self.all().filter(move |path| {
             let inside = path.strip_prefix(folder).is_some_and(|rest| rest.starts_with('/'));
             let extension = path.rsplit_once('.').map_or("", |(_, extension)| extension);
             inside && extensions.iter().any(|wanted| wanted.eq_ignore_ascii_case(extension))
@@ -264,10 +291,9 @@ impl Files {
         let full = self.location.path.join(path);
         match &self.zip {
             Some(zip) => {
-                let known = self.list.binary_search_by(|(known, _)| known.as_str().cmp(path));
-                let index = known.map(|at| self.list[at].1).map_err(|_| Error::translation(path, "file not found"))?;
+                let listed = self.find(path).ok_or_else(|| Error::translation(path, "file not found"))?;
                 let mut zip = zip.borrow_mut();
-                let mut entry = zip.by_index(index).map_err(|error| bad_entry(&full, &error))?;
+                let mut entry = zip.by_index(listed.entry).map_err(|error| bad_entry(&full, &error))?;
                 let size = entry.size();
                 read(&mut entry, size, &full)
             }
@@ -290,7 +316,7 @@ const KINDS: [&str; 7] = ["toml", "po", "png", "ttf", "otf", "md", "txt"];
 impl Files {
     /// The files that go from the translators to the players, and back.
     pub fn shared(&self) -> impl Iterator<Item = &str> {
-        self.list.iter().map(|(path, _)| path.as_str()).filter(|path| {
+        self.all().filter(|path| {
             let name = path.rsplit('/').next().unwrap_or(path);
             let is_known = |extension: &str| KINDS.iter().any(|kind| kind.eq_ignore_ascii_case(extension));
             let is_ours = name.rsplit_once('.').is_none_or(|(_, extension)| is_known(extension));
@@ -322,16 +348,18 @@ pub fn pack(folder: &Path, file: &Path) -> Result<()> {
 }
 
 /// Lists the files below a folder.
-fn walk(folder: &Path, prefix: &mut String, list: &mut Vec<(String, usize)>) -> Result<()> {
+fn walk(folder: &Path, prefix: &mut String, list: &mut Vec<Listed>) -> Result<()> {
     const MAX_DEPTH: usize = 8;
     for child in fs::read_dir(folder).at(folder)?.flatten() {
         let (path, name) = (child.path(), child.file_name());
         // Every file the patcher reads has a plain name.
         let Some(name) = name.to_str() else { continue };
+        // Windows gives it with the name. Asked for each file, it would take most of the time.
+        let found = child.metadata().and_then(|found| if found.is_symlink() { fs::metadata(&path) } else { Ok(found) });
         let length = prefix.len();
         prefix.push_str(name);
-        if !path.is_dir() {
-            list.push((prefix.clone(), 0));
+        if !found.as_ref().is_ok_and(Metadata::is_dir) {
+            list.push(Listed { path: prefix.clone(), entry: 0, stamp: found.ok().as_ref().map(size_and_date) });
         } else if prefix.matches('/').count() < MAX_DEPTH && !is_hidden(&path) && list.len() < MAX_FILES {
             prefix.push('/');
             walk(&path, prefix, list)?;

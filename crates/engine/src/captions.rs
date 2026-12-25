@@ -10,13 +10,14 @@ use sha2::{Digest, Sha256};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::drawing::FontFile;
-use crate::error::{At, Result as Tried};
+use crate::error::Result as Tried;
 use crate::format::{SIDE, Source};
 use crate::game::Game;
 use crate::image::{Area, Image};
 use crate::install::official;
 use crate::mpk::Archive;
 use crate::patch::PICTURES;
+use crate::pictures::fingerprint_of;
 use crate::report::ProblemKind;
 use crate::retouch::{self, Align, Look, Place};
 
@@ -102,7 +103,7 @@ impl Pictures {
         let picture = &TABLE.pictures[picture];
         let mut archive = Archive::open(&official(game, picture.archive())?)?;
         let is_known = match picture.find_in(&archive) {
-            Some(entry) => picture.is(archive.entry(entry)).at(archive.path())?,
+            Some(entry) => picture.is(&mut archive, entry)?,
             None => false,
         };
         Ok(*known.get_or_init(|| is_known))
@@ -138,9 +139,9 @@ impl Picture {
         find(archive, self.name.rsplit('/').next().unwrap_or_default())
     }
 
-    /// Whether the picture of the game is the one that the words were measured on.
-    pub fn is(&self, official: impl Read) -> io::Result<bool> {
-        Ok(self.sha256 == fingerprint(official)?)
+    /// Whether an entry of the game is the picture that the words were measured on.
+    pub fn is(&self, archive: &mut Archive, entry: usize) -> Tried<bool> {
+        Ok(fingerprint_of(archive, entry)? == self.sha256)
     }
 
     /// What to change in a part of the picture. The words that are only partly there keep their official text.

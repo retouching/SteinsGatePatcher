@@ -41,6 +41,8 @@ pub struct Gallery {
     stale: HashMap<String, bool>,
     /// The texts of the pictures that were listed. The game has them in the same place all along.
     words: HashMap<String, Vec<Place>>,
+    /// The sizes of the pictures that were selected, unless the game could not give them.
+    sizes: HashMap<String, Option<(usize, usize)>>,
 }
 
 impl Default for Gallery {
@@ -54,6 +56,7 @@ impl Default for Gallery {
             thumbnails: HashMap::new(),
             stale: HashMap::new(),
             words: HashMap::new(),
+            sizes: HashMap::new(),
         }
     }
 }
@@ -118,6 +121,12 @@ impl Gallery {
         self.pictures.get(self.selected)
     }
 
+    /// Width and height of the selected picture, which are read the first time.
+    pub fn size(&mut self, project: &Project) -> Option<(usize, usize)> {
+        let name = &self.pictures.get(self.selected)?.name;
+        *self.sizes.entry(name.clone()).or_insert_with(|| project.size_of(name).ok())
+    }
+
     pub fn is_selected(&self, number: usize) -> bool {
         self.selected == number
     }
@@ -169,10 +178,27 @@ impl Gallery {
         self.stale.insert(name.to_owned(), false);
     }
 
+    /// Whether something could not be drawn, and may be a little later.
+    pub fn can_try_again(&self) -> bool {
+        self.failed().next().is_some()
+    }
+
+    fn failed(&self) -> impl Iterator<Item = &String> {
+        let failed = self.thumbnails.iter().filter(|(_, thumbnail)| matches!(thumbnail, Thumbnail::Missing(true)));
+        failed.map(|(name, _)| name)
+    }
+
     /// The game may be back: what could not be drawn is drawn again.
     pub fn try_again(&mut self) {
-        let failed = self.thumbnails.iter().filter(|(_, thumbnail)| matches!(thumbnail, Thumbnail::Missing(true)));
-        self.stale.extend(failed.map(|(name, _)| (name.clone(), false)));
+        let failed: Vec<_> = self.failed().map(|name| (name.clone(), false)).collect();
+        self.stale.extend(failed);
+        self.sizes.retain(|_, size| size.is_some());
+    }
+
+    /// The thumbnails leave the memory. They are drawn again when someone comes back.
+    pub fn forget_thumbnails(&mut self) {
+        self.thumbnails.clear();
+        self.stale.clear();
     }
 
     /// Its new thumbnail is asked for, with what it shows now.

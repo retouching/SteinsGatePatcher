@@ -21,7 +21,7 @@ use crate::error::{At, Error, Result};
 use crate::format;
 use crate::game::Game;
 use crate::glyphs::Glyphs;
-use crate::install::{modified, official, write_soon};
+use crate::install::{official, write_soon};
 use crate::letters::{BOX_PICTURE, Letters, Overlay};
 use crate::markup::{self, Piece};
 use crate::mpk::Archive;
@@ -33,15 +33,13 @@ use crate::report::{Coverage, Problem, ProblemKind, Report};
 use crate::sc3::Tokens;
 use crate::scene::Shot;
 use crate::screen::{Preview, Screen, Shown};
+use crate::snapshot::{Stamp, stamp};
 use crate::template::{entry, text_file};
 use crate::texts;
 use crate::translation::{EXTENSION, Files, Info, Location, MANIFEST, NOTES, find, pack};
 
 /// Width of the texts whose place on the screen is not known, in units of the font.
 const PAGE_WIDTH: u32 = 900;
-
-/// What tells whether a file changed: its size and its date. Nothing if it does not exist.
-type Stamp = Option<(u64, u64)>;
 
 /// A text of the game: its file, then its number in this file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -102,14 +100,10 @@ pub struct Document {
     pub lines: Vec<Line>,
     /// Why the file cannot be read, and at which line. It is left alone until someone repairs it.
     pub error: Option<(usize, ProblemKind)>,
+    /// Some lines are not saved yet. The window asks for it with each of its pictures.
+    is_changed: bool,
     /// The file when it was read.
     stamp: Stamp,
-}
-
-impl Document {
-    pub fn is_changed(&self) -> bool {
-        self.lines.iter().any(|line| line.is_changed)
-    }
 }
 
 /// A picture of the game, for the translator.
@@ -117,8 +111,6 @@ impl Document {
 pub struct Picture {
     /// Its archive and its name: `system/CONFIG`.
     pub name: String,
-    /// Width and height.
-    pub size: (usize, usize),
     /// Its words are among the texts to translate.
     pub has_words: bool,
     /// The file of the translation that takes its place, or would without its problem.
@@ -157,6 +149,7 @@ pub struct Project {
 }
 
 /// The files of the translation that are not texts.
+#[derive(Default)]
 struct Others {
     pictures: Vec<pictures::Picture>,
     /// What is wrong with the pictures left out.
@@ -185,7 +178,7 @@ impl Project {
         progress.advance(1)?;
         let (location, info) = translation(folder)?;
         let files = Files::open(&location)?;
-        let (others, letters) = Others::read(game, &files, &location.path)?;
+        let (others, letters) = Others::read(game, &files)?;
         progress.advance(1)?;
 
         let mut documents: Vec<_> = catalog.files.iter().map(Document::new).collect();
@@ -193,7 +186,7 @@ impl Project {
             document.path = path.map_or_else(|| document.path.clone(), str::to_owned);
         }
         for (document, file) in documents.iter_mut().zip(&catalog.files) {
-            document.read(&location.path, file)?;
+            document.read(&files, file)?;
         }
         let (speakers, menus) = (Speakers::new(&catalog), Menus::new(&catalog));
         progress.advance(1)?;
@@ -226,7 +219,7 @@ impl Project {
         let text = Info::rewrite(&text, old, new).ok_or_else(|| Error::NotATranslation(self.folder.clone()))?;
         write_soon(text.as_bytes(), &path)?;
         self.info = translation(&self.folder)?.1;
-        self.others.stamps = stamps(&self.folder)?;
+        self.others.stamps = stamps(&self.files()?);
         Ok(())
     }
 
@@ -286,13 +279,15 @@ impl Project {
 
     /// Changes a translation. It goes to the disk with `save`.
     pub fn write(&mut self, place: Place, translation: &str, is_draft: bool) -> Result<()> {
-        let line = &mut self.documents[place.file].lines[place.line];
+        let document = &mut self.documents[place.file];
+        let line = &mut document.lines[place.line];
         if (&*line.translation, line.is_draft) == (translation, is_draft) {
             return Ok(());
         }
         line.translation = translation.into();
         line.is_draft = is_draft;
         line.is_changed = true;
+        document.is_changed = true;
         self.check(place)
     }
 
@@ -409,7 +404,7 @@ impl Project {
     }
 
     pub fn is_changed(&self) -> bool {
-        self.documents.iter().any(Document::is_changed)
+        self.documents.iter().any(|document| document.is_changed)
     }
 
     /// Number of texts that are not saved yet.
@@ -430,7 +425,7 @@ impl Project {
         // A file that cannot be written must not keep the others from being saved.
         let mut result = Ok(());
         for (document, file) in self.documents.iter_mut().zip(&self.catalog.files) {
-            if document.is_changed() {
+            if document.is_changed {
                 result = result.and(document.save(&self.folder, file, &self.info.language));
             }
         }
@@ -447,9 +442,8 @@ impl Project {
 
     fn read_changes(&mut self, has_changed: &mut bool) -> Result<()> {
         // First: without its folder, the files would look deleted, and their texts would leave the memory.
-        let found = stamps(&self.folder)?;
+        let files = self.files()?;
         // Translators move their files.
-        let files = Files::open(&Location::new(self.folder.clone()))?;
         for (document, path) in self.documents.iter_mut().zip(self.catalog.choose(files.list("text", &["po"]))) {
             if let Some(path) = path.filter(|path| *path != document.path) {
                 (document.path, document.stamp) = (path.to_owned(), None);
@@ -457,8 +451,8 @@ impl Project {
         }
         let (mut changed, mut result) = (Vec::new(), Ok(()));
         for (number, (document, file)) in self.documents.iter_mut().zip(&self.catalog.files).enumerate() {
-            if document.stamp != stamp(&self.folder.join(&document.path)) {
-                match document.read(&self.folder, file) {
+            if document.stamp != files.stamp(&document.path) {
+                match document.read(&files, file) {
                     Ok(()) => changed.push(number),
                     Err(error) => result = result.and(Err(error)),
                 }
@@ -468,19 +462,26 @@ impl Project {
         for &file in &changed {
             self.look_for_problems_in(file)?;
         }
-        if self.others.stamps != found {
-            self.read_others()?;
+        if self.others.stamps != stamps(&files) {
+            self.read_others(&files)?;
             *has_changed = true;
-            self.look_for_problems()?;
         }
         result
     }
 
-    fn read_others(&mut self) -> Result<()> {
-        let (location, info) = translation(&self.folder)?;
-        (self.others, self.letters) = Others::read(&self.game, &Files::open(&location)?, &self.folder)?;
+    /// Reads the files that are not texts, then looks for what they change in the texts.
+    fn read_others(&mut self, files: &Files) -> Result<()> {
+        let info = translation(&self.folder)?.1;
+        if letters_in(&stamps(files)).eq(letters_in(&self.others.stamps)) {
+            self.others.read_pictures(&self.game, files)?;
+            self.info = info;
+            // The other texts have the same letters as before.
+            let words: BTreeSet<_> = self.menus.words.values().copied().collect();
+            return words.into_iter().try_for_each(|place| self.check(place));
+        }
+        (self.others, self.letters) = Others::read(&self.game, files)?;
         self.info = info;
-        Ok(())
+        self.look_for_problems()
     }
 
     fn unit(&self, place: Place) -> Unit<'_> {
@@ -570,17 +571,27 @@ impl Project {
     /// The pictures of an archive of the game: `system`, `manual`, `bg`, `chara` or `mask`.
     pub fn pictures(&self, archive: &str) -> Result<Vec<Picture>> {
         let Some(name) = PICTURES.into_iter().find(|&name| name == archive) else { return Ok(Vec::new()) };
-        let mut archive = Archive::open(&official(&self.game, name)?)?;
-        let mut pictures = Vec::new();
-        for entry in 0..archive.entries().len() {
-            let is_picture = |extension: &str| matches!(extension.to_uppercase().as_str(), "DDS" | "PNG");
-            let file = archive.entries()[entry].name.clone();
-            if file.rsplit_once('.').is_some_and(|(_, extension)| is_picture(extension)) {
-                let size = pictures::size(&mut archive, entry)?;
-                pictures.push(self.describe(pictures::key(name, &file), size));
-            }
-        }
-        Ok(pictures)
+        let archive = Archive::open(&official(&self.game, name)?)?;
+        let is_picture = |extension: &str| matches!(extension.to_uppercase().as_str(), "DDS" | "PNG");
+        let files = archive.entries().iter().map(|entry| entry.name.as_str());
+        let pictures = files.filter(|file| file.rsplit_once('.').is_some_and(|(_, extension)| is_picture(extension)));
+        Ok(pictures.map(|file| self.describe(pictures::key(name, file))).collect())
+    }
+
+    /// Width and height of a picture of the game. The list of the pictures does without them: on a hard disk, it would
+    /// take seconds to go to each of them.
+    pub fn size_of(&self, picture: &str) -> Result<(usize, usize)> {
+        let (mut archive, entry) = self.find_picture(picture)?;
+        pictures::size(&mut archive, entry)
+    }
+
+    fn find_picture(&self, picture: &str) -> Result<(Archive, usize)> {
+        let missing = || Error::game_file(picture, "missing");
+        let (folder, stem) = picture.split_once('/').ok_or_else(missing)?;
+        let name = PICTURES.into_iter().find(|&name| name == folder).ok_or_else(missing)?;
+        let archive = Archive::open(&official(&self.game, name)?)?;
+        let entry = captions::find(&archive, stem).ok_or_else(missing)?;
+        Ok((archive, entry))
     }
 
     /// Whether some pictures take the place of those of the game.
@@ -588,13 +599,13 @@ impl Project {
         !self.others.pictures.is_empty()
     }
 
-    fn describe(&self, name: String, size: (usize, usize)) -> Picture {
+    fn describe(&self, name: String) -> Picture {
         let own = self.others.pictures.iter().find(|own| own.key() == name).map(|own| own.path.as_str());
         let is_same = |path: &str| path.strip_prefix("images/").is_some_and(|path| is_png_of(path, &name));
         let problem = self.others.problems.iter().find(|problem| is_same(&problem.file));
         let own = own.or(problem.map(|problem| problem.file.as_str())).map(|path| self.folder.join(path));
         let has_words = TABLE.pictures.iter().any(|picture| picture.name == name);
-        Picture { size, has_words, own, problem: problem.map(|problem| problem.kind.clone()), name }
+        Picture { has_words, own, problem: problem.map(|problem| problem.kind.clone()), name }
     }
 
     /// A picture of the game, or what the translation makes of it.
@@ -661,11 +672,7 @@ impl Project {
     /// Puts a PNG file in the place of a picture of the game, or says why it cannot be.
     pub fn import_picture(&mut self, picture: &str, file: &Path) -> Result<Result<(), ProblemKind>> {
         translation(&self.folder)?;
-        let missing = || Error::game_file(picture, "missing");
-        let (folder, stem) = picture.split_once('/').ok_or_else(missing)?;
-        let name = PICTURES.into_iter().find(|&name| name == folder).ok_or_else(missing)?;
-        let mut archive = Archive::open(&official(&self.game, name)?)?;
-        let entry = captions::find(&archive, stem).ok_or_else(missing)?;
+        let (mut archive, entry) = self.find_picture(picture)?;
         let png = fs::read(file).at(file)?;
         let checked = pictures::check_size(pictures::size(&mut archive, entry)?, &png);
         let checked = checked.and_then(|()| format::check_png(&png).map_err(ProblemKind::BadPicture));
@@ -676,8 +683,7 @@ impl Project {
         let mut fingerprints = Fingerprints::read(&self.files()?)?;
         fingerprints.0.insert(picture.to_owned(), pictures::fingerprint_of(&mut archive, entry)?);
         fingerprints.write(&self.folder)?;
-        self.read_others()?;
-        self.look_for_problems()?;
+        self.read_others(&self.files()?)?;
         Ok(Ok(()))
     }
 
@@ -689,8 +695,7 @@ impl Project {
             fingerprints.write(&self.folder)?;
         }
         self.put_files(picture, &[])?;
-        self.read_others()?;
-        self.look_for_problems()
+        self.read_others(&self.files()?)
     }
 
     /// Reads what takes the place of a picture, to put it back later. Nothing if it is the one of the game.
@@ -709,8 +714,7 @@ impl Project {
         fingerprints.0.remove(picture);
         fingerprints.0.extend(fingerprint.clone().map(|fingerprint| (picture.clone(), fingerprint)));
         fingerprints.write(&self.folder)?;
-        self.read_others()?;
-        self.look_for_problems()
+        self.read_others(&self.files()?)
     }
 
     /// Writes the files that take the place of a picture, then deletes those that did before: they stay if the
@@ -744,22 +748,27 @@ impl Project {
 }
 
 impl Others {
-    fn read(game: &Game, files: &Files, folder: &Path) -> Result<(Self, Letters)> {
-        let stamps = stamps(folder)?;
-        let mut report = Report::default();
-        let pictures = pictures::list(game, files, &mut report)?;
-        let replaced = pictures.iter().filter_map(pictures::Picture::captions).collect();
-        let (mut font, mut has_bad_font) = (None, false);
+    fn read(game: &Game, files: &Files) -> Result<(Self, Letters)> {
+        let mut others = Self::default();
+        others.read_pictures(game, files)?;
         for path in files.list("font", &["ttf", "otf"]) {
             let read = FontFile::new(files.read(path)?);
-            has_bad_font |= read.is_none();
-            font = font.or(read);
+            others.has_bad_font |= read.is_none();
+            others.font = others.font.or(read);
         }
-        let own = pictures.iter().find(|picture| picture.archive == SYSTEM && picture.name == FONTS[0]);
+        let own = others.pictures.iter().find(|picture| picture.archive == SYSTEM && picture.name == FONTS[0]);
         let data = own.map(|own| files.read(&own.path)).transpose()?;
         let sheet = letters_of_the_game(game, data)?;
-        let letters = Letters::new(sheet, own.map(|own| folder.join(&own.path)), Glyphs::default());
-        Ok((Self { pictures, problems: report.problems, replaced, font, has_bad_font, stamps }, letters))
+        let letters = Letters::new(sheet, own.map(|own| files.folder().join(&own.path)), Glyphs::default());
+        Ok((others, letters))
+    }
+
+    fn read_pictures(&mut self, game: &Game, files: &Files) -> Result<()> {
+        let mut report = Report::default();
+        self.pictures = pictures::list(game, files, &mut report)?;
+        self.replaced = self.pictures.iter().filter_map(pictures::Picture::captions).collect();
+        (self.problems, self.stamps) = (report.problems, stamps(files));
+        Ok(())
     }
 }
 
@@ -771,14 +780,14 @@ impl Document {
             section: file.section,
             lines: vec![Line::default(); file.len()],
             error: None,
+            is_changed: false,
             stamp: None,
         }
     }
 
     /// Reads the file. The changes that are not saved yet stay.
-    fn read(&mut self, folder: &Path, file: &TextFile) -> Result<()> {
-        let path = folder.join(&self.path);
-        let stamp = stamp(&path);
+    fn read(&mut self, files: &Files, file: &TextFile) -> Result<()> {
+        let (path, stamp) = (files.folder().join(&self.path), files.stamp(&self.path));
         let data = match fs::read(&path) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
             data => data.at(&path)?,
@@ -846,6 +855,7 @@ impl Document {
         create_parent(&path)?;
         let is_known = self.stamp == stamp(&path);
         write_soon(updated.as_bytes(), &path)?;
+        self.is_changed = false;
         for line in &mut self.lines {
             line.is_changed = false;
             line.former.take_if(|_| !line.is_draft);
@@ -866,16 +876,18 @@ impl Speakers {
     }
 }
 
-fn stamp(path: &Path) -> Stamp {
-    fs::metadata(path).ok().map(|metadata| (metadata.len(), modified(&metadata)))
-}
-
 /// The files that are not texts.
-fn stamps(folder: &Path) -> Result<Vec<(String, Stamp)>> {
-    let files = Files::open(&Location::new(folder.to_owned()))?;
+fn stamps(files: &Files) -> Vec<(String, Stamp)> {
     let pictures = files.list("images", &["png", "toml"]);
     let paths = pictures.chain(files.list("font", &["ttf", "otf"])).chain([MANIFEST]);
-    Ok(paths.map(|path| (path.to_owned(), stamp(&folder.join(path)))).collect())
+    paths.map(|path| (path.to_owned(), files.stamp(path))).collect()
+}
+
+/// The files among them that change the letters: the fonts, and the sheet of the game if there is another one.
+fn letters_in(stamps: &[(String, Stamp)]) -> impl Iterator<Item = &(String, Stamp)> {
+    let sheet = pictures::key(SYSTEM, FONTS[0]);
+    let is_sheet = move |path: &str| path.strip_prefix("images/").is_some_and(|path| is_png_of(path, &sheet));
+    stamps.iter().filter(move |(path, _)| path.starts_with("font/") || is_sheet(path))
 }
 
 /// Whether a file `system/config.png` is for the picture `system/CONFIG`. Folders between the two do not matter.
@@ -1086,6 +1098,32 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_leaves_the_letters_as_they_are() {
+        let bench = Bench::new(SCENE);
+        let mut project = bench.open();
+        project.write(place(1), "漢", false).unwrap();
+        let sign = project.export_picture("system/SIGN", false).unwrap();
+        let problem = |project: &mut Project| {
+            assert!(project.refresh().0);
+            assert_eq!(&*project.line(place(0)).translation, "« Qui est là ? »");
+            project.line(place(1)).problem.as_deref().cloned()
+        };
+        let missing = Some(ProblemKind::MissingCharacter('漢'));
+        bench.folder.write("fr/images/system/SIGN.png", fs::read(&sign).unwrap());
+        assert_eq!(problem(&mut project), missing);
+        bench.folder.write("fr/font/damaged.ttf", "not a font");
+        assert_eq!(problem(&mut project), Some(ProblemKind::BadFont));
+        fs::remove_file(bench.folder.path.join("fr/images/system/SIGN.png")).unwrap();
+        assert_eq!(problem(&mut project), Some(ProblemKind::BadFont));
+        fs::remove_file(bench.folder.path.join("fr/font/damaged.ttf")).unwrap();
+        assert_eq!(problem(&mut project), missing);
+
+        let files = ["font/a.ttf", "images/system/font.png", "images/system/FONT2.png", "images/system/SIGN.png"];
+        let stamps = files.map(|path| (path.to_owned(), None));
+        assert_eq!(letters_in(&stamps).map(|(path, _)| path.as_str()).collect::<Vec<_>>(), files[..2]);
+    }
+
+    #[test]
     fn a_text_that_the_game_changed_is_to_be_looked_at_again() {
         let old = SCENE.replace("Who is it?", "Who is this?");
         let bench = Bench::new(&old);
@@ -1178,7 +1216,8 @@ mod tests {
             pictures.into_iter().find(|picture| picture.name == "system/SIGN").unwrap()
         };
         let sign = picture(&project);
-        assert_eq!((sign.size, sign.has_words, sign.own, sign.problem), ((320, 160), true, None, None));
+        assert_eq!((sign.has_words, sign.own, sign.problem), (true, None, None));
+        assert_eq!(project.size_of("system/SIGN").unwrap(), (320, 160));
         assert!(project.pictures("elsewhere").unwrap().is_empty());
 
         // The words of the picture are texts like the others.

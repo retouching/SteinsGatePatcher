@@ -8,7 +8,9 @@ mod sets;
 mod texts;
 mod view;
 mod viewer;
+mod watch;
 
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -23,13 +25,16 @@ use self::gallery::{Gallery, Wanted as WantedPictures};
 use self::menus::Thumbnails;
 pub use self::view::{BAR, GLASS, View, state};
 use self::viewer::{Drawn, Lit, Subject, Viewer};
+use self::watch::Watch;
 use crate::config::Turns;
 use crate::task::is_a_translation;
 
 /// Time without a change before the texts are saved, in seconds.
 const PAUSE: f64 = 1.5;
-/// Time between two looks at the files: an agent or another editor may be writing in them.
-const LOOK: f64 = 1.5;
+/// Time before what could not be done is tried again.
+const PATIENCE: f64 = 1.5;
+/// Time behind the translations before the studio leaves what it can draw again.
+const REST: f64 = 10.0;
 
 /// What the studio works on: the texts of a section of the game, or its pictures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,7 +79,7 @@ pub enum Filter {
 }
 
 /// How far some texts are, and what is left to look at among them.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Progress {
     pub coverage: Coverage,
     pub to_review: usize,
@@ -139,6 +144,8 @@ pub struct Studio {
     pub words: String,
     /// The texts of the list.
     pub rows: Vec<Place>,
+    /// How many texts the filter keeps outside of the set that is listed, once someone asked.
+    elsewhere: OnceCell<usize>,
     /// The text being translated.
     pub current: Place,
     /// Which screen of the menu shows it.
@@ -176,7 +183,10 @@ pub struct Studio {
     now: f64,
     /// When the last change that is not saved was made.
     changed: Option<f64>,
+    /// When the files were last read.
     looked: f64,
+    /// Nothing while the studio rests behind the translations.
+    watch: Option<Watch>,
 }
 
 impl Studio {
@@ -195,6 +205,7 @@ impl Studio {
             filter: Filter::All,
             words: String::new(),
             rows: Vec::new(),
+            elsewhere: OnceCell::new(),
             current: Place { file: 0, line: 0 },
             screen: 0,
             is_away: true,
@@ -220,6 +231,7 @@ impl Studio {
             now,
             changed: None,
             looked: now,
+            watch: None,
         };
         studio.count();
         // The first text without a translation, or the first of all.
@@ -321,17 +333,18 @@ impl Studio {
         }
     }
 
-    /// Counts again what a text belongs to.
-    fn count_around(&mut self, place: Place) {
+    /// Counts a text that has changed, from how far it was.
+    fn count_again(&mut self, place: Place, before: Progress) {
         let project = &self.project;
-        self.files[place.file] = progress(project, places(project, place.file));
-        for (number, menu) in project.menus().iter().enumerate().filter(|(_, menu)| menu.texts.contains(&place)) {
-            self.menus[number] = progress(project, menu.texts.iter().copied());
+        let now = progress(project, std::iter::once(place));
+        self.files[place.file].replace(before, now);
+        for (number, _) in project.menus().iter().enumerate().filter(|(_, menu)| menu.texts.contains(&place)) {
+            self.menus[number].replace(before, now);
             self.thumbnails.renew(number);
         }
         let section = project.section_of(place);
         if let Some(shelf) = self.shelves.iter_mut().find(|shelf| shelf.section == section) {
-            shelf.progress = progress_of_section(project, &self.files, section);
+            shelf.progress.replace(before, now);
         }
     }
 
@@ -350,14 +363,45 @@ impl Studio {
         if self.changed.is_some_and(|changed| is_left || self.now >= changed + PAUSE) {
             self.save();
         }
-        if self.now >= self.looked + LOOK {
+        let folder = self.project.folder();
+        let watch = self.watch.get_or_insert_with(|| Watch::start(ctx, folder.to_owned()));
+        let has_changed = watch.has_seen_a_change();
+        if has_changed || self.can_try_again() && self.now >= self.looked + PATIENCE {
             self.look();
         }
-        let next = self.changed.map_or(f64::MAX, |changed| changed + PAUSE).min(self.looked + LOOK);
-        ctx.request_repaint_after(Duration::from_secs_f64((next - self.now).max(0.01)));
+        // Nothing else has to wake the window up.
+        let next = [self.changed.map(|at| at + PAUSE), self.can_try_again().then_some(self.looked + PATIENCE)];
+        if let Some(next) = next.into_iter().flatten().reduce(f64::min) {
+            ctx.request_repaint_after(Duration::from_secs_f64((next - self.now).max(0.01)));
+        }
     }
 
-    /// Reads what another program wrote.
+    /// The same behind the translations: after a while, what can be drawn again leaves the memory.
+    pub fn wait(&mut self, ctx: &Context) {
+        if self.watch.is_none() {
+            return;
+        }
+        let left = self.now + REST - ctx.input(|input| input.time);
+        if left > 0.0 {
+            ctx.request_repaint_after(Duration::from_secs_f64(left));
+            return;
+        }
+        self.watch = None;
+        self.stage = Stage::new(ctx, &self.stage.game);
+        self.thumbnails = Thumbnails::new(self.menus.len());
+        self.gallery.forget_thumbnails();
+    }
+
+    /// Whether something could not be done, and may be a little later.
+    fn can_try_again(&self) -> bool {
+        self.is_unread
+            || self.unsaved.is_some()
+            || self.stage.failure.as_ref().is_some_and(can_come_back)
+            || self.gallery.can_try_again()
+            || self.thumbnails.can_try_again()
+    }
+
+    /// Reads what another program wrote, and tries again what could not be done.
     fn look(&mut self) {
         self.looked = self.now;
         let (has_changed, result) = self.project.refresh();
@@ -605,6 +649,7 @@ impl Studio {
     }
 
     fn rank(&mut self) {
+        self.elsewhere = OnceCell::new();
         self.ranks = texts_of(&self.project, self.set).enumerate().map(|(rank, place)| (place, rank)).collect();
     }
 
@@ -625,9 +670,12 @@ impl Studio {
 
     /// How many texts the filter keeps outside of the set that is listed.
     pub fn wanted_elsewhere(&self) -> usize {
-        let all = (0..self.files.len()).flat_map(|file| places(&self.project, file));
-        let is_elsewhere = |place: &Place| !self.ranks.contains_key(place);
-        all.filter(|&place| is_elsewhere(&place) && self.is_wanted(self.set_of(place), place)).count()
+        let count = || {
+            let all = (0..self.files.len()).flat_map(|file| places(&self.project, file));
+            let is_elsewhere = |place: &Place| !self.ranks.contains_key(place);
+            all.filter(|&place| is_elsewhere(&place) && self.is_wanted(self.set_of(place), place)).count()
+        };
+        *self.elsewhere.get_or_init(count)
     }
 
     pub fn is_searching(&self) -> bool {
@@ -758,13 +806,15 @@ impl Studio {
 
     /// Changes a translation.
     pub fn write(&mut self, place: Place, translation: &str, is_draft: bool) {
+        let before = progress(&self.project, std::iter::once(place));
         if let Err(error) = self.project.write(place, translation, is_draft) {
             self.tell(Message::Failed(error));
         }
         for picture in self.project.pictures_with(place) {
             self.gallery.has_changed(picture);
         }
-        self.count_around(place);
+        self.count_again(place, before);
+        self.elsewhere = OnceCell::new();
         self.revision += 1;
         self.changed = Some(self.now);
     }
@@ -971,6 +1021,12 @@ impl Studio {
     pub fn is_drawn(&self) -> bool {
         self.stage.drawn == self.stage.asked && self.stage.asked > 0 && !self.stage.viewer.is_busy()
     }
+
+    /// How many times the files were looked at, unless the studio rests.
+    #[cfg(test)]
+    pub fn looks(&self) -> Option<u64> {
+        self.watch.as_ref().map(Watch::looks)
+    }
 }
 
 /// What the screen shows.
@@ -1093,6 +1149,15 @@ impl Stage {
             }
         }
         thumbnails
+    }
+}
+
+impl Progress {
+    /// Counts one of the texts again, which was at `before`.
+    fn replace(&mut self, before: Self, now: Self) {
+        self.coverage.translated = self.coverage.translated + now.coverage.translated - before.coverage.translated;
+        self.to_review = self.to_review + now.to_review - before.to_review;
+        self.wrong = self.wrong + now.wrong - before.wrong;
     }
 }
 

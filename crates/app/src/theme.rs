@@ -14,6 +14,8 @@ use egui_system_font_provider::SystemFontProvider;
 
 /// How long the controls take to change, in seconds.
 const MOTION: f32 = 0.12;
+/// How long the text cursor blinks after the last thing that someone did, in seconds.
+const BLINKING: f64 = 10.0;
 
 /// The wall behind the meter.
 pub const WALL_TOP: Color32 = Color32::from_rgb(9, 7, 6);
@@ -149,12 +151,26 @@ pub fn calm(ctx: &Context, is_wanted: bool) {
     ctx.all_styles_mut(|style| {
         style.animation_time = if is_wanted { 0.0 } else { MOTION };
         style.scroll_animation = if is_wanted { ScrollAnimation::none() } else { ScrollAnimation::default() };
-        style.visuals.text_cursor.blink = !is_wanted;
     });
 }
 
 pub fn is_calm(ctx: &Context) -> bool {
     ctx.data(|data| data.get_temp(Id::unique("calm"))).unwrap_or(false)
+}
+
+/// The text cursor stops blinking when nobody has done anything for a while. The window has nothing to draw then.
+pub fn rest_the_cursor(ui: &mut Ui) {
+    let (now, is_used) = ui.input(|input| (input.time, !input.events.is_empty()));
+    let last = ui.data_mut(|data| {
+        let last = data.get_temp_mut_or(Id::unique("last event"), now);
+        *last = if is_used { now } else { *last };
+        *last
+    });
+    let blinks = !is_calm(ui.ctx()) && now < last + BLINKING;
+    if ui.visuals().text_cursor.blink != blinks {
+        ui.ctx().all_styles_mut(|style| style.visuals.text_cursor.blink = blinks);
+        ui.set_style(ui.ctx().global_style());
+    }
 }
 
 /// How long a change takes, in seconds.

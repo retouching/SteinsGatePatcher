@@ -25,6 +25,7 @@ mod retouch;
 mod sc3;
 mod scene;
 mod screen;
+mod snapshot;
 mod steam;
 mod template;
 mod texts;
@@ -41,6 +42,7 @@ pub use progress::Progress;
 pub use project::{Document, Kept, Line, Menu, Original, Picture, Place, Project, Spot, find_words};
 pub use report::{Coverage, Problem, ProblemKind, Report};
 pub use screen::{Preview, Screen};
+pub use snapshot::Snapshot;
 pub use template::{create, unpack};
 pub use translation::{EXTENSION, Info, Location, find as find_translations};
 
