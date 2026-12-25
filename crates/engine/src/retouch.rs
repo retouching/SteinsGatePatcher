@@ -1,6 +1,6 @@
 //! Takes words out of a picture, and writes others in their place.
 
-use ab_glyph::{Font, FontArc, GlyphId, PxScale, ScaleFont, point};
+use ab_glyph::{Font, FontArc, GlyphId, OutlineCurve, OutlinedGlyph, Point, PxScale, ScaleFont, point};
 use serde::Deserialize;
 
 use crate::image::{Area, Image, blend};
@@ -307,22 +307,23 @@ fn sides(values: &[[f32; 4]], holes: &[bool], width: usize) -> f32 {
 
 /// Letters narrower than this are hard to read: below, they get smaller instead.
 const NARROWEST: f32 = 0.72;
+/// The same for the height of the accents of the capitals, and of the tails under the line.
+const FLATTEST: [f32; 2] = [0.65, 0.4];
 
 /// Writes words, as large as the official ones if there is room for them. The image is a part of the picture, and
 /// `corner` is its place.
 pub fn write(picture: &mut Image, corner: (i32, i32), place: &Place, look: &Look, text: &str, font: &FontArc) {
     let line = Line::fitted(place, look, text, font);
     let ink = line.ink(font);
-    let (left, bottom) = ink.start(place);
-    line.draw(font, picture, corner, (left - ink.left, bottom), look);
+    line.draw(font, picture, corner, ink.start(place), look);
 }
 
 /// Where the words go, as high as the official ones.
 pub fn area(place: &Place, look: &Look, text: &str, font: &FontArc) -> Area {
     let line = Line::fitted(place, look, text, font);
     let ink = line.ink(font);
-    let (left, bottom) = ink.start(place);
-    let top = bottom - line.scale.y * capital_height(font);
+    let (start, bottom) = ink.start(place);
+    let (left, top) = (start + ink.left, bottom - line.scale.y * capital_height(font));
     let [left, right, top, bottom] = [left, left + ink.width, top, bottom].map(|side| side.round() as i32);
     Area(left, top, right, bottom)
 }
@@ -342,6 +343,8 @@ fn capital_height(font: &FontArc) -> f32 {
 struct Line {
     letters: Vec<(GlyphId, f32)>,
     scale: PxScale,
+    /// Height of what is above the capitals and of what is under the line, compared with those of the font.
+    flat: [f32; 2],
 }
 
 /// Room that a line takes around the point where it starts, in pixels.
@@ -353,7 +356,8 @@ struct Ink {
 }
 
 impl Ink {
-    /// Where the letters start in their room: their left, and the line that they stand on.
+    /// Where the line starts: its left, and the height that the letters stand at. It is that of the official words,
+    /// so that the words of a menu stay on their lines.
     fn start(&self, place: &Place) -> (f32, f32) {
         let left = match place.align {
             Align::Left => place.at.0 as f32,
@@ -361,9 +365,7 @@ impl Ink {
             Align::Right => place.at.2 as f32 - self.width,
         };
         let left = left.min(place.room.2 as f32 - self.width).max(place.room.0 as f32);
-        // Tails and accents move the letters away from the edges.
-        let bottom = (place.at.3 as f32).min(place.room.3 as f32 - self.below).max(place.room.1 as f32 + self.above);
-        (left, bottom)
+        (left - self.left, (place.at.3 as f32).min(place.room.3 as f32 - self.below))
     }
 }
 
@@ -380,24 +382,50 @@ impl Line {
             x += scaled.h_advance(id);
             before = Some(id);
         }
-        Self { letters, scale }
+        Self { letters, scale, flat: [1.0; 2] }
     }
 
-    /// As high as the official words, or less when there is no room.
+    /// As high as the official words, or less when there is no room. The accents and the tails get flatter first: a
+    /// word that is not as high as those around it is what the eye sees.
     fn fitted(place: &Place, look: &Look, text: &str, font: &FontArc) -> Self {
-        let full = place.at.height() as f32 / capital_height(font);
+        let tall = place.at.height() as f32;
+        let full = tall / capital_height(font);
         let ink = Self::new(font, text, full, 1.0).ink(font);
-        let mut height = (place.room.height() as f32 / (ink.above + ink.below).max(1.0)).min(1.0);
+        let (over, under) = ((ink.above - tall).max(0.0), ink.below);
+        let room = [place.at.1 - place.room.1, place.room.3 - place.at.3].map(|room| room as f32);
+        let flat = [(over, 0), (under, 1)]
+            .map(|(needed, side)| if needed > room[side] { (room[side] / needed).max(FLATTEST[side]) } else { 1.0 });
+        let mut height = ((tall + room[0]) / (tall + over * flat[0])).min(1.0);
         let narrow = (place.room.width() as f32 / (ink.width * height)).min(look.stretch);
         height *= (narrow / NARROWEST).min(1.0);
-        Self::new(font, text, full * height, narrow.max(NARROWEST))
+        Self { flat, ..Self::new(font, text, full * height, narrow.max(NARROWEST)) }
+    }
+
+    /// The shape of a letter of the line.
+    fn outline(&self, font: &FontArc, id: GlyphId, position: Point) -> Option<OutlinedGlyph> {
+        let mut outline = font.outline(id)?;
+        let capital = capital_height(font) * font.height_unscaled();
+        let flatten = |point: &mut Point| {
+            point.y = match point.y {
+                over if over > capital => capital + (over - capital) * self.flat[0],
+                under if under < 0.0 => under * self.flat[1],
+                between => between,
+            };
+        };
+        let points = outline.curves.iter_mut().flat_map(|curve| match curve {
+            OutlineCurve::Line(a, b) => vec![a, b],
+            OutlineCurve::Quad(a, b, c) => vec![a, b, c],
+            OutlineCurve::Cubic(a, b, c, d) => vec![a, b, c, d],
+        });
+        points.chain([&mut outline.bounds.min, &mut outline.bounds.max]).for_each(flatten);
+        let factor = font.as_scaled(self.scale).scale_factor();
+        Some(OutlinedGlyph::new(id.with_scale_and_position(self.scale, position), outline, factor))
     }
 
     fn ink(&self, font: &FontArc) -> Ink {
-        let scaled = font.as_scaled(self.scale);
         let mut edges = [f32::MAX, f32::MIN, 0.0, 0.0];
         for &(id, x) in &self.letters {
-            if let Some(outline) = scaled.outline_glyph(id.with_scale_and_position(self.scale, point(x, 0.0))) {
+            if let Some(outline) = self.outline(font, id, point(x, 0.0)) {
                 let bounds = outline.px_bounds();
                 edges = [
                     edges[0].min(bounds.min.x),
@@ -414,7 +442,6 @@ impl Line {
     }
 
     fn draw(&self, font: &FontArc, picture: &mut Image, corner: (i32, i32), (left, bottom): (f32, f32), look: &Look) {
-        let scaled = font.as_scaled(self.scale);
         let ink = self.ink(font);
         let reach = look.halo.as_ref().map_or(0, Halo::reach) + 2;
         let area = Area(
@@ -427,8 +454,8 @@ impl Line {
         let (width, height) = (area.width(), area.height());
         let mut coverage = vec![0f32; width * height];
         for &(id, x) in &self.letters {
-            let glyph = id.with_scale_and_position(self.scale, point(left + x - area.0 as f32, bottom - area.1 as f32));
-            let Some(outline) = scaled.outline_glyph(glyph) else { continue };
+            let position = point(left + x - area.0 as f32, bottom - area.1 as f32);
+            let Some(outline) = self.outline(font, id, position) else { continue };
             let corner = outline.px_bounds().min;
             outline.draw(|x, y, covered| {
                 let (x, y) = (corner.x as i32 + x as i32, corner.y as i32 + y as i32);
@@ -574,6 +601,32 @@ mod tests {
         let mut picture = written(&empty, &place, &look, "WORDS");
         erase(&mut picture, (0, 0), &place, &look);
         assert!(picture.pixels.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 255));
+    }
+
+    /// The words of a menu have little room above and below them.
+    #[test]
+    fn the_words_of_a_menu_stay_on_their_line() {
+        let place = Place { room: Area(10, 27, 390, 57), ..place("START") };
+        // The line where the letters stand, and the top of the capitals, seen from their left half: the leg of the J,
+        // the tail of the Q and the accents are elsewhere.
+        let sides = |text: &str, look: &Look| {
+            let written = written(&striped(), &place, look, text);
+            let area = difference(&written, &striped(), 40).unwrap();
+            assert_eq!(area.shared(place.room), area, "{text} stays in its room");
+            let font = look.face.font();
+            let line = Line::fitted(&place, look, text, &font);
+            (line.ink(&font).start(&place).1, line.scale.y * capital_height(&font))
+        };
+        for face in [Face::SansBold, Face::SerifBold, Face::SerifLight] {
+            let look = Look { face, ..look() };
+            for text in ["START", "JOUER", "MUSIQUES", "FRANÇAIS"] {
+                let (line, height) = sides(text, &look);
+                assert!((line - 54.0).abs() < 1.5 && height > 23.9, "{text} in {face:?}: {line}, {height}");
+            }
+            // An accent needs more room than a tail: the word is a little smaller, on the same line.
+            let (line, height) = sides("VIDÉOS", &look);
+            assert!(line == 54.0 && (20.0..24.0).contains(&height), "{face:?}: {line}, {height}");
+        }
     }
 
     #[test]
