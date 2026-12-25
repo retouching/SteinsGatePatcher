@@ -250,5 +250,13 @@ impl View<'_> {
         if let Some(problem) = problem {
             ui.add(Label::new(theme::small(problem).color(theme::BAD)).wrap());
         }
+        if is_draft && !text.is_empty() {
+            let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::hover());
+            let review = within(ui, line.with_min_x(middle), |ui| widgets::toggle(ui, t.to_review(), true));
+            let review = review.accessible_name(format!("{}, {original}", t.to_review()));
+            if widgets::explain(review, t.accept_help()).clicked() {
+                self.studio.write(place, &text, false);
+            }
+        }
     }
 }

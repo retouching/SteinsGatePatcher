@@ -397,7 +397,7 @@ impl View<'_> {
             !input.consume_shortcut(&NEW_LINE) && input.consume_key(Modifiers::NONE, Key::Enter)
         };
         if response.has_focus() && ui.input_mut(is_next) {
-            self.studio.finish();
+            self.studio.step(true);
         }
     }
 
@@ -459,7 +459,7 @@ impl View<'_> {
             let kind = if is_done { Kind::Primary } else { Kind::Secondary };
             let next = theme::button_if(ui, !is_last, kind, t.next(), vec2(0.0, 36.0));
             if next.clicked() {
-                self.studio.finish();
+                self.studio.step(true);
             }
             let last = if self.studio.is_searching() { t.last_found() } else { t.last_text() };
             widgets::explain(next, if is_last { last } else { t.next_help() });

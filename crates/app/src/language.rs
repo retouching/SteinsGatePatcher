@@ -131,8 +131,10 @@ texts! {
     copy_original_help: "Puts the original in the field, for you to change.",
         "Met l’original dans le champ, à vous de le modifier.";
     insert_tag: "Insert this tag", "Insérer cette balise";
-    to_review_help: "The game keeps the original until you are done with this text.",
-        "Le jeu garde l’original tant que ce texte est à revoir.";
+    to_review_help: "The game keeps the original as long as this text is to review. Ctrl + Enter accepts it and goes to the next one.",
+        "Le jeu garde l’original tant que ce texte est à revoir. Ctrl + Entrée l’accepte et passe au suivant.";
+    accept_help: "The game keeps the original as long as this text is to review. A click accepts it.",
+        "Le jeu garde l’original tant que ce texte est à revoir. Un clic l’accepte.";
     write_first: "Write a translation first.", "Écrivez d’abord une traduction.";
     unreadable_file: "Unreadable file", "Fichier illisible";
     unreadable_file_help: "Repair it in a text editor. The studio will read it again.",

@@ -46,6 +46,7 @@ const NEXT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Ar
 const PREVIOUS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::ArrowUp);
 const SEARCH: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::F);
 const SAVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
+const ACCEPT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Enter);
 
 pub struct View<'a> {
     pub studio: &'a mut Studio,
@@ -252,6 +253,9 @@ impl View<'_> {
         }
         if pressed(&SAVE) {
             self.studio.save_and_tell();
+        }
+        if self.studio.tab == Tab::Texts && pressed(&ACCEPT) {
+            self.studio.accept();
         }
         if pressed(&SEARCH) {
             // The list is not on the large screen.

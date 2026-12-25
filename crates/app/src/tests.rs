@@ -433,6 +433,26 @@ fn a_form_says_what_it_lacks_and_loses_nothing() {
     assert_eq!(studio(&window).project.info().authors, ["Okabe", "Daru"]);
 }
 
+#[test]
+fn a_text_stays_to_review_until_it_is_accepted() {
+    let bench = Bench::new();
+    let mut window = open_the_studio(&bench, SCENE, USUAL);
+    write(&mut window, "J’ouvre.");
+    window.get_by_role_and_label(Role::CheckBox, "To review").click();
+    window.run_steps(2);
+    let is_draft = |window: &Harness<'_, App>, line| studio(window).project.line(Place { file: 0, line }).is_draft;
+    window.get_by_role_and_label(Role::MultilineTextInput, "Translation").focus();
+    press(&mut window, &[Key::Enter]);
+    assert_eq!(studio(&window).current.line, 2);
+    assert!(is_draft(&window, 1), "going on accepts nothing");
+    window.key_press_modifiers(Modifiers::COMMAND, Key::ArrowUp);
+    window.run_steps(2);
+    window.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
+    window.run_steps(2);
+    assert!(!is_draft(&window, 1));
+    assert_eq!(studio(&window).current.line, 2);
+}
+
 /// What a filter keeps can be in another file than the one on the screen.
 #[test]
 fn a_filter_goes_on_in_the_other_files() {
@@ -507,6 +527,22 @@ fn does_not_close_over_texts_that_cannot_be_saved() {
     assert!(window.state().dialog.is_none());
     let scene = String::from_utf8(bench.folder.read("Esperanto/text/story/SG00_01.po")).unwrap();
     assert!(scene.contains("msgstr \"J’ouvre.\""));
+}
+
+#[test]
+fn the_words_of_a_picture_are_accepted_next_to_it() {
+    let bench = Bench::new();
+    let mut window = open_the_studio(&bench, SCENE, USUAL);
+    let studio = window.state_mut().studio.as_mut().unwrap();
+    let word = studio.project.words_in("system/SIGN")[0];
+    studio.write(word, "Mot", true);
+    let original = studio.project.original(word).text.to_owned();
+    click(&mut window, "Pictures");
+    wait_for_the_studio(&mut window);
+    click(&mut window, "SIGN, 0 of 2 translated");
+    window.get_by_role_and_label(Role::CheckBox, &format!("To review, {original}")).click();
+    window.run_steps(3);
+    window.get_by_label("SIGN, 1 of 2 translated");
 }
 
 /// During the work, what would be in its way is out of use, and the rest is not.

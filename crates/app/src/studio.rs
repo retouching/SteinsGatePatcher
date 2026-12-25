@@ -442,8 +442,8 @@ impl Studio {
         self.changed = Some(self.now);
     }
 
-    /// The current text is good: on to the next one.
-    pub fn finish(&mut self) {
+    /// The current text is good, even if it was to be reviewed: on to the next one.
+    pub fn accept(&mut self) {
         let line = self.project.line(self.current);
         if line.is_draft {
             let translation = line.translation.clone();
