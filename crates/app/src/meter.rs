@@ -161,8 +161,10 @@ impl Meter {
             let margin = vec2(nixie::MARGIN, nixie::MARGIN) * glass;
             let rect = Rect::from_min_size(origin - margin, vec2(1.0, nixie::HEIGHT) * glass + 2.0 * margin);
             image(&pictures.back, rect, Color32::WHITE);
-            for &(symbol, light) in lit.iter().flatten() {
-                image(&pictures.symbols[symbol], rect, tint(light));
+            // Two digits that replace each other keep the color and the light of the tube: it must not flash.
+            let whole = brightness(lit);
+            for &(symbol, light) in lit.iter().flatten().filter(|(_, light)| *light > 0.0) {
+                image(&pictures.symbols[symbol], rect, tint(whole).gamma_multiply(light / whole));
             }
             image(&pictures.front, rect, Color32::WHITE);
             image(&pictures.spill, rect, Color32::WHITE.gamma_multiply(brightness(lit) * strength_of(lit)));
@@ -324,7 +326,7 @@ impl Pictures {
     }
 }
 
-/// Color of a symbol for its light: a weak wire is dark orange. The yellow would become green.
+/// Color of the wires of a tube for its light: a weak wire is dark orange. The yellow would become green.
 fn tint(light: f32) -> Color32 {
     let [red, green, blue] = [0.36, 1.24, 2.07].map(|fall| (light.powf(fall) * 255.0).round() as u8);
     Color32::from_rgb(red, green, blue)
