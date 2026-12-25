@@ -453,23 +453,26 @@ impl App {
     /// Takes what the computer holds into account, and keeps something selected.
     fn show_found(&mut self, found: Found) {
         let is_listed = |location: &Location| found.translations.iter().any(|(listed, _)| listed == location);
-        let installed = match &found.state {
-            State::Translated(installed) | State::Incomplete(Some(installed)) => Some(&installed.translation),
-            _ => None,
-        };
-        let first = |wanted: &dyn Fn(&Location, Option<&Info>) -> bool| {
-            let mut list = found.translations.iter().map(|(location, info)| (location, info.as_ref().ok()));
-            list.find(|(location, info)| wanted(location, *info)).map(|(location, _)| location.clone())
+        let list = || found.translations.iter();
+        // What is in the game, then another state of it, another version of it, or something that can be read.
+        let distance = |(location, info): &&(Location, Result<Info, Error>)| {
+            let Ok(info) = info else { return 4 };
+            match installed(&found.state) {
+                Some(other) if other.translation == *info && other.source.as_ref() == Some(&location.path) => 0,
+                Some(other) if is_same_version(info, &other.translation) => 1,
+                Some(other) if is_same(info, &other.translation) => 2,
+                _ => 3,
+            }
         };
         // What came after this look began is for the next one.
         let is_late = self.stale;
         let added = self.added.take_if(|_| !is_late);
         self.selected = added
-            .and_then(|path| first(&|location, _| location.path.starts_with(&path)))
+            .and_then(|path| {
+                list().map(|(location, _)| location).find(|location| location.path.starts_with(&path)).cloned()
+            })
             .or_else(|| self.selected.take().filter(is_listed))
-            .or_else(|| first(&|_, info| info.zip(installed).is_some_and(|(info, other)| is_same_version(info, other))))
-            .or_else(|| first(&|_, info| info.zip(installed).is_some_and(|(info, other)| is_same(info, other))))
-            .or_else(|| first(&|_, _| true));
+            .or_else(|| list().min_by_key(distance).map(|(location, _)| location.clone()));
         self.reports.retain(|location, _| is_listed(location));
         // What kept a check from ending may be gone.
         let is_done = |location: &Location| matches!(self.reports.get(location), Some(Ok(_)));
