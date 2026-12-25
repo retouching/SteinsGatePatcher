@@ -71,7 +71,8 @@ impl View<'_> {
     /// The pictures of the list, as the menus are shown.
     fn picture_cards(&mut self, ui: &mut Ui) {
         let id = Id::unique("pictures");
-        let takes_focus = std::mem::take(&mut self.studio.takes_focus);
+        // A dialog keeps the keyboard as long as it is there.
+        let takes_focus = !self.is_behind && std::mem::take(&mut self.studio.takes_focus);
         if let Some(why) = self.why_no_picture() {
             self.no_picture(ui, &why);
             // The filter can have emptied the list, and what is not drawn cannot keep the keyboard.

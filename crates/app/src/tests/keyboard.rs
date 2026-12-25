@@ -1,6 +1,7 @@
 //! What someone does without a mouse, or with one hand on the keyboard.
 
 use super::*;
+use crate::language;
 
 /// What Tab comes on, from the control that has the keyboard and back to it. Shift goes the other way.
 #[track_caller]
@@ -47,6 +48,44 @@ fn tab_goes_round_every_control() {
     assert_eq!(stops(&mut window), [&text[..], &bar, &list].concat());
     choose_in_the_menu(&mut window, "Notes…");
     assert_eq!(stops(&mut window).len(), 2, "the notes, and the button that closes them");
+}
+
+/// What a control says shows over something else, for the keyboard only.
+#[test]
+fn the_words_of_a_control_are_never_in_the_way() {
+    let bench = Bench::new();
+    let translation = testing::translation(&bench.folder, "Esperanto", SCENE);
+    let mut window = open(bench.app(Language::English, vec![translation.path]), USUAL, true);
+    settle(&mut window);
+    // It is always on the line of the button too.
+    let folder = language::short(bench.game.root());
+    let edit = window.get_by_label("Edit the texts").rect().center();
+    window.hover_at(edit);
+    window.run_steps(2);
+    let come = |window: &mut Harness<'_, App>| {
+        window.get_by_label("Install").focus();
+        press(window, &[Key::Tab]);
+        assert_eq!(focused(window), "Change the game folder…");
+        assert_eq!(shows(window, &folder), 2);
+    };
+    come(&mut window);
+    press(&mut window, &[Key::Escape]);
+    assert_eq!(shows(&window, &folder), 1, "after Escape");
+    come(&mut window);
+    window.hover_at(edit + vec2(1.0, 0.0));
+    window.run_steps(2);
+    assert_eq!(shows(&window, &folder), 1, "once the mouse moves");
+
+    come(&mut window);
+    let words = places_of(&window, &folder);
+    assert!(words.iter().any(|words| words.contains(edit)), "{edit:?} is not under {words:?}");
+    for pressed in [true, false] {
+        let (button, modifiers) = (PointerButton::Primary, Modifiers::NONE);
+        window.event(Event::PointerButton { pos: edit + vec2(1.0, 0.0), button, pressed, modifiers });
+        window.run_steps(2);
+    }
+    wait_for_the_studio(&mut window);
+    assert!(window.state().is_in_studio, "the click went to the words");
 }
 
 /// Enter does nothing on the list of the translations. On the main button, it would change the game.

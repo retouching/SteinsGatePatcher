@@ -208,6 +208,8 @@ pub struct Studio {
     now: f64,
     /// When the last change that is not saved was made.
     changed: Option<f64>,
+    /// The text that was written last.
+    pub typed: Option<Place>,
     /// When the files were last read.
     looked: f64,
     /// Nothing while the studio rests behind the translations.
@@ -258,6 +260,7 @@ impl Studio {
             revision: 0,
             now,
             changed: None,
+            typed: None,
             looked: now,
             watch: None,
         };
@@ -557,6 +560,11 @@ impl Studio {
         self.refusal().is_some()
     }
 
+    /// Whether someone was writing an instant ago.
+    pub fn is_typing(&self) -> bool {
+        self.changed.is_some()
+    }
+
     pub fn is_saved(&self) -> bool {
         !self.project.is_changed() && !self.has_unsaved_details() && !self.has_unsaved_notes()
     }
@@ -694,15 +702,20 @@ impl Studio {
         }
     }
 
-    /// Goes to a place in a section. The keyboard goes to the translation, or to the list if it is open.
+    /// Goes to a place in a section.
     fn stand_at(&mut self, section: Section, stop: Stop) {
         self.part = Part::Texts(section);
         (self.set, self.current, self.screen) = (stop.set, stop.current, stop.screen);
         (self.is_choosing, self.was_choosing) = (stop.is_choosing, false);
-        self.takes_focus = !self.is_choosing;
-        self.is_list_waiting = self.is_choosing;
+        self.take_the_keyboard();
         self.open_chapter = self.chapter();
         self.list();
+    }
+
+    /// The keyboard goes to the translation, or to the list if it is open.
+    pub fn take_the_keyboard(&mut self) {
+        self.takes_focus = !self.is_choosing;
+        self.is_list_waiting = self.is_choosing;
     }
 
     /// The next part, or the previous one.
@@ -924,7 +937,7 @@ impl Studio {
         self.count_again(place, before);
         self.elsewhere = OnceCell::new();
         self.revision += 1;
-        self.changed = Some(self.now);
+        (self.changed, self.typed) = (Some(self.now), Some(place));
     }
 
     /// The current text is good, even if it was to be reviewed: on to the next one.

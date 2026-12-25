@@ -75,7 +75,7 @@ impl View<'_> {
         let grid = Grid { id, name: self.title_of_the_list(), count: sets.len(), current, is_away };
         let done = grid.show(ui, |ui, at, place| self.card(ui, id, place, sets[at]));
         // Once the list is there: the click that opened it would take the keyboard away from it.
-        if std::mem::take(&mut self.studio.is_list_waiting) {
+        if !self.is_behind && std::mem::take(&mut self.studio.is_list_waiting) {
             ui.memory_mut(|memory| memory.request_focus(id));
         }
         if let Some(at) = done.opened {

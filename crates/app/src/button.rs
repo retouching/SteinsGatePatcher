@@ -108,10 +108,6 @@ impl<'a> Button<'a> {
         Self { reason, ..self }
     }
 
-    pub fn label(&self) -> &'a str {
-        self.label
-    }
-
     pub fn is_main(&self) -> bool {
         self.is_main
     }

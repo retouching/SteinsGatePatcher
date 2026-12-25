@@ -186,10 +186,10 @@ fn choose_in_the_menu(window: &mut Harness<'_, App>, label: &str) {
     click(window, label);
 }
 
-/// Whether the window says these words to the people who listen to it.
+/// Whether the window says these words to the people who listen to it. What a dialog covers says nothing.
 fn tells(window: &Harness<'_, App>, words: &str) -> bool {
     let is_told = |node: &AccessKitNode<'_>| {
-        node.role() == Role::Status && node.label().is_some_and(|label| label.contains(words))
+        node.role() == Role::Status && !node.is_hidden() && node.label().is_some_and(|label| label.contains(words))
     };
     window.query_all_by(is_told).count() == 1
 }
@@ -796,7 +796,7 @@ fn leaves_an_unreadable_file_alone() {
     studio.open_set(Set::File(0));
     window.run_steps(3);
     assert!(window.query_all_by_label("Unreadable file").count() > 0);
-    window.get_by_label_contains("lacks a quote");
+    assert!(tells(&window, "lacks a quote"));
     window.get_by_label_contains("SG00_01.po:2");
     assert!(window.query_by_role(Role::MultilineTextInput).is_none(), "nothing can be written over it");
     // The keyboard goes along the texts, and on the button if a filter keeps none of them.

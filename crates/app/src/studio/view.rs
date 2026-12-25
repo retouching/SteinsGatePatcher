@@ -6,9 +6,9 @@ use std::sync::Arc;
 use eframe::egui::emath::GuiRounding;
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{
-    Align, Color32, CursorIcon, FontId, Galley, Id, Key, KeyboardShortcut, Label, Layout, Modifiers, Rect, RectAlign,
-    Response, Role, ScrollArea, Sense, Shadow, Shape, Stroke, StrokeKind, TextStyle, Ui, UiBuilder, Vec2, WidgetInfo,
-    WidgetText, pos2, vec2,
+    Align, Area, Color32, CursorIcon, FontId, Frame, Galley, Id, Key, KeyboardShortcut, Label, Layout, Margin,
+    Modifiers, Order, Rect, RectAlign, Response, Role, ScrollArea, Sense, Shadow, Shape, Stroke, StrokeKind, TextStyle,
+    Ui, UiBuilder, Vec2, WidgetInfo, WidgetText, pos2, vec2,
 };
 use eframe::epaint::RectShape;
 use sgp_engine::Place;
@@ -207,20 +207,33 @@ impl View<'_> {
             self.shortcuts(ui);
         }
         let area = area.shrink2(vec2(SIDE, GAP + 2.0));
-        let (screen, room) = if self.studio.is_large {
+        self.say_what_is_wrong(ui);
+        if self.studio.is_large {
             let screen = self.screen(ui, area);
-            (screen, screen)
-        } else {
-            let (list, rest) = area.split_left_right_at_x((area.left() + width_of_the_list(area)).round());
-            theme::well(ui.painter(), list);
-            within_color(ui, list, theme::WELL, |ui| self.browser(ui));
-            let rest = rest.with_min_x(rest.left() + GAP);
-            (self.workspace(ui, rest), rest)
-        };
-        if self.studio.is_telling() {
-            // The screen of a low window is too narrow for words.
-            self.message(ui, Rect::from_x_y_ranges(room.x_range(), screen.y_range()).shrink(BEZEL + GAP));
+            if self.studio.is_telling() {
+                self.message(ui, screen.shrink(BEZEL + GAP));
+            }
+            return;
         }
+        let (list, rest) = area.split_left_right_at_x((area.left() + width_of_the_list(area)).round());
+        theme::well(ui.painter(), list);
+        within_color(ui, list, theme::WELL, |ui| self.browser(ui));
+        self.workspace(ui, rest.with_min_x(rest.left() + GAP));
+    }
+
+    /// Tells what is wrong with the text that was written last, once someone has stopped writing it or has left it.
+    fn say_what_is_wrong(&self, ui: &Ui) {
+        let (t, studio) = (self.t, &*self.studio);
+        let current = if self.is_on_texts() { Some(studio.current) } else { studio.gallery.word };
+        let written = studio.typed.filter(|&place| !studio.is_typing() || Some(place) != current);
+        let problem = written.and_then(|place| Some((place, studio.project.line(place).problem.as_ref()?)));
+        let words = problem.map_or_default(|(place, problem)| match studio.number(place) {
+            (1.., _) if Some(place) != current => {
+                format!("{} {}{} {}", t.text(), studio.number(place).0, t.colon(), t.problem(problem))
+            }
+            _ => t.problem(problem),
+        });
+        widgets::announce(ui, "problem", &words, false);
     }
 
     /// The words of a message, and what its button does.
@@ -264,7 +277,7 @@ impl View<'_> {
         widgets::announce(ui, &format!("message {}", self.studio.told), &said, is_bad);
         let background = ui.painter().add(Shape::Noop);
         let mut is_closed = !self.is_behind && ui.input(|input| input.key_pressed(Key::Escape));
-        let content = Rect::from_min_max(area.min + vec2(14.0, 5.0), pos2(area.right() - 6.0, area.bottom()));
+        let margin = Margin { left: 14, right: 6, top: 5, bottom: 5 };
         let mut wanted = None;
         let mut offer = |ui: &mut Ui, answer: &mut Option<(&str, Answer)>| {
             if let Some((label, answer)) = answer.take()
@@ -273,9 +286,7 @@ impl View<'_> {
                 wanted = Some(answer);
             }
         };
-        // The clicks on it are not for the screen that is under it.
-        let builder = UiBuilder::new().max_rect(content).sense(Sense::CLICK);
-        let bottom = ui.scope_builder(builder, |ui| {
+        let content = |ui: &mut Ui| {
             ui.spacing_mut().item_spacing.y = 3.0;
             // The title, its button and the cross, then the rest on all the width.
             let line = vec2(ui.available_width(), button::HEIGHT);
@@ -304,9 +315,11 @@ impl View<'_> {
                 offer(ui, &mut answer);
                 ui.add_space(3.0);
             }
-            ui.min_rect().bottom()
-        });
-        let rect = area.with_max_y(bottom.inner + 5.0);
+        };
+        // The clicks on it are not for what is under it.
+        let builder = UiBuilder::new().max_rect(area).sense(Sense::CLICK);
+        let whole = ui.scope_builder(builder, |ui| Frame::new().inner_margin(margin).show(ui, content));
+        let rect = area.with_max_y(whole.response.rect.bottom());
         let (fill, edge) = match is_bad {
             false => (theme::CASE_TOP, theme::CASE_EDGE),
             true => (theme::BAD_BACK, theme::BAD.gamma_multiply(0.45)),
@@ -389,8 +402,8 @@ impl View<'_> {
         }
     }
 
-    /// The screen, and what goes under it. Returns where the screen is.
-    fn workspace(&mut self, ui: &mut Ui, area: Rect) -> Rect {
+    /// The screen, and what goes under it.
+    fn workspace(&mut self, ui: &mut Ui, area: Rect) {
         let widest = (area.width() - 2.0 * BEZEL) / self.shape_of_the_screen() + 2.0 * BEZEL;
         let height = if !self.studio.has_screen() {
             BAND
@@ -405,12 +418,19 @@ impl View<'_> {
         };
         let (screen, rest) = area.split_top_bottom_at_y((area.top() + height).round());
         let screen = self.screen(ui, screen);
+        if self.studio.is_telling() {
+            // Before the texts for the keyboard, and over them for the eye. The screen of a low window is too narrow for
+            // words.
+            let place = Rect::from_x_y_ranges(area.x_range(), screen.y_range()).shrink(BEZEL + GAP);
+            let front = Area::new(Id::unique("message")).order(Order::Middle).fixed_pos(place.min).constrain(false);
+            let front = front.accessibility_parent(ui.unique_id());
+            front.show(ui.ctx(), |ui| within(ui, place, |ui| self.message(ui, place)));
+        }
         let rest = rest.with_min_y(rest.top() + 8.0);
         match self.studio.part {
             Part::Texts(_) => self.editor(ui, rest),
             Part::Pictures => self.picture_panel(ui, rest),
         }
-        screen
     }
 
     /// Width of the screen compared with its height: that of the game, or that of a picture.

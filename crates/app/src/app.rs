@@ -710,7 +710,7 @@ impl App {
     pub fn give_back_the_keyboard(&mut self, ctx: &Context) {
         let Some(opener) = self.opener.take() else { return };
         match self.open_studio() {
-            Some(studio) if studio.part != Part::Pictures => studio.takes_focus = true,
+            Some(studio) if studio.part != Part::Pictures => studio.take_the_keyboard(),
             _ => ctx.memory_mut(|memory| memory.request_focus(opener)),
         }
     }

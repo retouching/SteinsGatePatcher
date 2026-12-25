@@ -6,7 +6,8 @@ use eframe::egui::style::{ScrollAnimation, ScrollStyle};
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{
     self, Color32, Context, CornerRadius, CursorIcon, Event, FallbackRequest, FontData, FontDefinitions, FontFamily,
-    FontId, FontProvider, Id, Painter, Pos2, Rect, Response, RichText, Shape, Stroke, TextStyle, Ui, Vec2, pos2, vec2,
+    FontId, FontProvider, Id, Key, Painter, Pos2, Rect, Response, RichText, Shape, Stroke, TextStyle, Ui, Vec2, pos2,
+    vec2,
 };
 use egui_system_font_provider::SystemFontProvider;
 
@@ -271,14 +272,24 @@ pub fn follow_the_keyboard(ui: &Ui, id: Id, area: Rect) {
     }
 }
 
+/// Whether what a control says can show next to it, for the keyboard. This covers something else: Escape and the mouse
+/// take it away until the next key.
+pub fn are_words_wanted(ctx: &Context) -> bool {
+    ctx.data(|data| data.get_temp(words_for_the_keyboard())).unwrap_or(false)
+}
+
 /// Remembers whether the keyboard was used last. A click gives the focus to a control too, and needs no outline.
 pub fn notice_the_keyboard(ctx: &Context) {
-    let is_used = ctx.input(|input| {
+    let (is_used, are_wanted) = ctx.input(|input| {
         let is_key =
             |event: &Event| matches!(event, Event::Key { pressed: true, .. } | Event::AccessKitActionRequest(_));
         let is_typing = input.events.iter().any(is_key);
-        (is_typing || input.pointer.any_pressed()).then_some(is_typing)
+        let is_away = input.key_pressed(Key::Escape) || input.pointer.delta() != Vec2::ZERO;
+        ((is_typing || input.pointer.any_pressed()).then_some(is_typing), (is_typing || is_away).then_some(!is_away))
     });
+    if let Some(are_wanted) = are_wanted {
+        ctx.data_mut(|data| data.insert_temp(words_for_the_keyboard(), are_wanted));
+    }
     if let Some(is_used) = is_used {
         ctx.data_mut(|data| {
             data.insert_temp(keyboard(), is_used);
@@ -291,6 +302,10 @@ pub fn notice_the_keyboard(ctx: &Context) {
 
 fn keyboard() -> Id {
     Id::unique("keyboard")
+}
+
+fn words_for_the_keyboard() -> Id {
+    Id::unique("words for the keyboard")
 }
 
 /// Where the last control that the keyboard came on leaves its id.

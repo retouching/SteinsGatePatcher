@@ -244,7 +244,11 @@ impl View<'_> {
         let right = panels.with_min_x(column(panels));
         self.editor_header(ui, header);
         self.original(ui, panels.with_max_x(right.left() - 10.0));
-        match self.studio.project.documents()[self.studio.current.file].error.clone() {
+        let error = self.studio.project.documents()[self.studio.current.file].error.clone();
+        let t = self.t;
+        let words = error.as_ref().map(|(_, problem)| format!("{}. {}", t.unreadable_file(), t.problem(problem)));
+        widgets::announce(ui, "unreadable", &words.unwrap_or_default(), false);
+        match error {
             Some((line, problem)) => self.unreadable_file(ui, [right, footer], line, &problem),
             None => {
                 self.translation(ui, right);
@@ -369,7 +373,8 @@ impl View<'_> {
         let response = response.accessible_name(self.t.translation());
         ui.ctx().accesskit_node_builder(response.id, |node| node.set_description(about));
         widgets::edge_of_a_field(ui, area, theme::PANEL, &response, is_wrong);
-        if std::mem::take(&mut self.studio.takes_focus) {
+        // A dialog keeps the keyboard as long as it is there.
+        if !self.is_behind && std::mem::take(&mut self.studio.takes_focus) {
             response.request_focus();
         }
         if response.changed() {
@@ -416,7 +421,7 @@ impl View<'_> {
                 button::at_the_end(ui, open.width(ui));
                 let open = ui.add(open);
                 // There is no field for the keyboard: it goes on along the texts, if they are in the list.
-                if std::mem::take(&mut self.studio.takes_focus) {
+                if !self.is_behind && std::mem::take(&mut self.studio.takes_focus) {
                     let has_rows = !self.studio.is_choosing && !self.studio.rows.is_empty();
                     let place = if has_rows { list_id() } else { open.id };
                     ui.memory_mut(|memory| memory.request_focus(place));

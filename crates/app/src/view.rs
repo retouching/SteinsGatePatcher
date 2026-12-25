@@ -3,6 +3,7 @@
 use std::cmp::Ordering;
 use std::time::Duration;
 
+use eframe::egui::accesskit::Node;
 use eframe::egui::emath::easing;
 use eframe::egui::text::{LayoutJob, TextWrapping};
 use eframe::egui::{
@@ -114,6 +115,10 @@ impl App {
         });
         // Escape closes what is in front, one thing at a time.
         let is_behind = self.dialog.is_some() || Popup::is_any_open(ui.ctx());
+        if self.dialog.is_some() {
+            // Nothing can be used there: the people who listen to the window only hear the dialog.
+            ui.ctx().accesskit_node_builder(ui.unique_id(), Node::set_hidden);
+        }
         let mut actions = if let Some(studio) = self.open_studio() {
             let mut view = studio::View { studio, t, way, is_behind, actions: Vec::new() };
             view.bar(ui, wall);
@@ -442,9 +447,10 @@ impl View<'_> {
                 ui.spacing_mut().item_spacing.y = ROW_GAP;
                 for (number, (location, info)) in list.iter().enumerate() {
                     let name = info.as_ref().map_or_else(|_| location.name(), |info| info.name.clone());
-                    let row = row(ui, &name, &self.line_about(location, info), selected == Some(number));
+                    let (row, whole) = row(ui, &name, &self.line_about(location, info), selected == Some(number));
                     if selected == Some(number) {
                         group.mark(ui, &row, theme::INSIDE);
+                        whole.inspect(|words| group.explain(&row, words));
                     }
                     if moved == Some(number) || row.clicked() || is_new && selected == Some(number) {
                         row.scroll_to_me(None);
@@ -687,6 +693,8 @@ impl View<'_> {
             });
         }
         within(ui, right, |ui| ui.with_layout(line, |ui| self.button(ui, about, Action::About)));
+        let news = app.update.next().and_then(|_| t.update_state(&app.update)).unwrap_or_default();
+        widgets::announce(ui, "new version", &news, false);
         let area = right.with_min_x(right.right() - words);
         if let Some(language) = within(ui, area, |ui| widgets::choice(ui, area, t.window_language(), t, &languages)) {
             self.actions.push(Action::Speak(language));
@@ -702,8 +710,9 @@ impl View<'_> {
         let response = if button.is_main() {
             main_button(ui, button)
         } else {
-            // A button that takes the place of another one does not take its keyboard.
-            ui.push_id(button.label(), |ui| ui.add(button)).inner
+            // A button that takes the place of another one does not take its keyboard. Its words are not what it is:
+            // they change with the language of the window.
+            ui.push_id(std::mem::discriminant(&action), |ui| ui.add(button)).inner
         };
         if is_one_click(&response) {
             self.actions.push(action);
@@ -756,8 +765,8 @@ struct Line {
     lamp: Option<bool>,
 }
 
-/// One line of the list of translations.
-fn row(ui: &mut Ui, name: &str, line: &Line, is_selected: bool) -> Response {
+/// One line of the list of translations, and all its words if some of them are cut.
+fn row(ui: &mut Ui, name: &str, line: &Line, is_selected: bool) -> (Response, Option<String>) {
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::CLICK);
     let words = format!("{name}, {}", line.text);
     widgets::is_an_option(&response, Role::ListBoxOption, &words, is_selected);
@@ -773,7 +782,12 @@ fn row(ui: &mut Ui, name: &str, line: &Line, is_selected: bool) -> Response {
         is_cut |= text.elided;
         ui.painter().galley(rect.min + vec2(12.0, y - text.size().y / 2.0), text, theme::TEXT);
     }
-    if is_cut { response.on_hover_ui(|ui| _ = ui.label(format!("{name}\n{}", line.text))) } else { response }
+    let whole = is_cut.then(|| format!("{name}\n{}", line.text));
+    let response = match &whole {
+        Some(words) => response.on_hover_ui(|ui| _ = ui.label(words)),
+        None => response,
+    };
+    (response, whole)
 }
 
 /// Whether two translations of the list are the same version of the same one, and both files or both drafts: only

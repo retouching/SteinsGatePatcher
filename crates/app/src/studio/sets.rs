@@ -2,7 +2,7 @@
 
 use eframe::egui::{
     Align, Color32, FontId, Id, Pos2, Rect, Response, RichText, Role, ScrollArea, Sense, Stroke, TextStyle,
-    TextWrapMode, Ui, Vec2, WidgetInfo, WidgetText, pos2, vec2,
+    TextWrapMode, Ui, UiBuilder, Vec2, WidgetInfo, WidgetText, pos2, vec2,
 };
 
 use super::view::{View, is_low};
@@ -47,22 +47,23 @@ impl View<'_> {
     pub(super) fn header(&mut self, ui: &mut Ui, area: Rect) {
         let (t, set, is_choosing) = (self.t, self.studio.set, self.studio.is_choosing);
         let mut line = area;
-        let is_back = if is_choosing {
-            false
+        let back = if is_choosing {
+            None
         } else if is_low(ui) {
             // The arrow alone, in front of the title and of what is under it.
             let place = Rect::from_min_size(line.min, Vec2::splat(button::HEIGHT));
             line.min.x = place.right() + 4.0;
-            within(ui, place, |ui| ui.add(Button::icon(Icon::Back, self.title_of_the_list()))).clicked()
+            Some(within(ui, place, |ui| ui.add(Button::icon(Icon::Back, self.title_of_the_list()))))
         } else {
             let place = line.with_max_y(line.top() + button::HEIGHT);
             line.min.y += BACK;
-            let back = within(ui, place, |ui| ui.add(Button::back(self.title_of_the_list())));
-            if ui.data_mut(|data| data.remove_temp::<bool>(way_back())).is_some() {
-                back.request_focus();
-            }
-            back.clicked()
+            Some(within(ui, place, |ui| ui.add(Button::back(self.title_of_the_list()))))
         };
+        if let Some(back) = &back
+            && ui.data_mut(|data| data.remove_temp::<bool>(way_back())).is_some()
+        {
+            back.request_focus();
+        }
         let line = line.shrink2(vec2(8.0, 0.0));
         let (title, detail) = match set {
             _ if is_choosing => (self.title_of_the_list().to_owned(), String::new()),
@@ -105,7 +106,7 @@ impl View<'_> {
         });
         let rail = Rect::from_x_y_ranges(line.left()..=line.right() - width - 10.0, middle - 3.0..=middle + 3.0);
         within(ui, rail, |ui| theme::gauge(ui, rail.size(), share as f32));
-        if is_back {
+        if back.is_some_and(|back| back.clicked()) {
             self.studio.choose();
         }
     }
@@ -114,10 +115,12 @@ impl View<'_> {
     pub(super) fn files(&mut self, ui: &mut Ui) {
         let t = self.t;
         let (mut chosen, mut toggled) = (None, None);
-        let is_waiting = std::mem::take(&mut self.studio.is_list_waiting);
+        let is_waiting = !self.is_behind && std::mem::take(&mut self.studio.is_list_waiting);
         let is_away = std::mem::take(&mut self.studio.is_away);
+        let has_opened = ui.data_mut(|data| data.remove_temp::<bool>(opened_chapter())).is_some();
         let area = widgets::whole_rows(ui.max_rect(), ENTRY + ENTRY_GAP);
-        within(ui, area, |ui| {
+        let tree = UiBuilder::new().max_rect(area).accessibility_role(Role::Tree);
+        ui.scope_builder(tree.accessibility_label(self.title_of_the_list()), |ui| {
             ScrollArea::vertical().auto_shrink(false).id_salt("files").show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = ENTRY_GAP;
                 let studio = &*self.studio;
@@ -125,7 +128,8 @@ impl View<'_> {
                     let is_current = studio.set == Set::File(file);
                     let state = (!studio.is_unreadable(file)).then(|| studio.progress_of(Set::File(file)));
                     let name = t.file(&studio.project.documents()[file].name);
-                    let entry = Entry { name, state, is_inside, is_current, is_open: None }.show(ui, t);
+                    let entry = Entry { name, state, is_inside, is_current, is_open: None };
+                    let entry = entry.show(ui, t, ("file", file));
                     if is_current && is_waiting {
                         entry.request_focus();
                     }
@@ -149,8 +153,16 @@ impl View<'_> {
                         is_current: false,
                         is_open: Some(is_open),
                     };
-                    if is_one_click(&entry.show(ui, t)) {
+                    let entry = entry.show(ui, t, ("chapter", number));
+                    if is_one_click(&entry) {
                         toggled = Some((!is_open).then_some(number));
+                    }
+                    if is_open && has_opened {
+                        // With as many of its files as there is room for. The chapter that closed can have moved it away.
+                        let files = chapter.files.len() as f32 * (ENTRY + ENTRY_GAP);
+                        let height = (ENTRY + files).min(area.height() - 2.0 * ENTRY_GAP);
+                        let whole = Rect::from_min_size(entry.rect.min, vec2(entry.rect.width(), height));
+                        ui.scroll_to_rect(whole, None);
                     }
                     chapter.files.iter().filter(|_| is_open).for_each(|&file| one(ui, file, true));
                 }
@@ -158,6 +170,7 @@ impl View<'_> {
         });
         if let Some(open) = toggled {
             self.studio.open_chapter = open;
+            ui.data_mut(|data| data.insert_temp(opened_chapter(), true));
         }
         if let Some(set) = chosen {
             self.studio.open_set(set);
@@ -168,6 +181,11 @@ impl View<'_> {
 /// Where someone who has just closed the list of files or of menus asks for the keyboard on the button that opens it.
 pub(super) fn way_back() -> Id {
     Id::unique("way back")
+}
+
+/// Where someone who has just opened a chapter asks for its files to come into view.
+fn opened_chapter() -> Id {
+    Id::unique("opened chapter")
 }
 
 /// Height of the line under a picture that tells how far it is.
@@ -236,18 +254,23 @@ struct Entry {
 }
 
 impl Entry {
-    /// The name on the left. On the right, what is left to look at, then the translated part.
-    fn show(self, ui: &mut Ui, t: Language) -> Response {
+    /// The name on the left. On the right, what is left to look at, then the translated part. The `key` tells it from
+    /// the others wherever it is: the keyboard stays on it when a chapter opens above.
+    fn show(self, ui: &mut Ui, t: Language, key: (&str, usize)) -> Response {
         const GAP: f32 = 12.0;
         let Self { name, state, is_inside, is_current, is_open } = self;
-        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ENTRY), Sense::click());
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ENTRY), Sense::hover());
+        let response = ui.interact(rect, Id::unique(key), Sense::click());
         let progress = state.unwrap_or_default();
         let share = state.map_or_else(|| t.unreadable().to_owned(), |_| t.percent(progress.coverage.share()));
         let words = format!("{name}, {share}{}", t.left(progress.to_review, progress.wrong));
-        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &words));
-        ui.ctx().accesskit_node_builder(response.id, |node| match is_open {
-            Some(is_open) => node.set_expanded(is_open),
-            None => node.set_selected(is_current),
+        response.widget_info(|| WidgetInfo::labeled(Role::TreeItem, true, &words));
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            node.set_level(if is_inside { 2 } else { 1 });
+            match is_open {
+                Some(is_open) => node.set_expanded(is_open),
+                None => node.set_selected(is_current),
+            }
         });
         widgets::line_back(ui, &response, is_current);
         let middle = rect.center().y;

@@ -5,7 +5,7 @@ use super::*;
 use crate::app::Action;
 
 /// Clicks twice on a place, as someone who opens a file does.
-fn double_click(window: &mut Harness<'_, App>, place: Pos2) {
+pub fn double_click(window: &mut Harness<'_, App>, place: Pos2) {
     window.hover_at(place);
     window.run_steps(3);
     for pressed in [true, false, true, false] {

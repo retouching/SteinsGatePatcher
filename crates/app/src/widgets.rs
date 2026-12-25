@@ -6,10 +6,10 @@ use std::sync::Arc;
 use eframe::egui::accesskit::{self, Live};
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{
-    Align, AsIdSalt, Color32, Event, EventFilter, Frame, Galley, Id, Key, Label, Layout, Margin, Memory, Modal,
-    Modifiers, Painter, Popup, PopupKind, Pos2, Rect, RectAlign, Response, RichText, Role, ScrollArea, Sense, Shape,
-    Stroke, StrokeKind, TextEdit, TextStyle, TextWrapMode, Ui, UiBuilder, UiStackInfo, Vec2, WidgetInfo, WidgetText,
-    lerp, pos2, vec2,
+    Align, AsIdSalt, Color32, Event, EventFilter, Frame, Galley, Id, InputState, Key, Label, Layout, Margin, Memory,
+    Modal, Modifiers, Painter, Popup, PopupKind, Pos2, Rect, RectAlign, Response, RichText, Role, ScrollArea, Sense,
+    Shape, Stroke, StrokeKind, TextEdit, TextStyle, TextWrapMode, Ui, UiBuilder, UiStackInfo, Vec2, WidgetInfo,
+    WidgetText, lerp, pos2, vec2,
 };
 
 use crate::button::{Button, HEIGHT};
@@ -82,10 +82,12 @@ fn show_to_the_keyboard(response: &Response, words: &str) {
 
 fn show_next_to(response: &Response, words: &str) {
     let is_free = !response.hovered() && !response.clicked() && !Popup::is_any_open(&response.ctx);
-    if is_free {
+    if is_free && theme::are_words_wanted(&response.ctx) {
         // Not the id that egui gives to it: the menu of the same button would have it too.
         let id = response.id.with("words for the keyboard");
-        Popup::from_response(response).id(id).kind(PopupKind::Tooltip).show(|ui| {
+        // Above it: below is where the keyboard goes next. A click goes to what the words cover.
+        let popup = Popup::from_response(response).id(id).kind(PopupKind::Tooltip).interactable(false);
+        popup.align(RectAlign::TOP_START).gap(6.0).show(|ui| {
             ui.set_max_width(ui.spacing().tooltip_width);
             ui.label(words);
         });
@@ -337,6 +339,7 @@ pub fn dialog(
     let modal = Modal::new(id).area(Modal::default_area(id).accessible_name(title));
     let modal = modal.frame(frame).backdrop_color(theme::SHADE);
     let response = modal.show(ui.ctx(), |ui| {
+        ui.ctx().accesskit_node_builder(id, accesskit::Node::set_modal);
         ui.set_width(width.min(window.width() - 100.0));
         ui.spacing_mut().item_spacing.y = 6.0;
         // In the middle of the margin.
@@ -465,9 +468,13 @@ pub fn menu_under(field: Rect, button: &Response, name: &str, items: impl FnOnce
     show_menu(button, name, popup.align(RectAlign::BOTTOM_START), items);
 }
 
-/// Where the menu that opens with the keyboard asks its first line to take it.
+/// Where a menu asks its first line to take the keyboard, and where it asks its last one.
 fn first_line() -> Id {
     Id::unique("first line of the menu")
+}
+
+fn last_line() -> Id {
+    Id::unique("last line of the menu")
 }
 
 fn show_menu(button: &Response, name: &str, popup: Popup<'_>, items: impl FnOnce(&mut Ui)) {
@@ -476,10 +483,23 @@ fn show_menu(button: &Response, name: &str, popup: Popup<'_>, items: impl FnOnce
     if !was_open && button.clicked() && !button.ctx.input(|input| input.pointer.any_click()) {
         button.ctx.data_mut(|data| data.insert_temp(first_line(), true));
     }
+    if was_open {
+        let pressed = |key| button.ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
+        for (key, line) in [(Key::Home, first_line()), (Key::End, last_line())] {
+            if pressed(key) {
+                button.ctx.data_mut(|data| data.insert_temp(line, true));
+            }
+        }
+    }
     popup.show(|ui| {
         ui.spacing_mut().item_spacing.y = 2.0;
         items(ui);
     });
+    button.ctx.data_mut(|data| data.remove::<bool>(last_line()));
+    if was_open && button.ctx.input(|input| input.key_pressed(Key::Tab)) {
+        // The menu closes behind someone who leaves it, and the keyboard goes back to its button.
+        Popup::close_id(&button.ctx, id);
+    }
     let is_open = Popup::is_id_open(&button.ctx, id);
     button.ctx.accesskit_node_builder(button.id, |node| {
         node.set_has_popup(accesskit::HasPopup::Menu);
@@ -511,8 +531,12 @@ pub fn menu_item(ui: &mut Ui, is_ready: bool, label: &str) -> Response {
         painter.multiply_opacity(ui.visuals().disabled_alpha());
     }
     painter.galley(pos2(rect.left() + SIDE, rect.center().y - text.size().y / 2.0), text, theme::TEXT);
-    if !ui.is_sizing_pass() && ui.data_mut(|data| data.remove_temp::<bool>(first_line())).is_some() {
-        response.request_focus();
+    if !ui.is_sizing_pass() {
+        let is_first = ui.data_mut(|data| data.remove_temp::<bool>(first_line())).is_some();
+        // Each line takes it from the one before.
+        if is_first || ui.data(|data| data.get_temp::<bool>(last_line())).is_some() {
+            response.request_focus();
+        }
     }
     theme::focus_ring_inside(ui, &response, ROUND);
     if response.clicked() {
@@ -867,7 +891,8 @@ pub fn choice<T: Copy + PartialEq>(
 ) -> Option<T> {
     let room = area.width() - words_of(ui, choices);
     let gap = (room / (choices.len() - 1) as f32).min(GAP);
-    let id = ui.scope_id().with(about);
+    // Not from its name, which changes with the language of the window.
+    let id = ui.scope_id().with("choice");
     // The space between two words belongs to both of them: a click there chooses one.
     let area = area.with_min_x(area.left() - gap / 2.0);
     Choices::show(ui, (id, area), (Role::RadioGroup, about), |ui, group| {
@@ -1012,7 +1037,9 @@ pub fn search_field(ui: &mut Ui, area: Rect, id: Id, words: &mut String, hint: &
     Icon::Search.paint(ui.painter(), area.left_center() + vec2(18.0, 0.0), theme::FAINT);
     if has_words {
         let is_cleared = icon_in_a_field(ui, area, Icon::Cross, clear).clicked();
-        if is_cleared || response.lost_focus() && ui.input(|input| input.key_pressed(Key::Escape)) {
+        // Escape does one thing at a time: what is in front of the list stays.
+        let is_escaped = |input: &mut InputState| input.consume_key(Modifiers::NONE, Key::Escape);
+        if is_cleared || response.lost_focus() && ui.input_mut(is_escaped) {
             words.clear();
             // The cross leaves with the words, and Escape takes the keyboard away.
             response.request_focus();

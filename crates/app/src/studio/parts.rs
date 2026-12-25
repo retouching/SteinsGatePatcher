@@ -84,6 +84,9 @@ impl View<'_> {
                 if is_one_click(&response) {
                     (chosen, is_clicked) = (Some(number), true);
                 }
+                if is_current && size.is_none() {
+                    group.explain(&response, name);
+                }
                 let share = self.studio.progress_of_part(part).map(|progress| t.translated(progress.coverage.share()));
                 widgets::say_more(response, size.is_none().then_some(name), share.as_deref());
             }

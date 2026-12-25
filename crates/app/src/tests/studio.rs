@@ -3,6 +3,7 @@
 use eframe::egui::{TextureHandle, Ui};
 use sgp_engine::Image;
 
+use super::page::double_click;
 use super::*;
 use crate::app::Action;
 use crate::studio::Filter;
@@ -543,4 +544,49 @@ fn a_search_goes_back_where_it_started() {
     press_with(&mut window, Modifiers::COMMAND, Key::F);
     press(&mut window, &[Key::Escape]);
     assert!(!studio(&window).is_choosing && studio(&window).current == found);
+}
+
+/// What asks for the keyboard behind a dialog waits until it is closed.
+#[test]
+fn a_dialog_keeps_the_keyboard() {
+    let (_folder, mut window) = open_the_studio_with_a_phone();
+    for (part, list) in [("Dialogue", "SG00_01, "), ("Phone", "Mails, ")] {
+        click(&mut window, part);
+        wait_for_the_studio(&mut window);
+        if !studio(&window).is_choosing {
+            click(&mut window, "All chapters");
+        }
+        assert!(focused(&window).starts_with(list), "{}", focused(&window));
+        choose_in_the_menu(&mut window, "Notes…");
+        let notes = focused(&window);
+        state(&mut window).choose();
+        window.run_steps(3);
+        assert_eq!(focused(&window), notes);
+        press(&mut window, &[Key::Escape]);
+        assert!(focused(&window).starts_with(list), "{}", focused(&window));
+    }
+}
+
+/// The files of a chapter go under it: what someone clicked or pressed stays in place.
+#[test]
+fn a_chapter_opens_or_closes_once() {
+    let bench = Bench::new();
+    let translation = testing::translation(&bench.folder, "Esperanto", SCENE).path;
+    // Real hands and a real clock: a picture of the window lasts 20 ms.
+    let mut window = open_at(bench.app(Language::English, vec![translation]), USUAL, true, 0.02);
+    settle(&mut window);
+    click(&mut window, "Edit the texts");
+    wait_for_the_studio(&mut window);
+    click(&mut window, "All chapters");
+    let is_open = |window: &Harness<'_, App>| studio(window).open_chapter.is_some();
+    assert!(is_open(&window), "the one of the text that is open");
+    let place = window.get_by_label_contains("Prologue, ").rect().center();
+    double_click(&mut window, place);
+    assert!(!is_open(&window));
+    window.get_by_label_contains("Prologue, ").focus();
+    for opens in [true, false] {
+        press(&mut window, &[Key::Enter]);
+        assert_eq!(is_open(&window), opens);
+        assert!(focused(&window).starts_with("Prologue, "), "{}", focused(&window));
+    }
 }
