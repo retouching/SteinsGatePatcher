@@ -6,9 +6,9 @@ use std::time::Duration;
 use eframe::egui::emath::easing;
 use eframe::egui::text::LayoutJob;
 use eframe::egui::{
-    Align, Align2, Color32, FontId, Frame, Id, Key, Label, LayerId, Layout, Margin, Order, Popup, Rect, RectAlign,
-    Response, RichText, Role, ScrollArea, Sense, Stroke, StrokeKind, TextStyle, TextWrapMode, Ui, Vec2, WidgetInfo,
-    WidgetText, lerp, pos2, vec2,
+    Align, Color32, FontId, Frame, Id, Key, Label, LayerId, Layout, Margin, Order, Popup, Rect, RectAlign, Response,
+    RichText, Role, ScrollArea, Sense, Stroke, StrokeKind, TextStyle, TextWrapMode, Ui, Vec2, WidgetInfo, WidgetText,
+    lerp, pos2, vec2,
 };
 use sgp_engine::{Error, Info, Location, Report, State};
 
@@ -16,7 +16,7 @@ use crate::app::{self, Action, App, Notice, is_same, is_same_version};
 use crate::dialogs;
 use crate::language::{self, Language};
 use crate::meter::Meter;
-use crate::studio;
+use crate::studio::{self, Tab};
 use crate::system::{self, Choice};
 use crate::task::{Found, Job};
 use crate::theme::{self, Kind};
@@ -82,8 +82,9 @@ impl App {
         let (wall, case) = window.split_top_bottom_at_y((window.top() + height).round());
         case_front(ui, case);
         theme::vertical_gradient(ui.painter(), wall, theme::WALL_TOP, theme::WALL);
-        // The tubes leave the light to a dialog.
-        let is_weak = self.dialog.is_some() || self.is_incomplete() && !is_in_studio;
+        // The tubes leave the light to a dialog, and to what is about to be dropped.
+        let is_dropping = ui.input(|input| !input.raw.hovered_files.is_empty());
+        let is_weak = is_dropping || self.dialog.is_some() || self.is_incomplete() && !is_in_studio;
         let reading = self.reading();
         self.meter.show(ui.painter(), wall, glass, reading, is_weak);
         self.meter.light_the_case(ui.painter(), case, glass);
@@ -121,8 +122,9 @@ impl App {
                 self.keep_what_was_written(dialog);
             }
         }
-        if !is_in_studio && ui.input(|input| !input.raw.hovered_files.is_empty()) {
-            drop_here(ui, t);
+        if is_dropping {
+            let [title, help] = self.what_to_drop();
+            drop_here(ui, &title, &help);
         }
         self.catch_the_keyboard(ui.ctx());
         for action in actions {
@@ -136,6 +138,26 @@ impl App {
     fn height_of_the_case(&self, area: Rect) -> f32 {
         let list = HEADER + self.translations().len() as f32 * (ROW + ROW_GAP) + 8.0;
         Status::of(area).height + list.max(ENOUGH).max(area.height() * 0.45) + FOOTER
+    }
+
+    /// What happens to a file that is held above the window.
+    fn what_to_drop(&mut self) -> [String; 2] {
+        let t = self.language;
+        let has_no_game = self.found.as_ref().is_some_and(|found| found.game.is_none());
+        let is_behind = self.dialog.is_some();
+        let words = match self.open_studio() {
+            None if has_no_game => [t.drop_the_game(), t.drop_the_game_help()],
+            None => [t.drop_here(), t.drop_help()],
+            Some(_) if is_behind => [t.nothing_to_drop(), t.close_first()],
+            Some(studio) => match studio.gallery.current().filter(|_| studio.tab == Tab::Pictures) {
+                Some(picture) => {
+                    let name = picture.name.rsplit('/').next().unwrap_or(&picture.name);
+                    return [t.drop_a_picture(name), t.size_of_the_picture(picture.size)];
+                }
+                None => [t.nothing_to_drop(), t.nothing_to_drop_help()],
+            },
+        };
+        words.map(str::to_owned)
     }
 }
 
@@ -301,7 +323,7 @@ impl View<'_> {
     /// `count` translations were added before the game was found.
     fn no_game(&mut self, ui: &mut Ui, area: Rect, count: usize) {
         let t = self.t;
-        let help = t.where_help();
+        let help = if system::can_drop_files() { t.where_help_drop() } else { t.where_help() };
         let help = match count {
             0 => help.to_owned(),
             _ => format!("{help}\n{}", t.already_listed(count)),
@@ -717,13 +739,20 @@ fn language_button(ui: &mut Ui, rect: Rect, language: Language, is_current: bool
 }
 
 /// Covers the window while a file is held above it.
-fn drop_here(ui: &Ui, t: Language) {
+fn drop_here(ui: &Ui, title: &str, help: &str) {
     let painter = ui.ctx().layer_painter(LayerId::new(Order::Foreground, Id::unique("drop")));
-    let window = ui.max_rect();
+    let window = ui.ctx().content_rect();
     painter.rect_filled(window, 0, theme::SHADE);
-    painter.rect_stroke(window.shrink(16.0), 18, Stroke::new(2.0, theme::HOT), StrokeKind::Inside);
-    let font = FontId::new(25.0, theme::display());
-    painter.text(window.center(), Align2::CENTER_CENTER, t.drop_here(), font, theme::TEXT);
+    painter.rect_stroke(window.shrink(6.0), 10, Stroke::new(2.0, theme::HOT), StrokeKind::Inside);
+    let title = painter.layout_no_wrap(title.to_owned(), FontId::new(25.0, theme::display()), theme::TEXT);
+    let help = painter.layout_no_wrap(help.to_owned(), FontId::proportional(15.0), theme::SOFT);
+    // On a plate of its own: what is under it would be in the way.
+    let size = vec2(title.size().x.max(help.size().x) + 64.0, title.size().y + help.size().y + 56.0);
+    let plate = Rect::from_center_size(window.center(), size);
+    painter.rect(plate, 18, theme::CASE_TOP, Stroke::new(1.0, theme::CASE_EDGE), StrokeKind::Inside);
+    let below = plate.top() + 28.0 + title.size().y;
+    painter.galley(pos2(plate.center().x - title.size().x / 2.0, plate.top() + 24.0), title, theme::TEXT);
+    painter.galley(pos2(plate.center().x - help.size().x / 2.0, below + 4.0), help, theme::SOFT);
 }
 
 /// The middle of the case, where the content is.

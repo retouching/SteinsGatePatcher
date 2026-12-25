@@ -225,12 +225,8 @@ impl App {
         if is_renewed || is_back && matches!(self.notice, Some(Notice::Failed(Error::GameRunning))) && is_closed() {
             self.notice = None;
         }
-        for path in dropped {
-            match self.open_studio() {
-                None => self.drop_file(path),
-                Some(studio) if studio.tab == Tab::Pictures => studio.replace_picture(&path),
-                Some(_) => {}
-            }
+        if !dropped.is_empty() {
+            self.receive(dropped);
         }
         if close && !self.saves_everything(ctx) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
@@ -383,6 +379,22 @@ impl App {
                 let Some(studio) = &mut self.studio else { return };
                 if choice == Choice::Export { studio.export(&path) } else { studio.replace_picture(&path) }
             }
+        }
+    }
+
+    /// What was dropped on the window.
+    fn receive(&mut self, dropped: Vec<PathBuf>) {
+        let is_behind = self.dialog.is_some();
+        match self.open_studio() {
+            None => {
+                // A dialog would hide where they go.
+                if let Some(dialog) = self.dialog.take() {
+                    self.keep_what_was_written(dialog);
+                }
+                dropped.into_iter().for_each(|path| self.drop_file(path));
+            }
+            Some(studio) if studio.tab == Tab::Pictures && !is_behind => studio.drop_pictures(&dropped),
+            Some(_) => {}
         }
     }
 

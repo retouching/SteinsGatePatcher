@@ -179,6 +179,7 @@ impl View<'_> {
             }
             Message::NotExported(error) => (t.export_failure(error), None),
             Message::Refused(problem) => (alone(&t.problem(problem)), None),
+            Message::TooManyPictures => (alone(t.one_picture()), None),
             Message::Written(path) => {
                 let folder = path.parent().unwrap_or(path).to_owned();
                 (alone(&t.written(path, self.studio.folder())), Some((t.open_folder(), Answer::Open(folder))))

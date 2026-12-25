@@ -66,6 +66,8 @@ pub enum Message {
     NotExported(Error),
     /// A picture cannot take the place of the one of the game.
     Refused(ProblemKind),
+    /// Several pictures cannot take the place of one.
+    TooManyPictures,
     /// A file was written.
     Written(PathBuf),
     /// The picture of the game is back, or another one came, in the place of this one.
@@ -496,6 +498,15 @@ impl Studio {
                 Err(problem) => Some(Message::Refused(problem)),
             })
         });
+    }
+
+    /// The same for what was dropped on the window.
+    pub fn drop_pictures(&mut self, files: &[PathBuf]) {
+        match files {
+            [] => {}
+            [file] => self.replace_picture(file),
+            _ => self.message = Some(Message::TooManyPictures),
+        }
     }
 
     /// Goes back to the picture of the game.

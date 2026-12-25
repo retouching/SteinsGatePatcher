@@ -42,6 +42,10 @@ texts! {
     where_is_the_game: "Where is STEINS;GATE?", "Où est STEINS;GATE ?";
     where_help: "It is not in your Steam libraries. Choose the folder that contains Game.exe.",
         "Il n’est pas dans vos bibliothèques Steam. Choisissez le dossier qui contient Game.exe.";
+    where_help_drop: "It is not in your Steam libraries. Choose the folder that contains Game.exe, or drop it here.",
+        "Il n’est pas dans vos bibliothèques Steam. Choisissez le dossier qui contient Game.exe, ou déposez-le ici.";
+    drop_the_game: "Drop the folder of the game here", "Déposez le dossier du jeu ici";
+    drop_the_game_help: "The one that contains Game.exe.", "Celui qui contient Game.exe.";
     game: "Game", "Jeu";
     change: "Change…", "Changer…";
     change_game: "Change the folder of the game…", "Changer le dossier du jeu…";
@@ -54,6 +58,7 @@ texts! {
     add_help_drop: "A folder or a .zip file. Drop it here, or choose it.",
         "Un dossier ou un fichier .zip. Déposez-le ici, ou choisissez-le.";
     drop_here: "Drop the translation here", "Déposez la traduction ici";
+    drop_help: "Its .zip file or its folder.", "Son fichier .zip ou son dossier.";
     choose_zip: "Choose a .zip file…", "Choisir un fichier .zip…";
     choose_folder: "Choose a folder…", "Choisir un dossier…";
     unreadable: "Unreadable", "Illisible";
@@ -175,6 +180,10 @@ texts! {
     another_picture: "Another picture has taken the place of yours.", "Une autre image a pris la place de la vôtre.";
     put_former_back: "Put the former one back", "Remettre l’ancienne";
     not_put_back: "Your picture could not be put back", "Votre image n’a pas pu être remise";
+    one_picture: "Drop one picture at a time.", "Déposez une seule image à la fois.";
+    nothing_to_drop: "Nothing to drop here", "Rien à déposer ici";
+    nothing_to_drop_help: "Open the Pictures tab to replace one.", "Ouvrez l’onglet Images pour en remplacer une.";
+    close_first: "Close this dialog first.", "Fermez d’abord cette boîte de dialogue.";
 
     export_zip: "Export as a .zip…", "Exporter en .zip…";
     details: "Details…", "Fiche de la traduction…";
@@ -454,6 +463,14 @@ impl Language {
             (English, _) => "Put them back",
             (French, 0 | 1) => "La remettre",
             (French, _) => "Les remettre",
+        }
+    }
+
+    /// Someone holds a file above the pictures: the one that it would replace.
+    pub fn drop_a_picture(self, name: &str) -> String {
+        match self {
+            English => format!("Drop a PNG here to replace {name}"),
+            French => format!("Déposez un PNG ici pour remplacer {name}"),
         }
     }
 

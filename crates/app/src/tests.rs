@@ -1,11 +1,12 @@
 //! The window, used and looked at without a screen.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use eframe::egui::layers::PaintList;
 use eframe::egui::{
-    Event, Key, LayerId, Modifiers, Pos2, Rect, Role, UiBuilder, Vec2, ViewportEvent, ViewportId, vec2,
+    DroppedFile, Event, Key, LayerId, Modifiers, Pos2, Rect, Role, UiBuilder, Vec2, ViewportEvent, ViewportId, vec2,
 };
 use egui_kittest::kittest::{AccessKitNode, NodeT, Queryable};
 use egui_kittest::wgpu::WgpuTestRenderer;
@@ -130,6 +131,25 @@ fn press(window: &mut Harness<'_, App>, keys: &[Key]) {
 fn press_with(window: &mut Harness<'_, App>, modifiers: Modifiers, key: Key) {
     window.key_press_modifiers(modifiers, key);
     window.run_steps(3);
+}
+
+/// A file or a folder that comes from the desktop.
+#[derive(Debug)]
+struct Dropped(PathBuf);
+
+impl DroppedFile for Dropped {
+    fn path(&self) -> &Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.0).map_err(|error| error.to_string())
+    }
+}
+
+fn drop_on(window: &mut Harness<'_, App>, path: &Path) {
+    window.input_mut().dropped_files.push(Arc::new(Dropped(path.to_owned())));
+    window.run_steps(4);
 }
 
 /// Opens what concerns the whole translation, from its name at the top of the studio.
@@ -527,6 +547,47 @@ fn does_not_close_over_texts_that_cannot_be_saved() {
     assert!(window.state().dialog.is_none());
     let scene = String::from_utf8(bench.folder.read("Esperanto/text/story/SG00_01.po")).unwrap();
     assert!(scene.contains("msgstr \"J’ouvre.\""));
+}
+
+/// Whoever drops something looks at where it goes.
+#[test]
+fn takes_what_is_dropped() {
+    let bench = Bench::new();
+    let translation = testing::translation(&bench.folder, "Esperanto", SCENE);
+    let mut window = open(bench.app(Language::English, vec![]), USUAL, true);
+    settle(&mut window);
+    click(&mut window, "Start a translation…");
+    write(&mut window, "STEINS;GATE in Lojban");
+    drop_on(&mut window, &translation.path);
+    settle(&mut window);
+    assert!(window.state().dialog.is_none());
+    window.get_by_label_contains("Esperanto, ");
+    assert_eq!(window.state().form.as_ref().unwrap().name, "STEINS;GATE in Lojban", "for the next time");
+
+    click(&mut window, "Edit the texts");
+    wait_for_the_studio(&mut window);
+    click(&mut window, "Pictures");
+    wait_for_the_studio(&mut window);
+    click(&mut window, "SIGN, 0 of 2 translated");
+    click(&mut window, "Save as a PNG");
+    click(&mut window, "Close");
+    let picture = translation.path.join("originals/system/SIGN.png");
+    choose_in_the_menu(&mut window, "Notes…");
+    drop_on(&mut window, &picture);
+    press(&mut window, &[Key::Escape]);
+    window.get_by_label("SIGN, 0 of 2 translated");
+    drop_on(&mut window, &picture);
+    window.get_by_label("SIGN, Replaced");
+
+    // The drawing is kept until it can come back.
+    click(&mut window, "Back to the original");
+    let in_the_way = translation.path.join("images/system/SIGN.tmp");
+    std::fs::create_dir_all(&in_the_way).unwrap();
+    click(&mut window, "Put yours back");
+    assert!(tells(&window, "Your picture could not be put back"));
+    std::fs::remove_dir(&in_the_way).unwrap();
+    click(&mut window, "Try again");
+    window.get_by_label("SIGN, Replaced");
 }
 
 #[test]
