@@ -91,6 +91,23 @@ Next to the name of the translation, a button like **3 problems** shows what is 
 
 This file has all your texts and the pictures that you replaced, even what is to review, so it is also a backup. Your notes, the `originals` folder and the files of your other programs, such as a `.psd`, stay with you.
 
+## From a terminal
+
+Two commands do the same without the window, for example in a script:
+
+```sh
+SteinsGatePatcher pack my-translation
+SteinsGatePatcher install my-translation
+```
+
+Write the path of the program in the place of `SteinsGatePatcher`.
+
+`pack` makes the `.sgpatch` file of a folder in the current one. To choose its place or its name, add it at the end: `pack my-translation fr.sgpatch`. It works on a computer without the game, but then it cannot check the texts.
+
+`install` puts a folder or a `.sgpatch` file in the game. Close the game first.
+
+On Windows, the result shows in a small window. To read all the lines in the terminal, add `| more` at the end of the command.
+
 ## When the game changes
 
 If an update of the game changes a text, your translation goes to **To review**, with the old original under the new one. If it changes a picture that you replaced, the game keeps its own until you make yours again from the new one. The rest still works.

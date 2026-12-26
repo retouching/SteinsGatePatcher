@@ -4,7 +4,9 @@
 
 mod app;
 mod button;
+mod cli;
 mod config;
+mod console;
 mod dialogs;
 mod language;
 mod mcp;
@@ -36,10 +38,12 @@ const ICON: &[u8] = include_bytes!("../assets/icon/icon.png");
 const USAGE: &str = "\
 Installs translations into STEINS;GATE, and has a studio to write them.
 
-SteinsGatePatcher [translation]...  opens the window, with .sgpatch files or folders
-SteinsGatePatcher mcp [draft]       lets an agent translate, over the Model Context Protocol
-SteinsGatePatcher --version         says its version
-SteinsGatePatcher --help            says this";
+SteinsGatePatcher [translation]...      opens the window, with .sgpatch files or folders
+SteinsGatePatcher pack <folder> [file]  puts the translation of a folder in a .sgpatch file
+SteinsGatePatcher install <path>        puts the translation of a folder or of a .sgpatch file in the game
+SteinsGatePatcher mcp [draft]           lets an agent translate, over the Model Context Protocol
+SteinsGatePatcher --version             says its version
+SteinsGatePatcher --help                says this";
 
 fn main() -> ExitCode {
     let mut arguments = std::env::args_os().skip(1).peekable();
@@ -56,6 +60,19 @@ fn main() -> ExitCode {
         Some("mcp") => {
             mcp::serve(arguments.nth(1).map(PathBuf::from));
             return ExitCode::SUCCESS;
+        }
+        Some(name @ ("pack" | "install")) => {
+            let name = name.to_owned();
+            let paths: Vec<_> = arguments.skip(1).map(PathBuf::from).collect();
+            let Some(end) = cli::run(&name, &paths) else {
+                answer(&format!("This is not how {name} is written.\n\n{USAGE}"), true);
+                return ExitCode::from(2);
+            };
+            let (words, is_error) = end.map_or_else(|reason| (reason, true), |words| (words, false));
+            if !is_read(is_error) {
+                system::tell(&words, is_error);
+            }
+            return if is_error { ExitCode::FAILURE } else { ExitCode::SUCCESS };
         }
         Some(first) if first.starts_with('-') && !Path::new(first).exists() => {
             answer(&format!("{NAME} does not know {first}.\n\n{USAGE}"), true);
@@ -107,17 +124,27 @@ fn main() -> ExitCode {
     ExitCode::FAILURE
 }
 
-/// Answers in the terminal. On Windows, a program that has a window writes nowhere, unless another one reads it.
+/// Whether what the program writes goes somewhere. On Windows, a program that has a window writes nowhere, unless
+/// another one reads it.
+#[cfg(windows)]
+fn is_read(is_error: bool) -> bool {
+    use std::os::windows::io::AsRawHandle;
+    let place = if is_error { std::io::stderr().as_raw_handle() } else { std::io::stdout().as_raw_handle() };
+    !place.is_null()
+}
+
+#[cfg(not(windows))]
+fn is_read(_: bool) -> bool {
+    true
+}
+
+/// Answers in the terminal, or in a small window.
 fn answer(words: &str, is_error: bool) {
-    #[cfg(windows)]
-    {
-        use std::os::windows::io::AsRawHandle;
-        let place = if is_error { std::io::stderr().as_raw_handle() } else { std::io::stdout().as_raw_handle() };
-        if place.is_null() {
-            return system::tell(words, is_error);
-        }
+    match is_error {
+        _ if !is_read(is_error) => system::tell(words, is_error),
+        true => eprintln!("{words}"),
+        false => println!("{words}"),
     }
-    if is_error { eprintln!("{words}") } else { println!("{words}") }
 }
 
 enum Window {

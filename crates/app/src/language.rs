@@ -71,6 +71,16 @@ texts! {
     not_found: "Not found", "Introuvable";
     no_window: "The window cannot open. Install the latest driver of your graphics card, then try again.",
         "La fenêtre ne peut pas s’ouvrir. Installez le dernier pilote de votre carte graphique, puis réessayez.";
+    no_game_for_a_command: "STEINS;GATE was not found in your Steam libraries. Open the window of SteinsGatePatcher to choose its folder, then try again.",
+        "STEINS;GATE n’a pas été trouvé dans vos bibliothèques Steam. Ouvrez la fenêtre de SteinsGatePatcher pour choisir son dossier, puis réessayez.";
+    no_game_to_check: "Not checked: STEINS;GATE was not found.", "Pas de vérification\u{a0}: STEINS;GATE est introuvable.";
+    packing: "Making the file for the players", "Création du fichier pour les joueurs";
+    checking_with_the_game: "Checking with the texts of the game", "Vérification avec les textes du jeu";
+    installing_in_the_game: "Installing in the game", "Installation dans le jeu";
+    several_translations: "There are several translations there. Choose one of them:",
+        "Il y a plusieurs traductions ici. Choisissez-en une\u{a0}:";
+    already_packed: "This translation is already in a file. Give its folder.", "Cette traduction est déjà dans un fichier. Donnez son dossier.";
+    wrong_extension: "The name of the file must end with .sgpatch.", "Le nom du fichier doit finir par .sgpatch.";
     too_recent: "Update the program", "Mettez le programme à jour";
     update_the_program: "Update SteinsGatePatcher…", "Mettre SteinsGatePatcher à jour…";
     installed: "Installed", "Installée";
@@ -1084,6 +1094,19 @@ impl Language {
             _ => self.error(error),
         };
         [title.to_owned(), help]
+    }
+
+    /// The same in one text.
+    pub fn export_error(self, error: &Error) -> String {
+        in_one_text(self.export_failure(error))
+    }
+
+    /// What a command does first, with the path that it was given.
+    pub fn reading(self, path: &Path) -> String {
+        match self {
+            English => format!("Reading {}", short(path)),
+            French => format!("Lecture de {}", short(path)),
+        }
     }
 
     pub fn problem(self, kind: &ProblemKind) -> String {

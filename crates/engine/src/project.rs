@@ -36,7 +36,7 @@ use crate::screen::{Preview, Screen, Shown};
 use crate::snapshot::{Stamp, stamp};
 use crate::template::{entry, text_file};
 use crate::texts;
-use crate::translation::{EXTENSION, Files, Info, Location, MANIFEST, NOTES, find, pack};
+use crate::translation::{Files, Info, Location, MANIFEST, NOTES, pack};
 
 /// Width of the texts whose place on the screen is not known, in units of the font.
 const PAGE_WIDTH: u32 = 900;
@@ -406,14 +406,12 @@ impl Project {
 
     /// Whether a file has this translation, in any of its versions.
     pub fn is_in(&self, file: &Path) -> bool {
-        let is_ours = |info: &Info| (&info.name, &info.language) == (&self.info.name, &self.info.language);
-        find(file).is_ok_and(|found| found.iter().any(|(_, info)| info.as_ref().is_ok_and(is_ours)))
+        self.info.is_in(file)
     }
 
     /// Usual name of this file.
     pub fn file_name(&self) -> String {
-        let plain = |text: &str| text.replace(|c: char| c.is_control() || r#"<>:"/\|?*"#.contains(c), "-");
-        format!("steins-gate-{}-{}.{EXTENSION}", plain(&self.info.language.to_lowercase()), plain(&self.info.version))
+        self.info.file_name()
     }
 
     pub fn is_changed(&self) -> bool {

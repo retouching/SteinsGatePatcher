@@ -649,10 +649,7 @@ impl View<'_> {
             _ if app.work().is_some() => Some(t.wait().to_owned()),
             None => Some(t.checking().to_owned()),
             Some(Err(error)) => Some(self.error_of(location, error)),
-            Some(Ok(report)) => is_empty(report).then(|| {
-                let is_wrong = |problem: &&Problem| problem.line > 0 && problem.kind.is_ignored();
-                t.nothing_to_install(report.problems.iter().filter(is_wrong).count(), report.to_review).to_owned()
-            }),
+            Some(Ok(report)) => why_nothing(t, report).map(str::to_owned),
         };
         (label, is_main, reason)
     }
@@ -888,6 +885,12 @@ fn is_gone(error: &Error) -> bool {
 
 fn is_empty(report: &Report) -> bool {
     report.coverage().translated == 0 && report.pictures == 0
+}
+
+/// Why a translation has nothing for the game, if this is so.
+pub fn why_nothing(t: Language, report: &Report) -> Option<&'static str> {
+    let is_wrong = |problem: &&Problem| problem.line > 0 && problem.kind.is_ignored();
+    is_empty(report).then(|| t.nothing_to_install(report.problems.iter().filter(is_wrong).count(), report.to_review))
 }
 
 /// What is said of the last thing that was done, in the place of the state of the game.

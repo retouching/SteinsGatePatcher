@@ -125,6 +125,18 @@ impl Info {
         Some(file.to_string())
     }
 
+    /// Usual name of the file for the players.
+    pub fn file_name(&self) -> String {
+        let plain = |text: &str| text.replace(|c: char| c.is_control() || r#"<>:"/\|?*"#.contains(c), "-");
+        format!("steins-gate-{}-{}.{EXTENSION}", plain(&self.language.to_lowercase()), plain(&self.version))
+    }
+
+    /// Whether a file has this translation, in any of its versions.
+    pub fn is_in(&self, file: &Path) -> bool {
+        let is_ours = |info: &Self| (&info.name, &info.language) == (&self.name, &self.language);
+        find(file).is_ok_and(|found| found.iter().any(|(_, info)| info.as_ref().is_ok_and(is_ours)))
+    }
+
     pub fn to_toml(&self) -> String {
         // Text and lists of text always have a TOML form.
         format!("format = {FORMAT}\n{}", toml::to_string(self).expect("plain values"))

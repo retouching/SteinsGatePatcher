@@ -122,6 +122,7 @@ An archive of the game is only replaced by renaming a complete file over it. An 
 | `config` | Settings, and the locks |
 | `update` | The next version of the program: finds it, downloads it and puts it in the place of this one |
 | `mcp` | The tools for agents |
+| `cli`, `console` | The commands `pack` and `install`, and the lines that they write |
 
 The window does not repaint when nothing moves, and `tests/rest.rs` checks it. The tubes are drawn once by threads, then shown as textures. When the system asks for less motion, `theme::calm` stops the animations.
 
@@ -190,7 +191,14 @@ Windows gives the TLS, the certificates and the proxy. On Linux they are in the 
 
 ## Command line
 
-`SteinsGatePatcher [translation]…` opens the window and adds the translations to the list: this is how a file manager opens a `.sgpatch`. `--help` and `--version` only answer. Any other option is an error, and no window opens. The program for Windows has no terminal: unless its output is read, the answer to `--help` and the errors show in a small window. So does the reason why the window of the program cannot open.
+`SteinsGatePatcher [translation]…` opens the window and adds the translations to the list: this is how a file manager opens a `.sgpatch`. `--help` and `--version` only answer. Any other option is an error, and no window opens. The program for Windows has no terminal: unless its output is read, the answer to `--help`, the end of a command and the errors show in a small window. So does the reason why the window of the program cannot open.
+
+Two commands work without a window, in the language of the settings:
+
+- `pack <folder> [file]` makes the `.sgpatch` of a draft, by default with its usual name in the current folder. It only takes the place of the same translation. The game is not needed: when it is there, the command also checks the texts, and remembers that the file comes from this draft
+- `install <path>` puts a folder or a `.sgpatch` in the game that the window uses
+
+`Console` writes their lines: `12:04:31 [I] pack : Reading the translation`, with the time (UTC), the level (`I`, `W`, `E`) and the command. What comes out of a step is under it, after `[+]`, `[-]` for what was not done, or `[!]` for a problem. The lines go to the standard output and the errors to the standard error. The colors and the bar of an installation only show in a terminal, and `NO_COLOR` removes the colors. The program ends with 0, 1 when the command failed, or 2 when it is not written this way.
 
 ## Agents
 
