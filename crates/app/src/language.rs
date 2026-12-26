@@ -440,7 +440,7 @@ impl Language {
             French => "SteinsGatePatcher n’a pas été mis à jour",
         };
         let help = match (failure, self) {
-            (Failure::Folder(path, error), _) if kind_of(error) == ErrorKind::PermissionDenied => {
+            (Failure::Folder(path, error), _) if error.kind() == ErrorKind::PermissionDenied => {
                 let folder = short(path.parent().unwrap_or(path));
                 match self {
                     English => format!("Its folder is protected: {folder}. Download the new version yourself."),
