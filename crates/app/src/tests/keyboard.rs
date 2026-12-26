@@ -212,6 +212,34 @@ fn a_click_in_a_field_leaves_a_menu_for_it() {
     assert_eq!(form.name, "Esperanto");
 }
 
+/// The key that chose a line of a menu is still down when the field that it opens takes the keyboard.
+#[test]
+fn a_key_that_is_held_down_writes_nothing() {
+    for (key, text) in [(Key::Enter, None), (Key::Space, Some(" "))] {
+        let bench = Bench::new();
+        let mut window = open_the_studio(&bench, SCENE, USUAL);
+        window.get_by_label("More actions").focus();
+        press(&mut window, &[Key::Enter]);
+        while focused(&window) != "Notes…" {
+            press(&mut window, &[Key::ArrowDown]);
+        }
+        let hold = |window: &mut Harness<'_, App>, times: usize| {
+            for pressed in std::iter::repeat_n(true, times).chain([false]) {
+                let modifiers = Modifiers::NONE;
+                window.event(Event::Key { key, physical_key: None, pressed, repeat: false, modifiers });
+                window.input_mut().events.extend(text.filter(|_| pressed).map(|text| Event::Text(text.into())));
+                window.run_steps(3);
+            }
+        };
+        hold(&mut window, 6);
+        assert!(matches!(window.state().dialog, Some(Dialog::Notes)));
+        assert_eq!(studio(&window).notes(), "", "{key:?}");
+        // Once it was released, it writes again, held down or not.
+        hold(&mut window, 3);
+        assert_eq!(studio(&window).notes(), text.unwrap_or("\n").repeat(3));
+    }
+}
+
 /// The button that someone pressed leaves while GitHub answers.
 #[test]
 fn the_keyboard_stays_in_a_dialog_that_changes() {

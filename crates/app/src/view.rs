@@ -59,12 +59,7 @@ impl App {
     pub fn show(&mut self, ui: &mut Ui) {
         theme::notice_the_keyboard(ui.ctx());
         theme::rest_the_cursor(ui);
-        if !ui.ctx().text_edit_focused() {
-            // Held down, a key answers once: what it has just opened must be read first.
-            let is_again =
-                |event: &Event| matches!(event, Event::Key { key: Key::Enter | Key::Space, repeat: true, .. });
-            ui.input_mut(|input| input.events.retain(|event| !is_again(event)));
-        }
+        answer_once(ui);
         let window = ui.max_rect().size();
         if window == window.max(SMALLEST) {
             return self.show_all(ui);
@@ -760,6 +755,26 @@ fn main_button(ui: &mut Ui, button: Button<'_>) -> Response {
     let button = ui.add(button);
     ui.data_mut(|data| data.insert_temp(app::main_button(), (button.id, is_ready)));
     button
+}
+
+/// Held down, a key answers once: what it has just opened must be read first, and a field that opens stays empty.
+fn answer_once(ui: &Ui) {
+    let kept = Id::unique("key that answered");
+    let is_writing = ui.ctx().text_edit_focused();
+    let mut held = ui.data(|data| data.get_temp::<Option<Key>>(kept)).flatten();
+    ui.input_mut(|input| {
+        input.events.retain(|event| match event {
+            Event::Key { key: key @ (Key::Enter | Key::Space), pressed, repeat, .. } => {
+                if !repeat {
+                    held = (*pressed && !is_writing).then_some(*key);
+                }
+                !repeat || is_writing && held.is_none()
+            }
+            Event::Text(text) => held != Some(Key::Space) || text != " ",
+            _ => true,
+        });
+    });
+    ui.data_mut(|data| data.insert_temp(kept, held));
 }
 
 /// The second click of a double-click can fall on what has just come there.
