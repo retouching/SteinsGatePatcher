@@ -308,3 +308,44 @@ fn a_draft_that_is_broken_is_for_its_author_to_repair() {
     settle(&mut window);
     assert_eq!(window.query_all_by_label_contains("Repair this file").count(), 0);
 }
+
+#[test]
+fn a_double_click_leaves_a_menu_open() {
+    let bench = Bench::new();
+    let translation = testing::translation(&bench.folder, "Esperanto", SCENE);
+    // A picture of the window lasts 20 ms, as on a screen.
+    let mut window = open_at(bench.app(Language::English, vec![translation.path]), USUAL, true, 0.02);
+    settle(&mut window);
+    for (button, line) in [("Add", "Start a translation…"), ("More actions", "Open the folder")] {
+        let place = window.get_by_label(button).rect().center();
+        double_click(&mut window, place);
+        assert!(window.query_by_label(line).is_some(), "{button}");
+        press(&mut window, &[Key::Escape]);
+        assert!(window.query_by_label(line).is_none(), "{button}");
+        // Two clicks that are not so quick open the menu, then close it.
+        for is_open in [true, false] {
+            window.run_steps(40);
+            click_at(&mut window, place);
+            window.run_steps(4);
+            assert_eq!(window.query_by_label(line).is_some(), is_open, "{button}");
+        }
+    }
+}
+
+/// The second click on a line of a menu falls on the list that is behind.
+#[test]
+fn a_double_click_in_a_menu_leaves_the_list_alone() {
+    let bench = Bench::new();
+    let names = ["Esperanto", "Interlingua", "Lojban", "Volapük"];
+    let translations = names.map(|name| testing::translation(&bench.folder, name, SCENE).path);
+    let mut window = open_at(bench.app(Language::English, translations.to_vec()), USUAL, true, 0.02);
+    settle(&mut window);
+    for line in ["Choose a .sgpatch file…", "Choose a translation folder…"] {
+        let selected = window.state().selected.clone();
+        click(&mut window, "Add");
+        let place = window.get_by_label(line).rect().center();
+        double_click(&mut window, place);
+        assert_eq!(window.state().selected, selected, "{line}");
+        window.run_steps(40);
+    }
+}

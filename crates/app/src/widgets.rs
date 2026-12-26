@@ -7,9 +7,9 @@ use eframe::egui::accesskit::{self, Live};
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{
     Align, AsIdSalt, Color32, Event, EventFilter, Frame, Galley, Id, InputState, Key, Label, Layout, Margin, Memory,
-    Modal, Modifiers, Painter, Popup, PopupKind, Pos2, Rect, RectAlign, Response, RichText, Role, ScrollArea, Sense,
-    Shape, Stroke, StrokeKind, TextEdit, TextStyle, TextWrapMode, Ui, UiBuilder, UiStackInfo, Vec2, WidgetInfo,
-    WidgetText, lerp, pos2, vec2,
+    Modal, Modifiers, Painter, Popup, PopupCloseBehavior, PopupKind, Pos2, Rect, RectAlign, Response, RichText, Role,
+    ScrollArea, Sense, Shape, Stroke, StrokeKind, TextEdit, TextStyle, TextWrapMode, Ui, UiBuilder, UiStackInfo, Vec2,
+    WidgetInfo, WidgetText, lerp, pos2, vec2,
 };
 
 use crate::button::{Button, HEIGHT};
@@ -488,7 +488,11 @@ fn last_line() -> Id {
 }
 
 fn show_menu(button: &Response, name: &str, popup: Popup<'_>, items: impl FnOnce(&mut Ui)) {
-    let popup = popup.gap(4.0).accessible_name(name);
+    let mut popup = popup.gap(4.0).accessible_name(name);
+    if button.clicked() && !is_one_click(button) {
+        // The second click of a double-click leaves the menu open.
+        popup = popup.open_memory(None).close_behavior(PopupCloseBehavior::IgnoreClicks);
+    }
     let (id, was_open) = (popup.get_id(), popup.is_open());
     if !was_open && button.clicked() && !button.ctx.input(|input| input.pointer.any_click()) {
         button.ctx.data_mut(|data| data.insert_temp(first_line(), true));

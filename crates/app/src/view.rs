@@ -461,7 +461,7 @@ impl View<'_> {
                     if moved == Some(number) || row.clicked() || is_new && selected == Some(number) {
                         row.scroll_to_me(None);
                     }
-                    if row.clicked() || moved == Some(number) {
+                    if is_one_click(&row) || moved == Some(number) {
                         self.actions.push(Action::Select(location.clone()));
                     }
                 }
