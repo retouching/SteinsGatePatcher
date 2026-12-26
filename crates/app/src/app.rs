@@ -675,6 +675,10 @@ impl App {
             }
             Action::Unpack(file, info) => {
                 if let Some(game) = self.game().cloned() {
+                    // The dialog said that the other draft stays in the list.
+                    if let Some((draft, _)) = self.draft_of(&file, &info) {
+                        self.config.add(&draft.path);
+                    }
                     let draft = self.config.new_draft(&info);
                     self.config.forget_files(&draft);
                     self.add_file(&draft, &file);
@@ -705,6 +709,9 @@ impl App {
                 self.act(ctx, Action::Edit(draft));
             }
             Action::Edit(draft) => {
+                if !self.translations().iter().any(|(location, _)| *location == draft) {
+                    self.add(draft.path.clone());
+                }
                 // The texts come from the game: the ones of another game are to be read.
                 let is_same_game = |project: &Project| self.game().is_none_or(|game| game == project.game());
                 let is_open = |studio: &Studio| studio.folder() == draft.path && is_same_game(&studio.project);
@@ -753,8 +760,8 @@ impl App {
     }
 
     /// The draft of the translation of a file: the one of the same version, or made from this file, if there are
-    /// several. One that left the list comes back to it.
-    fn draft_of(&mut self, file: &Location, info: &Info) -> Option<(Location, Info)> {
+    /// several. It may have left the list.
+    fn draft_of(&self, file: &Location, info: &Info) -> Option<(Location, Info)> {
         let content = self.content_of(file);
         let distance = |(draft, theirs): &(Location, Info)| {
             (theirs.version != info.version, self.config.has_other_files(&draft.path, content))
@@ -762,13 +769,8 @@ impl App {
         let listed = self.translations().iter().filter(|(location, _)| location.is_folder());
         let listed = listed.filter_map(|(location, theirs)| Some((location.clone(), theirs.as_ref().ok()?.clone())));
         let listed = listed.filter(|(_, theirs)| is_same(info, theirs)).min_by_key(distance);
-        if listed.is_some() {
-            return listed;
-        }
-        let forgotten = task::drafts(&self.config).filter(|(_, theirs)| is_same(info, theirs));
-        let draft = forgotten.min_by_key(distance)?;
-        self.add(draft.0.path.clone());
-        Some(draft)
+        let forgotten = || task::drafts(&self.config).filter(|(_, theirs)| is_same(info, theirs)).min_by_key(distance);
+        listed.or_else(forgotten)
     }
 
     /// Remembers that a draft has what a file has.

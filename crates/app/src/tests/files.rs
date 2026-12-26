@@ -248,3 +248,40 @@ fn opens_on_what_was_installed() {
         assert_eq!(lines(&window), ["Esperanto, Installed · draft", "Esperanto, Installed"]);
     }
 }
+
+/// The draft of a file left the list. It only comes back once someone wants it.
+#[test]
+fn a_draft_comes_back_when_it_is_opened() {
+    let bench = Bench::new();
+    let source = testing::translation(&bench.folder, "Esperanto", SCENE);
+    let first = share_as(&bench, &source, "one.sgpatch");
+    let mut window = open(bench.app(Language::English, vec![first]), USUAL, true);
+    settle(&mut window);
+    edit(&mut window);
+    leave(&mut window);
+    select(&mut window, "Esperanto, Français · 1 · draft");
+    choose_in_the_menu(&mut window, "Remove from the list");
+    settle(&mut window);
+    let details = String::from_utf8(bench.folder.read("Esperanto/patch.toml")).unwrap();
+    bench.folder.write("Esperanto/patch.toml", details.replace("version = \"1\"", "version = \"2\""));
+    let second = share_as(&bench, &source, "two.sgpatch");
+    drop_on(&mut window, &second);
+    settle(&mut window);
+    let before = (lines(&window), window.state().selected.clone());
+    click(&mut window, "Edit the texts");
+    assert!(matches!(window.state().dialog, Some(Dialog::OtherDraft { .. })));
+    press(&mut window, &[Key::Escape]);
+    settle(&mut window);
+    assert_eq!((lines(&window), window.state().selected.clone()), before);
+    // What is installed next is the file that is selected.
+    click(&mut window, "Install");
+    settle(&mut window);
+    let State::Translated(installed) = window.state().state() else { panic!("nothing is installed") };
+    assert_eq!(installed.translation.version, "2");
+
+    click(&mut window, "Edit the texts");
+    click(&mut window, "Open my draft");
+    wait_for_the_studio(&mut window);
+    leave(&mut window);
+    assert_eq!(lines(&window).len(), before.0.len() + 1);
+}
