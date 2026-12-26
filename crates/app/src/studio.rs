@@ -811,7 +811,7 @@ impl Studio {
         if self.is_searching() {
             self.was_choosing |= std::mem::take(&mut self.is_choosing);
         } else {
-            self.is_choosing = std::mem::take(&mut self.was_choosing);
+            self.is_choosing |= std::mem::take(&mut self.was_choosing);
         }
         self.is_away = true;
         self.list();

@@ -632,3 +632,18 @@ fn notes_of_someone_else_come_once() {
     let notes = read(path);
     assert_eq!(notes.matches("Mayuri says tu.").count(), 1, "{notes:?}");
 }
+
+/// A space comes first in the search, which finds nothing for it.
+#[test]
+fn a_search_gives_the_list_of_the_menus_back() {
+    let (_folder, mut window) = open_the_studio_with_a_phone();
+    click(&mut window, "Phone");
+    wait_for_the_studio(&mut window);
+    assert!(studio(&window).is_choosing);
+    press_with(&mut window, Modifiers::COMMAND, Key::F);
+    for letter in [" ", "t", "u"] {
+        write(&mut window, letter);
+    }
+    press(&mut window, &[Key::Escape]);
+    assert!(studio(&window).is_choosing);
+}
