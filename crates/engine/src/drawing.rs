@@ -720,6 +720,11 @@ impl Fonts {
         self.0.iter().find_map(|font| font.draw(c))
     }
 
+    /// Whether one of them has a letter.
+    pub fn have(&self, c: char) -> bool {
+        self.0.iter().any(|font| font.font.glyph_id(c).0 != 0)
+    }
+
     /// The font of some words that all have the same one: the first that suits them, or the first of all.
     pub fn for_words(&self, suits: impl Fn(&FontArc) -> bool) -> Option<&FontArc> {
         let fonts = || self.0.iter().map(|font| &font.font);

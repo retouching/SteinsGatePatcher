@@ -270,8 +270,11 @@ pub fn check((picture, words): Id, text: &str, fonts: &Fonts) -> Option<ProblemK
     const SMALLEST: f32 = 0.7;
     let words = &TABLE.pictures[picture].words[words];
     let font = font_for(words, text, fonts);
-    if let Some(c) = lacks(&font, text) {
-        return Some(ProblemKind::MissingCharacter(c));
+    if lacks(&font, text).is_some() {
+        // A letter that no font has comes first: it is the one to look for.
+        let usual = words.look().face.font();
+        let is_missing = |c: &char| lacks(&usual, c.encode_utf8(&mut [0; 4])).is_some() && !fonts.have(*c);
+        return Some(text.chars().find(is_missing).map_or(ProblemKind::NoFontForWords, ProblemKind::MissingCharacter));
     }
     let height = retouch::height(&words.place(), words.look(), text, &font);
     (height < SMALLEST).then(|| ProblemKind::WordsTooLong((SMALLEST / height * 100.0) as u32 - 100))
@@ -333,5 +336,19 @@ mod tests {
         assert_eq!(check("漢字"), Some(ProblemKind::MissingCharacter('漢')));
         assert!(matches!(check(&"OUVERT ".repeat(6)), Some(ProblemKind::WordsTooLong(percent)) if percent > 0));
         assert_eq!(tidy(" De\u{301}ja\n vu "), "Déja vu");
+    }
+
+    /// All the letters of some words come from the same font. A letter that is in another one is not missing.
+    #[test]
+    fn says_when_no_font_has_all_the_letters() {
+        const SERIF: &[u8] = include_bytes!("../assets/fonts/serif.ttf");
+        const RED_HAT: &[u8] = include_bytes!("../../app/assets/fonts/RedHatText-Regular.otf");
+        let picture = TABLE.pictures.iter().position(|picture| picture.name == "system/SIGN").unwrap();
+        let mut fonts = Fonts::default();
+        assert!([SERIF, RED_HAT].iter().all(|font| fonts.add(font.to_vec())));
+        // The first font has the Greek letter, and the second one has the other.
+        assert_eq!(check((picture, 0), "ʻA", &fonts), None);
+        assert_eq!(check((picture, 0), "λʻ", &fonts), Some(ProblemKind::NoFontForWords));
+        assert_eq!(check((picture, 0), "λʻ漢", &fonts), Some(ProblemKind::MissingCharacter('漢')));
     }
 }

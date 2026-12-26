@@ -1139,6 +1139,12 @@ impl Language {
                     "La police n’a pas de « {c} ». Mettez-en une qui l’a dans un dossier « font », à côté de patch.toml."
                 )
             }
+            (ProblemKind::NoFontForWords, English) => {
+                "The words of a picture have one font, and none has all these letters. Put one that does in a folder named “font”, next to patch.toml.".into()
+            }
+            (ProblemKind::NoFontForWords, French) => {
+                "Les mots d’une image ont une seule police, et aucune n’a toutes ces lettres. Mettez-en une qui les a toutes dans un dossier « font », à côté de patch.toml.".into()
+            }
             (ProblemKind::BadPicture(_), English) => {
                 "This PNG can’t be read. Export it again from your drawing program.".into()
             }

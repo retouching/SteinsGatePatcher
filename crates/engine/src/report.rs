@@ -96,6 +96,8 @@ pub enum ProblemKind {
     PageTooLong(u32),
     /// Neither the game nor the translation has this character.
     MissingCharacter(char),
+    /// The words of a picture have one font, and none has all their letters.
+    NoFontForWords,
     BadPicture(String),
     /// This version of the game has another picture in the place of the one that was translated.
     PictureChanged(String),
@@ -112,7 +114,11 @@ impl ProblemKind {
     pub fn is_ignored(&self) -> bool {
         !matches!(
             self,
-            Self::DialogueTooLong { .. } | Self::PageTooLong(_) | Self::WordsTooLong(_) | Self::MissingCharacter(_)
+            Self::DialogueTooLong { .. }
+                | Self::PageTooLong(_)
+                | Self::WordsTooLong(_)
+                | Self::MissingCharacter(_)
+                | Self::NoFontForWords
         )
     }
 }
