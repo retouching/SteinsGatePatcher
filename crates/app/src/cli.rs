@@ -71,11 +71,11 @@ impl Terminal {
         let written = t.written(&file, &location.path);
         self.console.done(&written);
         // Only the game tells how far the translation is. It is not needed to make the file.
-        self.console.step(t.checking_with_the_game());
         let Some(game) = self.config.find_game() else {
             self.console.left_out(t.no_game_to_check());
-            return Ok(written);
+            return Ok(format!("{written} {}", t.no_game_to_check()));
         };
+        self.console.step(t.checking_with_the_game());
         Ok(match self.check(&game, &location) {
             Ok(report) => {
                 // The window then knows that this file comes from this draft.
@@ -252,7 +252,9 @@ mod tests {
         let mut bench = Bench::new();
         bench.terminal.config.game = None;
         let words = bench.pack("Esperanto", "fr.sgpatch").unwrap();
-        assert!(words.ends_with("”."), "{words}");
+        assert!(words.starts_with("fr.sgpatch is in the folder “") && words.ends_with("were not checked."), "{words}");
+        let file = bench.path("fr.sgpatch");
+        assert_eq!(engine::find_translations(&file).unwrap()[0].1.as_ref().unwrap().name, "Esperanto");
         assert_eq!(bench.install("fr.sgpatch"), Err(Language::English.no_game_for_a_command().to_owned()));
     }
 

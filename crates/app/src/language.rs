@@ -73,7 +73,8 @@ texts! {
         "La fenêtre ne peut pas s’ouvrir. Installez le dernier pilote de votre carte graphique, puis réessayez.";
     no_game_for_a_command: "STEINS;GATE was not found in your Steam libraries. Open the window of SteinsGatePatcher to choose its folder, then try again.",
         "STEINS;GATE n’a pas été trouvé dans vos bibliothèques Steam. Ouvrez la fenêtre de SteinsGatePatcher pour choisir son dossier, puis réessayez.";
-    no_game_to_check: "Not checked: STEINS;GATE was not found.", "Pas de vérification\u{a0}: STEINS;GATE est introuvable.";
+    no_game_to_check: "The file is ready. STEINS;GATE was not found, so the texts were not checked.",
+        "Le fichier est prêt. STEINS;GATE n’a pas été trouvé, donc les textes n’ont pas été vérifiés.";
     packing: "Making the file for the players", "Création du fichier pour les joueurs";
     checking_with_the_game: "Checking with the texts of the game", "Vérification avec les textes du jeu";
     installing_in_the_game: "Installing in the game", "Installation dans le jeu";
