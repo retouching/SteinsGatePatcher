@@ -676,10 +676,12 @@ impl Studio {
             // Both wrote at the same time: nothing is lost, and the translator sorts it out.
             notes.now = format!("{}\n\n{found}", notes.now.trim_end());
         }
+        // What was taken from there is not taken again when this one cannot be written.
+        notes.known.clone_from(&found);
         if notes.now != found {
             self.project.set_notes(&notes.now)?;
+            notes.known.clone_from(&notes.now);
         }
-        notes.known.clone_from(&notes.now);
         Ok(())
     }
 

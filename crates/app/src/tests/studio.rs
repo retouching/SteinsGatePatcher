@@ -610,3 +610,25 @@ fn not_saved_leaves_when_nothing_is_left_to_save() {
     wait(&mut window);
     assert!(studio(&window).is_saved() && studio(&window).unsaved.is_none() && !studio(&window).is_telling());
 }
+
+/// An agent writes in the notes while someone does, and the file cannot be replaced for a while.
+#[test]
+fn notes_of_someone_else_come_once() {
+    let bench = Bench::new();
+    let mut window = open_the_studio(&bench, SCENE, USUAL);
+    let path = studio(&window).folder().join("notes.md");
+    std::fs::write(&path, "Okabe says vous to Moeka.\n").unwrap();
+    choose_in_the_menu(&mut window, "Notes…");
+    let in_the_way = path.with_extension("tmp");
+    std::fs::create_dir(&in_the_way).unwrap();
+    write(&mut window, "Me too. ");
+    std::fs::write(&path, "Okabe says vous to Moeka.\nMayuri says tu.\n").unwrap();
+    for _ in 0..3 {
+        wait(&mut window);
+    }
+    std::fs::remove_dir(&in_the_way).unwrap();
+    wait(&mut window);
+    wait(&mut window);
+    let notes = read(path);
+    assert_eq!(notes.matches("Mayuri says tu.").count(), 1, "{notes:?}");
+}
