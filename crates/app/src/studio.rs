@@ -959,10 +959,13 @@ impl Studio {
             (Part::Pictures, _, None) => return,
         };
         let (is_translated, revision) = (self.is_translated, self.revision);
+        let is_replaced = self.gallery.current().is_some_and(sgp_engine::Picture::is_replaced);
         let project = &mut self.project;
         self.stage.show(&Wanted { subject, is_translated, revision, room }, |subject| match subject {
             Shown::Text(place) => project.preview(*place, is_translated),
             Shown::Menu(menu, screen) => project.preview_of_menu(*menu, *screen, is_translated),
+            // The words of a picture that is replaced have no field to go to.
+            Shown::Picture(name) if is_replaced => Ok(project.preview_of(name, is_translated)),
             Shown::Picture(name) => Ok(project.preview_to_point_at(name, is_translated)),
         });
     }

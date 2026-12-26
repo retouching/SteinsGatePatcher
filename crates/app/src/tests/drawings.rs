@@ -106,3 +106,17 @@ fn a_refused_file_is_told_next_to_its_picture() {
     assert!(studio(&window).part == Part::Pictures && tells(&window, "Resize it to 320 × 160"));
     assert_eq!(std::fs::read(&own).unwrap(), sign(200));
 }
+
+/// The words of a picture that is replaced have no field: a click on the original enlarges it.
+#[test]
+fn the_original_of_a_replaced_picture_can_be_enlarged() {
+    let bench = Bench::new();
+    let (mut window, _) = open_on_a_sign(&bench, &sign(200));
+    window.get_by_role_and_label(Role::RadioButton, "Original").click();
+    window.run_steps(3);
+    wait_for_the_studio(&mut window);
+    assert!(studio(&window).spots().is_empty());
+    let place = window.get_by_label("Enlarge the screen").rect().center();
+    click_at(&mut window, place);
+    assert!(studio(&window).is_large);
+}
