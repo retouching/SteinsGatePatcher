@@ -93,3 +93,16 @@ fn says_which_drawing_keeps_the_studio_open() {
     assert!(sign_of.exists() && !page_of.exists());
     assert!(window.state().is_in_studio && tells(&window, "It is only in this window now."));
 }
+
+/// The dialog of the system was open while someone went to another part.
+#[test]
+fn a_refused_file_is_told_next_to_its_picture() {
+    let bench = Bench::new();
+    let (mut window, own) = open_on_a_sign(&bench, &sign(200));
+    state(&mut window).replacing = Some("system/SIGN".into());
+    click(&mut window, "Dialogue");
+    window.state_mut().chosen(Choice::Picture, small(&bench));
+    window.run_steps(4);
+    assert!(studio(&window).part == Part::Pictures && tells(&window, "Resize it to 320 × 160"));
+    assert_eq!(std::fs::read(&own).unwrap(), sign(200));
+}

@@ -1019,6 +1019,9 @@ impl Studio {
     /// Puts the chosen file in the place of the picture whose button was clicked: another one may be
     /// selected since.
     pub fn replace_chosen(&mut self, file: &Path) {
+        if self.part != Part::Pictures {
+            self.open(Part::Pictures);
+        }
         if let Some(name) = self.replacing.take() {
             self.gallery.select_named(&name);
         }
