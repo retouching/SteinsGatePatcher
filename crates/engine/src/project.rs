@@ -226,7 +226,11 @@ impl Project {
         let text = Info::rewrite(&text, old, new).ok_or_else(|| Error::NotATranslation(self.folder.clone()))?;
         write_soon(text.as_bytes(), &path)?;
         self.info = translation(&self.folder)?.1;
-        self.others.stamps = stamps(&self.files()?);
+        // Only this file is known: the others may have changed since they were read.
+        let stamp = self.files()?.stamp(MANIFEST);
+        if let Some((_, known)) = self.others.stamps.iter_mut().find(|(path, _)| path == MANIFEST) {
+            *known = stamp;
+        }
         Ok(())
     }
 
@@ -332,6 +336,13 @@ impl Project {
             self.learn_letters()?;
             problem = self.problem(place)?;
         }
+        // Someone who has just added a font is not told to add one.
+        if self.others.has_bad_font {
+            problem = problem.map(|problem| match problem {
+                ProblemKind::MissingCharacter(_) | ProblemKind::NoFontForWords => ProblemKind::BadFont,
+                problem => problem,
+            });
+        }
         self.documents[place.file].lines[place.line].problem = problem.map(Box::new);
         Ok(())
     }
@@ -348,12 +359,7 @@ impl Project {
             fonts: &self.others.fonts,
             replaced: &self.others.replaced,
         };
-        let found = texts::check(&checks, file, &file.unit(place.line), translation)?;
-        // Someone who has just added a font is not told to add one.
-        Ok(found.map(|problem| match problem {
-            ProblemKind::MissingCharacter(_) if self.others.has_bad_font => ProblemKind::BadFont,
-            problem => problem,
-        }))
+        texts::check(&checks, file, &file.unit(place.line), translation)
     }
 
     /// The texts that contain some words, in the original or in the translation. Capitals, accents and
@@ -1120,6 +1126,27 @@ mod tests {
         assert!(project.refresh().0);
         project.save().unwrap();
         assert!(bench.scene().starts_with(SCENE) && bench.scene().contains("Je sors."));
+    }
+
+    /// The details are saved while an agent puts a picture and a font in the folder.
+    #[test]
+    fn the_details_do_not_hide_what_someone_else_changed() {
+        let bench = Bench::new("");
+        let (mut window, mut agent) = (bench.open(), bench.open());
+        let model = agent.export_picture("system/SIGN", false).unwrap();
+        agent.import_picture("system/SIGN", &model).unwrap().unwrap();
+        bench.folder.write("fr/font/font.ttf", "not a font");
+        let old = window.info().clone();
+        window.set_info(&old, &Info { version: "2".into(), ..old.clone() }).unwrap();
+        assert!(window.refresh().0);
+        let mut pictures = window.pictures("system").unwrap().into_iter();
+        assert!(pictures.any(|picture| picture.name == "system/SIGN" && picture.is_replaced()));
+        window.write(place(1), "J’ouvre la porte 漢.", false).unwrap();
+        assert_eq!(window.line(place(1)).problem.as_deref(), Some(&ProblemKind::BadFont));
+        // The program draws these letters without the help of a font.
+        window.write(place(1), "Ça alors, où est la clé ?", false).unwrap();
+        assert_eq!(window.line(place(1)).problem, None);
+        assert!(!window.refresh().0, "its own change is known");
     }
 
     #[test]
