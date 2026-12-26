@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use sgp_engine::Picture;
+use sgp_engine::{Error, Picture};
 
 use super::tools::Arguments;
 use super::{Answer, Content, ENGLISH, Open, Refusal, Server, full_path, said};
@@ -75,8 +75,12 @@ pub fn show_picture(server: &mut Server, arguments: &Arguments) -> Answer {
     let mut text = String::new();
     describe(&mut text, open, &picture)?;
     let preview = open.project.preview_of(&picture.name, !arguments.flag("original"));
-    let image = open.screen.draw(&preview, ROOM)?;
-    Ok(vec![Content::Text(text), Content::Picture(image)])
+    let drawn = open.screen.draw(&preview, ROOM);
+    // Only its first bytes were known until then. The other tools tell it from now on.
+    if let Err(Error::BadTranslation { file, .. }) = &drawn {
+        open.project.leave_out(file)?;
+    }
+    Ok(vec![Content::Text(text), Content::Picture(drawn?)])
 }
 
 pub fn save_picture(server: &mut Server, arguments: &Arguments) -> Answer {

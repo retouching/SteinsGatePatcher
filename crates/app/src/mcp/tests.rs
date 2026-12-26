@@ -229,6 +229,12 @@ fn looks_at_the_scenes_and_at_the_pictures() {
     let replaced = agent.call("replace_picture", json!({ "name": "system/TITLE", "png": own }));
     assert_has(&replaced, &["system/TITLE: 4 × 2, replaced by"]);
     assert_has(&agent.call("list_pictures", json!({})), &["3 pictures.", "system/TITLE"]);
+    // An editor leaves half of the file.
+    let whole = fs::read(agent.path("eo/images/system/TITLE.png")).unwrap();
+    fs::write(agent.path("eo/images/system/TITLE.png"), &whole[..whole.len() / 2]).unwrap();
+    assert_has(&agent.call("check", json!({})), &["images/system/TITLE.png: This PNG can’t be read"]);
+    agent.refusal("show_picture", json!({ "name": "system/TITLE" }));
+    assert_has(&agent.call("show_picture", json!({ "name": "system/TITLE" })), &["This PNG can’t be read"]);
     assert_has(&agent.call("restore_picture", json!({ "name": "system/TITLE" })), &["was deleted"]);
     assert_has(&agent.call("restore_picture", json!({ "name": "system/TITLE" })), &["does not replace"]);
 }

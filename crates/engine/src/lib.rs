@@ -35,7 +35,7 @@ pub use catalog::Section;
 pub use error::{Error, Result, is_held};
 pub use game::Game;
 pub use image::Image;
-pub use install::{Installed, State, check, install, restore, state};
+pub use install::{Installed, State, check, check_whole, install, restore, state};
 pub use menus::MenuKind;
 pub use po::Mistake;
 pub use progress::Progress;

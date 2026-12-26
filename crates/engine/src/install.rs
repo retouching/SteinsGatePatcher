@@ -83,6 +83,14 @@ pub fn check(game: &Game, translation: &Location, progress: &Progress) -> Result
     Ok(Patch::prepare(game, translation, progress)?.report)
 }
 
+/// The same, and reads the pictures to their end. It takes longer.
+pub fn check_whole(game: &Game, translation: &Location, progress: &Progress) -> Result<Report> {
+    progress.stage(0.0, 1.0, Patch::STEPS);
+    let mut patch = Patch::prepare(game, translation, progress)?;
+    patch.look_for_damaged_pictures()?;
+    Ok(patch.report)
+}
+
 /// Path of the official version of an archive.
 pub(crate) fn official(game: &Game, name: &str) -> Result<PathBuf> {
     Workspace::open(game).official(name)
@@ -512,6 +520,38 @@ mod tests {
         let translation = testing::translation(&bench.folder, "drafts", &scene);
         let report = check(&bench.game, &translation, &Progress::default()).unwrap();
         assert_eq!((report.coverage().translated, report.to_review), (0, 1));
+    }
+
+    /// The header of a PNG is good, and its end is missing: an editor was writing it.
+    #[test]
+    fn a_damaged_picture_is_told_and_left_out() {
+        const WORDS: &str = "msgctxt \"Door\"\nmsgid \"OPEN\"\nmsgstr \"OUVERT\"\n";
+        let bench = Bench::new();
+        let half = |width: usize, height: usize| {
+            let png = Image { width, height, pixels: vec![200; width * height * 4] }.to_png();
+            png[..png.len() / 2].to_vec()
+        };
+        // This one has no words: only a check that reads it to its end can tell.
+        bench.folder.write("fr/images/system/TITLE.png", half(4, 2));
+        let known =
+            |report: Report| (report.problems.iter().map(|problem| problem.file.clone()).collect(), report.pictures);
+        let checked = |check: fn(&Game, &Location, &Progress) -> Result<Report>| -> (Vec<String>, usize) {
+            known(check(&bench.game, &bench.translation, &Progress::default()).unwrap())
+        };
+        let title = "images/system/TITLE.png".to_owned();
+        assert_eq!(checked(check), (vec![], 1));
+        assert_eq!(checked(check_whole), (vec![title.clone()], 0));
+
+        // The words of this one go on the official picture instead.
+        bench.folder.write("fr/text/pictures.po", WORDS);
+        bench.install(&bench.translation).unwrap();
+        let with_the_words = bench.current()[1].clone();
+        bench.folder.write("fr/images/system/SIGN.png", half(320, 160));
+        let sign = "images/system/SIGN.png".to_owned();
+        assert_eq!(checked(check), (vec![sign.clone()], 1));
+        assert_eq!(checked(check_whole), (vec![sign.clone(), title.clone()], 0));
+        assert_eq!(known(bench.install(&bench.translation).unwrap()), (vec![sign, title], 0));
+        assert!(with_the_words != bench.official[1] && with_the_words == bench.current()[1]);
     }
 
     /// The page of the letters is a picture of the translation: Steam cannot repair it.

@@ -42,7 +42,16 @@ impl Patch {
         progress.advance(1)?;
         let catalog = Catalog::read(game)?;
         progress.advance(1)?;
-        let pictures = pictures::list(game, &files, &mut report)?;
+        let mut pictures = pictures::list(game, &files, &mut report)?;
+        // The words of a picture that turns out to be damaged go on the official one, as the studio shows them.
+        let mut damaged = Vec::new();
+        for (at, picture) in pictures.iter().enumerate().filter(|(_, picture)| picture.captions().is_some()) {
+            if let Err(reason) = format::check_png(&files.read(&picture.path)?) {
+                report.add(&picture.path, 0, ProblemKind::BadPicture(reason));
+                damaged.push(at);
+            }
+        }
+        damaged.into_iter().rev().for_each(|at| _ = pictures.remove(at));
         report.pictures = pictures.len();
         let replaced = pictures.iter().filter_map(Picture::captions).collect();
 
@@ -66,6 +75,17 @@ impl Patch {
         report.content = seal.close();
         progress.advance(1)?;
         Ok(Self { report, files, catalog, texts, pictures, fonts })
+    }
+
+    /// Reads the pictures to their end. The installation would be the first to find out that one is damaged.
+    pub fn look_for_damaged_pictures(&mut self) -> Result<()> {
+        for picture in &self.pictures {
+            if let Err(reason) = format::check_png(&self.files.read(&picture.path)?) {
+                self.report.add(&picture.path, 0, ProblemKind::BadPicture(reason));
+                self.report.pictures -= 1;
+            }
+        }
+        Ok(())
     }
 
     /// Steps `prepare` counts in the progress.

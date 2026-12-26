@@ -184,7 +184,7 @@ pub fn check(server: &mut Server, _: &Arguments) -> Answer {
     let location = Location::new(server.open()?.project.folder().to_owned());
     let report = {
         let _turn = server.config.turns().game(&server.progress)?;
-        engine::check(&game, &location, &server.progress)?
+        engine::check_whole(&game, &location, &server.progress)?
     };
     said(summary(&server.open()?.project, &report))
 }
