@@ -28,7 +28,7 @@
 | `menus` | The screens outside of the scenes: which pictures and which texts they show, and where. One submodule for each part of the game |
 | `report`, `progress` | What the window shows after and during the work |
 
-An installation goes through `Patch::prepare` (read the translation, check it, plan the letters), then writes the archives. `check` stops after the first part.
+An installation goes through `Patch::prepare` (read the translation, check it, plan the letters), then writes the archives. `check` stops after the first part. `check_whole`, for the agents, also reads the pictures to their end: only their first bytes are known otherwise, except those of the captions.
 
 An entry of a PO file belongs to a text when the file name, the context and the source are the same. The folders do not count. When two files have the same name, `Catalog::choose` takes the one in the usual folder, or else the one whose path is the shortest, and the other is reported as `SameTexts`.
 

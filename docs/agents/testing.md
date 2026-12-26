@@ -16,7 +16,9 @@ The window is tested with egui_kittest: `Bench` opens it on the small game, find
 | File of `crates/app/src/tests/` | What it covers |
 |---|---|
 | `page` | The page of the translations with quick hands, unexpected files and bad luck |
+| `files` | A file, its draft and the game when their texts are not the same |
 | `studio` | The studio when a folder moves, a disk refuses, or someone else writes |
+| `drawings` | The drawings that replace a picture of the game, none of which is ever lost |
 | `buttons` | One look for all the buttons, on each page, in each dialog, in both languages and in narrow windows |
 | `sizes` | Words that are whole and that nothing covers, from the smallest window to a large screen |
 | `keyboard` | Tab, the arrows, Escape and the menus, without a mouse |
