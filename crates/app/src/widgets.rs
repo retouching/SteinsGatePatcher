@@ -413,7 +413,9 @@ pub fn dialog(
     if !was_there || is_lost {
         ui.memory_mut(|memory| memory.request_focus(wanted));
     }
-    ui.data_mut(|data| data.insert_temp(kept, (first, now_on.filter(|_| was_there).unwrap_or(wanted))));
+    // What has the keyboard may be leaving, when something else comes first.
+    let is_known = was_there && last_first == first;
+    ui.data_mut(|data| data.insert_temp(kept, (first, now_on.filter(|_| is_known).unwrap_or(wanted))));
     if main.is_some_and(|main| is_one_click(&main)) {
         Some(Answer::Main)
     } else if is_one_click(&way_out) {
@@ -519,7 +521,8 @@ fn show_menu(button: &Response, name: &str, popup: Popup<'_>, items: impl FnOnce
         node.set_has_popup(accesskit::HasPopup::Menu);
         node.set_expanded(is_open);
     });
-    if was_open && !is_open {
+    // A click in a field closes the menu, and the field keeps the keyboard.
+    if was_open && !is_open && !button.ctx.text_edit_focused() {
         button.request_focus();
     }
 }

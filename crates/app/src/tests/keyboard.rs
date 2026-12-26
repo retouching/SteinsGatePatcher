@@ -194,3 +194,39 @@ fn escape_gives_the_keyboard_back_to_the_text() {
     write(&mut window, "J’ouvre.");
     assert_eq!(&*studio(&window).project.line(studio(&window).current).translation, "J’ouvre.");
 }
+
+#[test]
+fn a_click_in_a_field_leaves_a_menu_for_it() {
+    let bench = Bench::new();
+    let mut window = open(bench.app(Language::English, vec![]), USUAL, true);
+    settle(&mut window);
+    click(&mut window, "Start a translation…");
+    click(&mut window, "Common languages");
+    assert!(window.query_by_label("Magyar").is_some());
+    let name = window.get_by_role_and_label(Role::TextInput, "Name").rect();
+    click_at(&mut window, name.left_center() + vec2(40.0, 0.0));
+    window.run_steps(4);
+    assert!(window.query_by_label("Magyar").is_none());
+    write(&mut window, "Esperanto");
+    let Some(Dialog::New(form)) = &window.state().dialog else { panic!("the form is gone") };
+    assert_eq!(form.name, "Esperanto");
+}
+
+/// The button that someone pressed leaves while GitHub answers.
+#[test]
+fn the_keyboard_stays_in_a_dialog_that_changes() {
+    let bench = Bench::new();
+    for next in [Update::Latest, out("99.0")] {
+        let mut window = open(bench.app(Language::English, vec![]), USUAL, true);
+        settle(&mut window);
+        click(&mut window, "About");
+        let (_sender, answer) = std::sync::mpsc::channel();
+        for update in [Update::Looking(answer), next] {
+            window.state_mut().update = update;
+            window.run_steps(12);
+            let has_it =
+                |node: &AccessKitNode<'_>| node.is_focused() && !node.is_hidden() && node.role() != Role::Window;
+            assert!(window.query_all_by(has_it).next().is_some(), "nothing has the keyboard");
+        }
+    }
+}
