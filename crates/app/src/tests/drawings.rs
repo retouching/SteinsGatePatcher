@@ -1,0 +1,95 @@
+//! The drawings that take the place of the pictures of the game: none is lost, whatever the disk does.
+
+use sgp_engine::Image;
+
+use super::studio::{open_on_a_sign, sign, state};
+use super::*;
+
+/// A file that is too small for the sign.
+fn small(bench: &Bench) -> PathBuf {
+    let small = bench.folder.path.join("small.png");
+    std::fs::write(&small, Image { width: 40, height: 30, pixels: vec![200; 40 * 30 * 4] }.to_png()).unwrap();
+    small
+}
+
+/// Another drawing for the sign.
+fn other(bench: &Bench) -> PathBuf {
+    let other = bench.folder.path.join("other.png");
+    std::fs::write(&other, sign(90)).unwrap();
+    other
+}
+
+/// The drawing could not come back: it is only in the window. No other file makes the window forget it.
+#[test]
+fn another_file_does_not_let_go_of_a_drawing() {
+    let bench = Bench::new();
+    let (mut window, own) = open_on_a_sign(&bench, &sign(200));
+    click(&mut window, "Restore the original");
+    let in_the_way = own.with_extension("tmp");
+    std::fs::create_dir(&in_the_way).unwrap();
+    click(&mut window, "Put yours back");
+    // The first one has the wrong size, and the disk refuses the second one too.
+    for file in [small(&bench), other(&bench)] {
+        drop_on(&mut window, &file);
+        assert!(!own.exists() && studio(&window).is_telling());
+        assert!(is_kept_open(&mut window), "the drawing is lost after {file:?}");
+        click(&mut window, "Back to the studio");
+    }
+    std::fs::remove_dir(&in_the_way).unwrap();
+    click(&mut window, "Try again");
+    assert_eq!(std::fs::read(&own).unwrap(), sign(200));
+}
+
+/// The first drawing could not come back over the second one, and someone asks for the original.
+#[test]
+fn the_original_does_not_let_go_of_a_drawing() {
+    let bench = Bench::new();
+    let (mut window, own) = open_on_a_sign(&bench, &sign(200));
+    drop_on(&mut window, &other(&bench));
+    let in_the_way = own.with_extension("tmp");
+    std::fs::create_dir(&in_the_way).unwrap();
+    click(&mut window, "Put the former one back");
+    assert!(tells(&window, "It is only in this window now."));
+    click(&mut window, "Restore the original");
+    assert_eq!(std::fs::read(&own).unwrap(), sign(90), "nothing has moved");
+    std::fs::remove_dir(&in_the_way).unwrap();
+    click(&mut window, "Try again");
+    assert_eq!(std::fs::read(&own).unwrap(), sign(200));
+}
+
+/// A drawing program leaves half of its file over a former one.
+#[test]
+fn the_former_drawing_is_at_hand_when_the_new_one_breaks() {
+    let bench = Bench::new();
+    let (mut window, own) = open_on_a_sign(&bench, &sign(200));
+    drop_on(&mut window, &other(&bench));
+    let png = sign(90);
+    std::fs::write(&own, &png[..png.len() / 2]).unwrap();
+    wait(&mut window);
+    wait_for_the_studio(&mut window);
+    window.get_by_label("Door, Ignored");
+    click(&mut window, "Put the former one back");
+    assert_eq!(std::fs::read(&own).unwrap(), sign(200));
+}
+
+/// Two drawings are only in the window. One comes back on the way out, and the other one still cannot.
+#[test]
+fn says_which_drawing_keeps_the_studio_open() {
+    let bench = Bench::new();
+    let page = Image { width: 3072, height: 1788, pixels: vec![200; 3072 * 1788 * 4] }.to_png();
+    bench.folder.write("Esperanto/images/system/DATA01.png", &page);
+    let (mut window, sign_of) = open_on_a_sign(&bench, &sign(200));
+    let page_of = sign_of.with_file_name("DATA01.png");
+    for (name, own) in [("system/DATA01", &page_of), ("system/SIGN", &sign_of)] {
+        state(&mut window).gallery.select_named(name);
+        wait_for_the_studio(&mut window);
+        click(&mut window, "Restore the original");
+        std::fs::create_dir(own.with_extension("tmp")).unwrap();
+        click(&mut window, "Put yours back");
+        assert!(tells(&window, "It is only in this window now."), "{name}");
+    }
+    std::fs::remove_dir(sign_of.with_extension("tmp")).unwrap();
+    click(&mut window, "Back to the translations");
+    assert!(sign_of.exists() && !page_of.exists());
+    assert!(window.state().is_in_studio && tells(&window, "It is only in this window now."));
+}

@@ -213,11 +213,14 @@ impl View<'_> {
                 }
                 if is_replaced {
                     ui.add(Label::new(theme::body(t.replaced_help())).wrap());
-                    // The way back to the one that was there before.
-                    if has_former {
-                        ui.add_space(4.0);
-                        is_wanted_back = is_one_click(&ui.add(Button::new(t.put_former_back())));
-                    }
+                }
+                // The way back to the one that was there before, even if this one cannot be read.
+                if picture.own.is_some() && has_former {
+                    ui.add_space(4.0);
+                    is_wanted_back = is_one_click(&ui.add(Button::new(t.put_former_back())));
+                }
+                if is_replaced {
+                    // Its words have no field: the picture of the translation has its own.
                 } else if words.is_empty() {
                     if picture.problem.is_none() {
                         ui.add(Label::new(theme::body(t.without_words())).wrap());

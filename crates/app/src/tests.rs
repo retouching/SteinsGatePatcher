@@ -1,6 +1,7 @@
 //! The window, used and looked at without a screen.
 
 mod buttons;
+mod drawings;
 mod files;
 mod keyboard;
 mod page;

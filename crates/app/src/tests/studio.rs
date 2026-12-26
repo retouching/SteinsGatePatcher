@@ -15,7 +15,7 @@ type Gesture<'a> = (&'a str, &'a dyn Fn(&mut Harness<'_, App>));
 /// A file of the translation that lacks its end.
 const UNREADABLE: &str = "format = 1\nname = ";
 
-fn state<'a>(window: &'a mut Harness<'_, App>) -> &'a mut Studio {
+pub fn state<'a>(window: &'a mut Harness<'_, App>) -> &'a mut Studio {
     window.state_mut().studio.as_mut().unwrap()
 }
 

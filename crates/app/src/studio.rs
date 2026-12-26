@@ -1008,6 +1008,11 @@ impl Studio {
         let is_wanted = |former: &Former| former.refusal.is_some();
         let wanted = self.former.iter().filter(|(_, former)| is_wanted(former)).map(|(name, _)| name.clone());
         wanted.collect::<Vec<_>>().iter().for_each(|name| self.put_back(name));
+        // The last one that came back took the message of the others away.
+        let left = self.former.iter().find(|(_, former)| former.refusal.is_some()).map(|(name, _)| name.clone());
+        if let Some(name) = left {
+            self.tell(Message::NotPutBack(name));
+        }
         self.holds_a_picture()
     }
 
@@ -1024,6 +1029,9 @@ impl Studio {
     pub fn replace_picture(&mut self, file: &Path) {
         let Some(name) = self.selected_picture() else { return };
         self.save();
+        if self.is_still_refused(&name) {
+            return;
+        }
         let message = match self.change(&name, |project| project.import_picture(&name, file)) {
             Ok(Ok(())) => None,
             Ok(Err(problem)) => Some(Message::Refused { picture: name.clone(), problem }),
@@ -1044,6 +1052,9 @@ impl Studio {
     /// Goes back to the picture of the game.
     pub fn remove_picture(&mut self) {
         let Some(name) = self.selected_picture() else { return };
+        if self.is_still_refused(&name) {
+            return;
+        }
         let result = self.change(&name, |project| project.remove_picture(&name));
         self.tell_about(&name, result.err().map(Message::Failed));
     }
@@ -1064,6 +1075,15 @@ impl Studio {
         self.gallery.select_named(name);
     }
 
+    /// Whether the picture that someone wants back here still cannot come. It is nowhere else: nothing takes its place
+    /// before.
+    fn is_still_refused(&mut self, name: &str) -> bool {
+        if self.refusal_of(name).is_some() {
+            self.put_back(name);
+        }
+        self.refusal_of(name).is_some()
+    }
+
     fn selected_picture(&self) -> Option<String> {
         self.gallery.current().map(|picture| picture.name.clone())
     }
@@ -1072,8 +1092,6 @@ impl Studio {
     fn change<T>(&mut self, name: &str, change: impl FnOnce(&mut Project) -> Result<T>) -> Result<T> {
         let _turn = self.turns.texts();
         let kept = self.project.keep_picture(name)?;
-        // Nobody waits any more for the one that could not come back.
-        self.former.entry(name.to_owned()).and_modify(|former| former.refusal = None);
         let result = change(&mut self.project);
         let left = kept.filter(|kept| !kept.is_there());
         self.former.extend(left.map(|kept| (name.to_owned(), Former { kept, refusal: None })));
