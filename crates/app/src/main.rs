@@ -20,6 +20,7 @@ mod update;
 mod view;
 mod widgets;
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -75,10 +76,12 @@ fn main() -> ExitCode {
         .with_maximized(window.is_maximized)
         .with_min_inner_size(view::SMALLEST);
     let options = eframe::NativeOptions { viewport, system_font_fallback: false, ..Default::default() };
+    let has_opened = Cell::new(false);
     let end = eframe::run_native(
         NAME,
         options,
-        Box::new(move |creation| {
+        Box::new(|creation| {
+            has_opened.set(true);
             theme::install(&creation.egui_ctx);
             creation.egui_ctx.set_zoom_factor(zoom);
             system::need_room(&creation.egui_ctx, room);
@@ -91,16 +94,17 @@ fn main() -> ExitCode {
             Ok(Box::new(Window::open(&creation.egui_ctx, config, given)))
         }),
     );
-    match end {
-        Ok(()) => ExitCode::SUCCESS,
+    let Err(error) = end else { return ExitCode::SUCCESS };
+    if has_opened.get() {
+        // The desktop stopped before the window.
+        eprintln!("{error}");
+    } else {
         // Without it, nothing at all happens after the double-click.
-        Err(error) => {
-            let words = format!("{}\n\n{error}", language.no_window());
-            eprintln!("{words}");
-            system::tell(&words, true);
-            ExitCode::FAILURE
-        }
+        let words = format!("{}\n\n{error}", language.no_window());
+        eprintln!("{words}");
+        system::tell(&words, true);
     }
+    ExitCode::FAILURE
 }
 
 /// Answers in the terminal. On Windows, a program that has a window writes nowhere, unless another one reads it.
