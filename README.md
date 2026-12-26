@@ -10,7 +10,12 @@
 <p align="center">Install a fan translation into the Steam version of STEINS;GATE, or write your own.<br>The program runs on Windows and Linux, in English and French.</p>
 
 <!-- download -->
-<p align="center">The first version is not out yet.</p>
+<p align="center">
+  <a href="https://github.com/retouching/SteinsGatePatcher/releases/download/v1.0.0/SteinsGatePatcher.1.0.0.Win.x86_64.exe"><img src="docs/images/download-windows.svg" height="48" alt="Download for Windows"></a>
+  <a href="https://github.com/retouching/SteinsGatePatcher/releases/download/v1.0.0/SteinsGatePatcher.1.0.0.Linux.x86_64"><img src="docs/images/download-linux.svg" height="48" alt="Download for Linux"></a>
+</p>
+
+<p align="center">Run the file, there is nothing to install. On Linux, make it executable first.<br>See <a href="CHANGELOG.md">what is new</a> in this version.</p>
 <!-- /download -->
 
 ## Play
