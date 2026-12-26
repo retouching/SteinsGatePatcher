@@ -108,7 +108,7 @@ SteinsGatePatcher install my-translation
 
 Write the path of the program in the place of `SteinsGatePatcher`.
 
-`pack` makes the `.sgpatch` file of a folder in the current one. To choose its place or its name, add it at the end: `pack my-translation fr.sgpatch`. It works on a computer without the game, but then it cannot check the texts.
+`pack` makes the `.sgpatch` file of a folder in the current one. To choose its place or its name, add it at the end: `pack my-translation fr.sgpatch`. It works on a computer without the game, but then it cannot check the texts. When a `.po` file is unreadable, it says at which line and makes nothing.
 
 `install` puts a folder or a `.sgpatch` file in the game. Close the game first.
 

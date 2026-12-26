@@ -214,7 +214,7 @@ While the studio is in front, `Presence` tells the Discord of the computer what 
 
 Two commands work without a window, in the language of the settings:
 
-- `pack <folder> [file]` makes the `.sgpatch` of a draft, by default with its usual name in the current folder. It only takes the place of the same translation. The game is not needed: when it is there, the command also checks the texts, and remembers that the file comes from this draft
+- `pack <folder> [file]` makes the `.sgpatch` of a draft, by default with its usual name in the current folder. It only takes the place of the same translation, and an unreadable `.po` stops it before it writes. The game is not needed: when it is there, the command also checks the texts, and remembers that the file comes from this draft
 - `install <path>` puts a folder or a `.sgpatch` in the game that the window uses
 
 `Console` writes their lines: `12:04:31 [I] pack : Reading the translation`, with the time (UTC), the level (`I`, `W`, `E`) and the command. What comes out of a step is under it, after `[+]`, `[-]` for what was not done, or `[!]` for a problem. The lines go to the standard output and the errors to the standard error. The colors and the bar of an installation only show in a terminal, and `NO_COLOR` removes the colors. The program ends with 0, 1 when the command failed, or 2 when it is not written this way.

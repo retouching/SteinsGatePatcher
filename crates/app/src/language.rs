@@ -75,6 +75,8 @@ texts! {
         "STEINS;GATE n’a pas été trouvé dans vos bibliothèques Steam. Ouvrez la fenêtre de SteinsGatePatcher pour choisir son dossier, puis réessayez.";
     no_game_to_check: "The file is ready. STEINS;GATE was not found, so the texts were not checked.",
         "Le fichier est prêt. STEINS;GATE n’a pas été trouvé, donc les textes n’ont pas été vérifiés.";
+    unreadable_texts: "The .sgpatch file was not made. Repair these files first:",
+        "Le fichier .sgpatch n’a pas été créé. Corrigez d’abord ces fichiers\u{a0}:";
     packing: "Making the file for the players", "Création du fichier pour les joueurs";
     checking_with_the_game: "Checking with the texts of the game", "Vérification avec les textes du jeu";
     installing_in_the_game: "Installing in the game", "Installation dans le jeu";

@@ -15,9 +15,9 @@ use crate::glyphs::{Glyphs, Needs, Side};
 use crate::markup::{self, MarkupError, Message, Piece, Pieces};
 use crate::po;
 use crate::project::{Menus, Place};
-use crate::report::{Coverage, ProblemKind, Report};
+use crate::report::{Coverage, Problem, ProblemKind, Report};
 use crate::sc3::{Tokens, code};
-use crate::translation::Files;
+use crate::translation::{Files, Location};
 
 /// Room of the dialogue box: the narrowest one that holds every official dialogue.
 pub const BOX_WIDTH: u32 = 1097;
@@ -116,6 +116,20 @@ fn bound(text: &str) -> Cow<'_, str> {
     }
     out.push_str(&text[done..]);
     out.into()
+}
+
+/// The text files of a translation that cannot be read, and why. The game is not needed to know it.
+pub fn unreadable_texts(translation: &Location) -> Result<Vec<Problem>> {
+    let files = Files::open(translation)?;
+    let mut report = Report::default();
+    for path in files.list("text", &["po"]) {
+        match String::from_utf8(files.read(path)?).as_deref().map(po::parse) {
+            Ok(Ok(_)) => {}
+            Ok(Err(error)) => report.add(path, error.line, ProblemKind::Syntax(error.mistake)),
+            Err(_) => report.add(path, 0, ProblemKind::NotUtf8),
+        }
+    }
+    Ok(report.problems)
 }
 
 impl Texts {
@@ -881,6 +895,27 @@ mod tests {
         );
         assert_eq!(outcome.string(0, 0), "Rintaro: “Who is it?”");
         assert_eq!(outcome.string(3, 2), "Come to the lab!");
+    }
+
+    #[test]
+    fn finds_the_unreadable_files_without_the_game() {
+        let folder = Folder::temporary();
+        folder.write("patch.toml", "format = 1\nname = \"Test\"\nlanguage = \"fr\"\nversion = \"1\"");
+        folder.write("text/SG00_01.po", entry("0", "Not in the game", "{tip}Absent du jeu"));
+        let location = Location::new(folder.path.clone());
+        assert_eq!(unreadable_texts(&location).unwrap(), []);
+        folder.write("text/names.po", "msgid \"Mayuri\"\nmsgstr \"Mayuri\nmsgid");
+        folder.write("text/tips.po", b"msgid \"Tip\"\nmsgstr \"\xe9\"");
+        let mut found = unreadable_texts(&location).unwrap();
+        found.sort_by_key(|problem| problem.file.clone());
+        let found: Vec<_> = found.into_iter().map(|problem| (problem.file, problem.line, problem.kind)).collect();
+        assert_eq!(
+            found,
+            [
+                ("text/names.po".into(), 2, ProblemKind::Syntax(po::Mistake::Quotes)),
+                ("text/tips.po".into(), 0, ProblemKind::NotUtf8),
+            ]
+        );
     }
 
     #[test]

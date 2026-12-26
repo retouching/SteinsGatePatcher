@@ -67,6 +67,12 @@ impl Terminal {
             return Err(t.export_error(&Error::Io { path: file, source: ErrorKind::AlreadyExists.into() }));
         }
         self.console.step(t.packing());
+        // The players could do nothing about them.
+        let unreadable = engine::unreadable_texts(&location).map_err(|error| self.error(&location, &error))?;
+        if !unreadable.is_empty() {
+            let list = t.problem_list(&unreadable).lines().map(|line| format!("\n- {line}")).collect::<String>();
+            return Err(t.unreadable_texts().to_owned() + &list);
+        }
         engine::pack(&location.path, &file).map_err(|error| t.export_error(&error))?;
         let written = t.written(&file, &location.path);
         self.console.done(&written);
@@ -256,6 +262,24 @@ mod tests {
         let file = bench.path("fr.sgpatch");
         assert_eq!(engine::find_translations(&file).unwrap()[0].1.as_ref().unwrap().name, "Esperanto");
         assert_eq!(bench.install("fr.sgpatch"), Err(Language::English.no_game_for_a_command().to_owned()));
+    }
+
+    /// Nothing tells the players that a part of the translation is missing: the file is not made.
+    #[test]
+    fn never_packs_an_unreadable_file() {
+        let mut bench = Bench::new();
+        bench.pack("Esperanto", "fr.sgpatch").unwrap();
+        let former = bench.folder.read("fr.sgpatch");
+        bench.folder.write("Esperanto/text/names.po", "msgid \"Mayuri\"\nmsgstr \"Mayuri\n");
+        for game in [bench.terminal.config.game.clone(), None] {
+            bench.terminal.config.game = game;
+            for file in ["fr.sgpatch", "new.sgpatch"] {
+                let reason = bench.pack("Esperanto", file).unwrap_err();
+                assert!(reason.contains("was not made") && reason.contains("\n- text/names.po:2: "), "{reason}");
+            }
+        }
+        assert_eq!(bench.folder.read("fr.sgpatch"), former);
+        assert!(!bench.path("new.sgpatch").exists());
     }
 
     #[test]
