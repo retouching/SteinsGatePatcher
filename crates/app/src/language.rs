@@ -834,6 +834,12 @@ impl Language {
 
     pub fn failure_in_the_studio(self, error: &Error) -> [String; 2] {
         let [title, help] = self.failure(error);
+        // Nobody repairs a file for the players: it has to be downloaded again.
+        if let Error::BadTranslation { file, .. } = error
+            && Path::new(file).ancestors().any(crate::task::is_a_translation)
+        {
+            return [title, help];
+        }
         let title = match (error, self) {
             (Error::BadTranslation { file, .. }, English) if is_a_picture(file) => "This picture cannot be read".into(),
             (Error::BadTranslation { file, .. }, French) if is_a_picture(file) => "Cette image est illisible".into(),

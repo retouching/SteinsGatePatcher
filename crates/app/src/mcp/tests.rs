@@ -339,6 +339,11 @@ fn a_draft_does_not_take_the_place_of_another_file() {
         agent.call("export_translation", json!({ "path": file }));
     }
     fs::remove_dir_all(&theirs).unwrap();
+    // A download that stopped halfway: nobody repairs it in a text editor.
+    let whole = fs::read(&files[0]).unwrap();
+    fs::write(agent.path("half.sgpatch"), &whole[..whole.len() / 2]).unwrap();
+    let half = agent.refusal("open_translation", json!({ "path": agent.path("half.sgpatch") }));
+    assert!(half.contains("Download it again") && !half.contains("text editor"), "{half}");
     for _ in 0..2 {
         for (file, draft) in files.iter().zip(&drafts) {
             let opened = agent.call("open_translation", json!({ "path": file }));
