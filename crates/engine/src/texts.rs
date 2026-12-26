@@ -195,6 +195,7 @@ impl Texts {
                         translated[number][found] = true;
                         self.seal.add([&file.path, unit.context.unwrap_or_default(), unit.source, translation]);
                         if let Target::Words(places) = unit.target
+                            && !is_replaced(&unit, replaced)
                             && let Some(problem) = words_problem(places, translation, fonts)
                         {
                             report.add(path, entry.line, problem);

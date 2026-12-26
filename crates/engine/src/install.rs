@@ -523,6 +523,21 @@ mod tests {
         assert!(!matches!(project, Err(Error::BadGameFile { .. })), "{:?}", project.err());
     }
 
+    /// The words of a picture that is replaced are not in the game.
+    #[test]
+    fn the_words_of_a_replaced_picture_have_no_problem() {
+        let bench = Bench::new();
+        let words = "OUVERT ".repeat(6);
+        bench
+            .folder
+            .write("fr/text/pictures.po", format!("msgctxt \"Door\"\nmsgid \"OPEN\"\nmsgstr \"{}\"\n", words.trim()));
+        let problems = || check(&bench.game, &bench.translation, &Progress::default()).unwrap().problems.len();
+        assert_eq!(problems(), 1);
+        let png = Image { width: 320, height: 160, pixels: vec![200; 320 * 160 * 4] }.to_png();
+        bench.folder.write("fr/images/system/SIGN.png", png);
+        assert_eq!(problems(), 0);
+    }
+
     #[test]
     fn another_translation_leaves_nothing_of_the_first() {
         let bench = Bench::new();
