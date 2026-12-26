@@ -120,3 +120,22 @@ fn the_original_of_a_replaced_picture_can_be_enlarged() {
     click_at(&mut window, place);
     assert!(studio(&window).is_large);
 }
+
+#[test]
+fn a_word_that_is_accepted_leaves_the_keyboard_to_the_next_one() {
+    let bench = Bench::new();
+    let mut window = open_the_studio(&bench, SCENE, USUAL);
+    let words = studio(&window).project.words_in("system/SIGN");
+    let names = [0, 1].map(|at| studio(&window).project.original(words[at]).text.to_owned());
+    state(&mut window).write(words[0], "Mot", true);
+    click(&mut window, "Pictures");
+    wait_for_the_studio(&mut window);
+    click(&mut window, "Door, 0 of 2 translated, 1 to review");
+    window.get_by_role_and_label(Role::TextInput, &names[0]).focus();
+    window.run_steps(3);
+    let place = window.get_by_role_and_label(Role::Switch, &format!("To review, {}", names[0])).rect().center();
+    click_at(&mut window, place);
+    window.run_steps(3);
+    window.get_by_label("Door, 1 of 2 translated");
+    assert_eq!(focused(&window), names[1]);
+}

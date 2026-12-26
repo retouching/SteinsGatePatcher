@@ -360,6 +360,8 @@ impl View<'_> {
             let review = review.accessible_name(format!("{}, {original}", t.to_review()));
             if widgets::explain(review, t.accept_help()).clicked() {
                 self.studio.write(place, &text, false);
+                // The field that comes after would leave the keyboard when the mouse is released: it takes it once drawn.
+                (self.studio.gallery.word, self.studio.gallery.is_word_waiting) = (Some(next), true);
                 ui.memory_mut(|memory| memory.request_focus(word_id(next)));
             }
         }
