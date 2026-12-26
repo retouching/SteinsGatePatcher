@@ -1,5 +1,7 @@
 //! What someone does without a mouse, or with one hand on the keyboard.
 
+use eframe::egui::MissingGlyphPolicy;
+
 use super::*;
 use crate::language;
 
@@ -77,15 +79,27 @@ fn the_words_of_a_control_are_never_in_the_way() {
     assert_eq!(shows(&window, &folder), 1, "once the mouse moves");
 
     come(&mut window);
+    // Which button is under the words depends on their length: each computer has its own temporary folder.
+    type HasAnswered = fn(&Harness<'_, App>) -> bool;
+    let buttons: [(&str, HasAnswered); 3] = [
+        ("Edit the texts", |window| window.state().is_in_studio),
+        ("More actions", |window| window.query_by_label("Remove from the list").is_some()),
+        ("Install", |window| matches!(window.state().state(), State::Translated(_))),
+    ];
     let words = places_of(&window, &folder);
-    assert!(words.iter().any(|words| words.contains(edit)), "{edit:?} is not under {words:?}");
+    let covered = buttons.iter().find_map(|(name, has_answered)| {
+        let button = window.get_by_label(name).rect();
+        let shared = words.iter().map(|words| words.intersect(button)).find(Rect::is_positive)?;
+        Some((name, has_answered, shared.center()))
+    });
+    let (name, has_answered, pos) = covered.expect("the words cover a button");
     for pressed in [true, false] {
         let (button, modifiers) = (PointerButton::Primary, Modifiers::NONE);
-        window.event(Event::PointerButton { pos: edit + vec2(1.0, 0.0), button, pressed, modifiers });
+        window.event(Event::PointerButton { pos, button, pressed, modifiers });
         window.run_steps(2);
     }
-    wait_for_the_studio(&mut window);
-    assert!(window.state().is_in_studio, "the click went to the words");
+    settle(&mut window);
+    assert!(has_answered(&window), "the click on {name} went to the words");
 }
 
 /// Enter does nothing on the list of the translations. On the main button, it would change the game.
@@ -200,6 +214,8 @@ fn a_click_in_a_field_leaves_a_menu_for_it() {
     let bench = Bench::new();
     let mut window = open(bench.app(Language::English, vec![]), USUAL, true);
     settle(&mut window);
+    // The computer may have no font for the names of some languages.
+    window.ctx.set_missing_glyph_policy(MissingGlyphPolicy::Tofu);
     click(&mut window, "Start a translation…");
     click(&mut window, "Common languages");
     assert!(window.query_by_label("Magyar").is_some());

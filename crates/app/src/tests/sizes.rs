@@ -1,7 +1,7 @@
 //! Whatever the size of the window, its words are whole and nothing covers them.
 
-use eframe::egui::CornerRadius;
 use eframe::egui::epaint::RectShape;
+use eframe::egui::{CornerRadius, MissingGlyphPolicy};
 
 use super::studio::{open_on_a_sign, sign};
 use super::*;
@@ -123,6 +123,8 @@ fn a_long_text_stays_in_its_frame() {
     let game = testing::game_that_says(&folder, &TEXT.repeat(20));
     let bench = Bench { folder, game };
     let mut window = open_the_studio(&bench, SCENE, USUAL);
+    // The computer may have no font for these letters. The game has none.
+    window.ctx.set_missing_glyph_policy(MissingGlyphPolicy::Tofu);
     write(&mut window, "Я здесь.");
     assert!(studio(&window).project.line(studio(&window).current).problem.is_some());
     for height in (420..720).step_by(20) {
