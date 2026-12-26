@@ -272,6 +272,10 @@ fn shares_and_installs_the_translation() {
     agent.call("write_texts", texts);
     assert_has(&agent.refusal("install", json!({})), &["All that is translated is still to review."]);
     agent.call("write_texts", json!({ "file": "SG00_01", "texts": { "1": "“Kiu {estas?”", "2": "Mi eniras." } }));
+    // One is accepted and broken, the other is to review.
+    agent.call("write_texts", json!({ "file": "SG00_01", "texts": { "2": "Mi eniras." }, "to_review": true }));
+    assert_has(&agent.refusal("install", json!({})), &["What is accepted has a problem"]);
+    agent.call("write_texts", json!({ "file": "SG00_01", "texts": { "2": "Mi eniras." } }));
     fs::write(agent.path("eo/text/other.po"), "").unwrap();
     let report = agent.call("check", json!({}));
     assert_has(

@@ -12,7 +12,7 @@ use eframe::egui::{
     RectAlign, Response, RichText, Role, ScrollArea, Sense, Stroke, StrokeKind, TextStyle, TextWrapMode, Ui, UiBuilder,
     Vec2, WidgetText, lerp, pos2, vec2,
 };
-use sgp_engine::{Error, Info, Location, Report, State};
+use sgp_engine::{Error, Info, Location, Problem, Report, State};
 
 use crate::app::{self, Action, App, Notice, compare, is_same, is_same_version};
 use crate::button::{self, Button};
@@ -572,7 +572,7 @@ impl View<'_> {
             }
             Some(Err(error)) => readable(ui, theme::body(self.error_of(location, error)).color(theme::BAD)),
             Some(Ok(report)) if is_empty(report) && report.problems.is_empty() => {
-                ui.add(Label::new(theme::body(t.nothing_to_install(report.to_review))).wrap());
+                ui.add(Label::new(theme::body(t.nothing_to_install(0, report.to_review))).wrap());
             }
             Some(Ok(report)) => {
                 ui.spacing_mut().item_spacing.y = 0.0;
@@ -654,7 +654,10 @@ impl View<'_> {
             _ if app.work().is_some() => Some(t.wait().to_owned()),
             None => Some(t.checking().to_owned()),
             Some(Err(error)) => Some(self.error_of(location, error)),
-            Some(Ok(report)) => is_empty(report).then(|| t.nothing_to_install(report.to_review).to_owned()),
+            Some(Ok(report)) => is_empty(report).then(|| {
+                let is_wrong = |problem: &&Problem| problem.line > 0 && problem.kind.is_ignored();
+                t.nothing_to_install(report.problems.iter().filter(is_wrong).count(), report.to_review).to_owned()
+            }),
         };
         (label, is_main, reason)
     }

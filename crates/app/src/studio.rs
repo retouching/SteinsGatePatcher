@@ -336,6 +336,11 @@ impl Studio {
         self.share() > 0.0 || self.project.has_pictures()
     }
 
+    /// How many texts someone accepted, even with a problem.
+    pub fn accepted(&self) -> usize {
+        self.project.documents().iter().flat_map(|document| &document.lines).filter(|line| line.is_done()).count()
+    }
+
     /// How many texts wait for someone to accept them.
     pub fn to_review(&self) -> usize {
         sum(self.files.iter().copied()).to_review

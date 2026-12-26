@@ -247,7 +247,7 @@ fn is_in(line: &Line, state: Option<&str>) -> bool {
 #[derive(Debug, Default)]
 pub struct Count {
     total: usize,
-    translated: usize,
+    pub translated: usize,
     pub to_review: usize,
     pub wrong: usize,
 }

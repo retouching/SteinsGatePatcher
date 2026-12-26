@@ -143,7 +143,8 @@ impl View<'_> {
     /// What concerns all of the translation. The line ends with its installation.
     fn main_actions(&mut self, ui: &mut Ui) {
         let t = self.t;
-        let reason = (!self.studio.has_content()).then(|| t.nothing_to_install(self.studio.to_review()));
+        let reason =
+            (!self.studio.has_content()).then(|| t.nothing_to_install(self.studio.accepted(), self.studio.to_review()));
         let (install, export) = (Button::new(t.install()).unless(reason), Button::new(t.export()));
         let (room, gap) = (ui.available_width(), ui.spacing().item_spacing.x);
         let all = install.width(ui) + gap + export.width(ui) + gap;
