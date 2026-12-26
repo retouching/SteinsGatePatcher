@@ -7,8 +7,8 @@ use eframe::egui::emath::GuiRounding;
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{
     Align, Area, Color32, CursorIcon, FontId, Frame, Galley, Id, Key, KeyboardShortcut, Label, Layout, Margin,
-    Modifiers, Order, Rect, RectAlign, Response, Role, ScrollArea, Sense, Shadow, Shape, Stroke, StrokeKind, TextStyle,
-    Ui, UiBuilder, Vec2, WidgetInfo, WidgetText, pos2, vec2,
+    Modifiers, Order, Pos2, Rect, RectAlign, Response, Role, ScrollArea, Sense, Shadow, Shape, Stroke, StrokeKind,
+    TextStyle, Ui, UiBuilder, Vec2, WidgetInfo, WidgetText, pos2, vec2,
 };
 use eframe::epaint::RectShape;
 use sgp_engine::Place;
@@ -632,14 +632,9 @@ fn outline_the_texts(
     spots: &[(Place, Rect)],
     current: Option<Place>,
 ) -> Option<Place> {
-    let at = |spot: &Rect| {
-        let [min, max] = [spot.min, spot.max].map(|corner| picture.lerp_inside(corner.to_vec2()));
-        Rect::from_min_max(min, max).expand2(vec2(5.0, 3.0)).intersect(picture)
-    };
     let mouse = screen.interact_pointer_pos().or(screen.hover_pos());
-    let under = spots.iter().filter(|(_, spot)| mouse.is_some_and(|mouse| at(spot).contains(mouse)));
-    // The smallest one, if some are over others.
-    let pointed = under.min_by(|(_, a), (_, b)| a.area().total_cmp(&b.area())).map(|&(text, _)| text);
+    let pointed = mouse.and_then(|mouse| text_at(mouse, picture, spots));
+    let at = |spot: &Rect| around(picture, spot);
     for (text, spot) in spots {
         let (is_current, is_pointed) = (Some(*text) == current, Some(*text) == pointed);
         let (width, strength) = match (is_current, is_pointed) {
@@ -650,12 +645,32 @@ fn outline_the_texts(
         };
         let fill = if is_pointed { theme::HOT.gamma_multiply(0.18) } else { Color32::TRANSPARENT };
         // Orange alone is lost on the white screens of the phone.
-        let around = Stroke::new(width + 1.5, theme::WELL.gamma_multiply(strength));
-        ui.painter().rect_stroke(at(spot), 4, around, StrokeKind::Outside);
+        let shade = Stroke::new(width + 1.5, theme::WELL.gamma_multiply(strength));
+        ui.painter().rect_stroke(at(spot), 4, shade, StrokeKind::Outside);
         let edge = Stroke::new(width, theme::HOT.gamma_multiply(strength));
         ui.painter().rect(at(spot), 4, fill, edge, StrokeKind::Outside);
     }
     pointed
+}
+
+/// The place of a text on the screen.
+fn exact(picture: Rect, spot: &Rect) -> Rect {
+    let [min, max] = [spot.min, spot.max].map(|corner| picture.lerp_inside(corner.to_vec2()));
+    Rect::from_min_max(min, max)
+}
+
+/// The same, with some room for the mouse.
+fn around(picture: Rect, spot: &Rect) -> Rect {
+    exact(picture, spot).expand2(vec2(5.0, 3.0)).intersect(picture)
+}
+
+/// The text under the mouse. The room around a text covers its neighbors on a small screen: the closest one comes
+/// first, then the smallest one if some are over others.
+fn text_at(mouse: Pos2, picture: Rect, spots: &[(Place, Rect)]) -> Option<Place> {
+    let under = spots.iter().filter(|(_, spot)| around(picture, spot).contains(mouse));
+    let away = |spot: &Rect| exact(picture, spot).distance_sq_to_pos(mouse);
+    let order = |a: &Rect, b: &Rect| away(a).total_cmp(&away(b)).then(a.area().total_cmp(&b.area()));
+    under.min_by(|(_, a), (_, b)| order(a, b)).map(|&(text, _)| text)
 }
 
 /// In a low window, what is around the lists takes less room.
@@ -729,7 +744,30 @@ pub(super) fn search_id() -> Id {
 
 #[cfg(test)]
 mod tests {
-    use super::parts_of;
+    use eframe::egui::{Rect, pos2, vec2};
+    use sgp_engine::Place;
+
+    use super::{parts_of, text_at};
+
+    /// Lines of a menu, in a small window: the room around one of them covers a part of the next ones.
+    #[test]
+    fn the_mouse_finds_the_closest_text() {
+        let picture = Rect::from_min_size(pos2(100.0, 50.0), vec2(320.0, 180.0));
+        let line = |line: usize, width: f32| {
+            let top = 0.1 + 0.04 * line as f32;
+            (Place { file: 0, line }, Rect::from_min_size(pos2(0.1, top), vec2(width, 0.03)))
+        };
+        // The second one is narrower than its neighbors, and the last one is all around.
+        let mut spots = vec![line(0, 0.5), line(1, 0.1), line(2, 0.5)];
+        spots.push((Place { file: 0, line: 3 }, Rect::from_min_size(pos2(0.05, 0.05), vec2(0.9, 0.5))));
+        for (place, spot) in &spots[..3] {
+            assert_eq!(text_at(picture.lerp_inside(spot.center().to_vec2()), picture, &spots), Some(*place));
+        }
+        // Above the second one, still on the first.
+        assert_eq!(text_at(picture.lerp_inside(vec2(0.12, 0.128)), picture, &spots), Some(spots[0].0));
+        assert_eq!(text_at(picture.lerp_inside(vec2(0.8, 0.4)), picture, &spots), Some(spots[3].0));
+        assert_eq!(text_at(picture.lerp_inside(vec2(0.8, 0.8)), picture, &spots), None);
+    }
 
     #[test]
     fn the_tags_are_apart_from_the_words() {
