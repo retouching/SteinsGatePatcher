@@ -580,6 +580,10 @@ impl Studio {
     pub fn save(&mut self) {
         self.changed = None;
         if self.is_saved() && self.notes.is_none() {
+            // What could not be saved may have been typed back as it was.
+            if self.unsaved.take().is_some() {
+                self.message.take_if(|message| matches!(message, Message::NotSaved));
+            }
             return;
         }
         let _turn = self.turns.texts();

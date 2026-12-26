@@ -590,3 +590,23 @@ fn a_chapter_opens_or_closes_once() {
         assert!(focused(&window).starts_with("Prologue, "), "{}", focused(&window));
     }
 }
+
+/// Someone types a detail that cannot be saved, then types it back as it was.
+#[test]
+fn not_saved_leaves_when_nothing_is_left_to_save() {
+    let bench = Bench::new();
+    let mut window = open_the_studio(&bench, SCENE, USUAL);
+    choose_in_the_menu(&mut window, "Details…");
+    window.get_by_label("Authors").focus();
+    window.run_steps(2);
+    let in_the_way = studio(&window).folder().join("patch.tmp");
+    std::fs::create_dir(&in_the_way).unwrap();
+    write(&mut window, "x");
+    wait(&mut window);
+    assert!(studio(&window).unsaved.is_some());
+    press(&mut window, &[Key::Backspace]);
+    std::fs::remove_dir(&in_the_way).unwrap();
+    wait(&mut window);
+    wait(&mut window);
+    assert!(studio(&window).is_saved() && studio(&window).unsaved.is_none() && !studio(&window).is_telling());
+}
