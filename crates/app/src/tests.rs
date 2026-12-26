@@ -1,6 +1,8 @@
 //! The window, used and looked at without a screen.
 
 mod buttons;
+#[cfg(unix)]
+mod discord;
 mod drawings;
 mod files;
 mod keyboard;
@@ -1385,6 +1387,11 @@ fn pictures_of_the_studio() {
             window.run_steps(3);
             window.get_by_label("Traduire avec un agent IA…").click();
         }),
+        scene("studio-discord-fr", French, large, |window| {
+            open_the_menu(window);
+            window.run_steps(3);
+            window.get_by_label("Discord…").click();
+        }),
         scene("new-fr", French, USUAL, ask_for_a_new_translation),
         scene("new-languages-fr", French, USUAL, |window| {
             ask_for_a_new_translation(window);
@@ -1489,7 +1496,7 @@ fn visit_the_studio(window: &mut Harness<'_, App>, look: impl Fn(&mut Harness<'_
     write(window, "El Psy Kongroo");
     look(window, "a search that finds nothing");
     press(window, &[Key::Escape]);
-    for dialog in ["Details…", "Notes…", "Translate with an AI agent…"] {
+    for dialog in ["Details…", "Notes…", "Translate with an AI agent…", "Discord…"] {
         choose_in_the_menu(window, dialog);
         look(window, dialog);
         press(window, &[Key::Escape]);

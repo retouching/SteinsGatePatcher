@@ -263,6 +263,15 @@ texts! {
     for_claude_code_help: "The first one removes the former settings. When there are none, it answers with an error that you can ignore.",
         "La première efface l’ancien réglage. S’il n’y en a pas, elle répond par une erreur que vous pouvez ignorer.";
     for_other_agents: "Settings for another agent (MCP)", "Réglages pour un autre agent (MCP)";
+    discord: "Discord…", "Discord…";
+    discord_title: "Discord", "Discord";
+    discord_help: "While the studio is open, your Discord profile shows what you translate and how far you are. It never shows a text of the game.",
+        "Tant que le studio est ouvert, votre profil Discord montre ce que vous traduisez et votre progression. Il ne montre jamais un texte du jeu.";
+    show_on_discord: "Show the studio on my profile", "Montrer le studio sur mon profil";
+    on_discord: "What the others see", "Ce que les autres voient";
+    progress: "Progress", "Progression";
+    go_to_the_repo: "Go to the repo", "Aller au repo";
+    download_the_release: "Download the release", "Télécharger la release";
     copy: "Copy", "Copier";
     copied: "Copied", "Copié";
     new_title: "Start a translation", "Commencer une traduction";

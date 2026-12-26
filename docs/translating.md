@@ -78,6 +78,12 @@ Write your choices in the notes first. The agent reads them before it starts.
 
 After the first update of SteinsGatePatcher, copy the commands again: the file of the program gets another name. Each draft has its own commands.
 
+## Show it on Discord
+
+While the studio is open, your Discord profile shows the scene or the menu that you are working on, how far it is, and how far your whole translation is. Two buttons lead to the page of SteinsGatePatcher and to its latest version. The texts themselves never show.
+
+To turn it off, click **More**, then **Discord…**. Discord has to run on the same computer: its website is not enough.
+
 ## Try it in the game
 
 Close the game and click **Install** at the top of the studio. Then start the game from Steam. When you change a text afterwards, the list of translations shows **Update** until you install it again.

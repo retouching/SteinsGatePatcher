@@ -123,6 +123,7 @@ An archive of the game is only replaced by renaming a complete file over it. An 
 | `update` | The next version of the program: finds it, downloads it and puts it in the place of this one |
 | `mcp` | The tools for agents |
 | `cli`, `console` | The commands `pack` and `install`, and the lines that they write |
+| `discord` | What Discord shows of the studio. `studio/activity` says what it is |
 
 The window does not repaint when nothing moves, and `tests/rest.rs` checks it. The tubes are drawn once by threads, then shown as textures. When the system asks for less motion, `theme::calm` stops the animations.
 
@@ -188,6 +189,24 @@ The versions that are already out expect this from the next ones. Without it, th
 - the answer `SteinsGatePatcher 1.2.3` to `--version`
 
 Windows gives the TLS, the certificates and the proxy. On Linux they are in the program, with rustls and `ring`.
+
+### Discord
+
+While the studio is in front, `Presence` tells the Discord of the computer what is open there. It never sends a text of the game or of the translation. The settings have `hides_from_discord` for those who do not want it.
+
+| Shown | Content |
+|---|---|
+| Name | `SteinsGatePatcher - Studio`, the name of the application on Discord. `TITLE` repeats it in the preview |
+| Picture | The icon of the program, everywhere |
+| Title | `Prologue [SG00_01] (10%)`: what is open, and its share. The scenes come after their chapter, and the pages after the forums. The other menus and the lists have no brackets, and the pictures no share |
+| Subtitle | `Progress: 2%`: the share of the whole translation |
+| Time | Since the studio opened |
+| Buttons | The repository, and its latest release |
+
+- `APPLICATION` is the number of the program on discord.com/developers/applications. It is not a secret
+- The conversation goes through a local socket, or a named pipe on Windows. The program sends nothing on the network, and Discord loads the picture from the repository, at the tag of this version
+- One thread talks, from the opening of the studio until it leaves. It says a change after 4 seconds at least, because Discord takes five of them in 20 seconds. It says the same thing again every 30 seconds, which finds a Discord that was closed or opened meanwhile
+- Discord forgets the activity when the conversation ends, even if the program crashes
 
 ## Command line
 

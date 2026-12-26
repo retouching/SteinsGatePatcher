@@ -8,6 +8,7 @@ mod cli;
 mod config;
 mod console;
 mod dialogs;
+mod discord;
 mod language;
 mod mcp;
 mod meter;

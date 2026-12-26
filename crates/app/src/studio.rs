@@ -1,5 +1,6 @@
 //! The studio: a translation open to be written, and what the game makes of it.
 
+mod activity;
 mod cards;
 mod gallery;
 mod menus;

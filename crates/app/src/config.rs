@@ -53,6 +53,8 @@ pub struct Config {
     pub translations: Vec<PathBuf>,
     /// The program does not look for its next version when it opens.
     pub ignores_updates: bool,
+    /// Discord does not show what is open in the studio.
+    pub hides_from_discord: bool,
     /// What the program was asked to open while its window was already there. The window takes it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     given: Vec<PathBuf>,

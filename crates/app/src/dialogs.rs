@@ -11,6 +11,7 @@ use sgp_engine::{Info, Location, Problem, web_address};
 
 use crate::app::Action;
 use crate::button::{self, Button};
+use crate::discord::{self, Activity};
 use crate::language::{self, COMMON, Language};
 use crate::studio::{self, Message, Studio};
 use crate::theme;
@@ -37,6 +38,8 @@ pub enum Dialog {
     Notes,
     /// How an agent can use the studio.
     Agent,
+    /// What Discord shows of the studio.
+    Discord,
     /// The window was about to close, and what was written cannot be saved.
     Unsaved,
     /// What the program is and whether there is a newer one, or one of its licenses.
@@ -58,6 +61,8 @@ pub struct Around<'a> {
     pub update: &'a Update,
     /// The program looks for its next version when it opens.
     pub follows_updates: bool,
+    /// Discord shows what is open in the studio.
+    pub is_on_discord: bool,
     /// No work is in progress.
     pub is_free: bool,
 }
@@ -180,12 +185,13 @@ pub fn show(
         (Dialog::Details(form), Some(studio)) => show_form(ui, t, form, Some(studio), actions),
         (Dialog::Notes, Some(studio)) => show_notes(ui, t, studio),
         (Dialog::Agent, Some(studio)) => show_agent(ui, t, studio.folder()),
+        (Dialog::Discord, Some(studio)) => show_discord(ui, t, studio, around.is_on_discord, actions),
         (Dialog::Unsaved, Some(studio)) => show_unsaved(ui, t, studio, actions),
         (Dialog::About(view), _) => match *view {
             None => show_about(ui, t, around, view, actions),
             Some(work) => show_licenses(ui, t, view, work),
         },
-        (Dialog::Details(_) | Dialog::Notes | Dialog::Agent | Dialog::Unsaved, None) => false,
+        (Dialog::Details(_) | Dialog::Notes | Dialog::Agent | Dialog::Discord | Dialog::Unsaved, None) => false,
     }
 }
 
@@ -501,6 +507,36 @@ fn show_agent(ui: &Ui, t: Language, folder: &Path) -> bool {
         None
     };
     dialog(ui, ("agent", t.agent_title()), WIDE, content, |_| {}, (Button::new(t.close()), None)).is_none()
+}
+
+/// What the friends of the translator see on Discord, and whether they see it.
+fn show_discord(ui: &Ui, t: Language, studio: &Studio, is_shown: bool, actions: &mut Vec<Action>) -> bool {
+    let Activity { place, progress, buttons } = studio.activity(t);
+    let content = |ui: &mut Ui| {
+        ui.set_width(ui.available_width());
+        ui.add(Label::new(theme::body(t.discord_help())).wrap());
+        ui.add_space(4.0);
+        if widgets::switch(ui, true, t.show_on_discord(), is_shown).clicked() {
+            actions.push(Action::ShowOnDiscord(!is_shown));
+        }
+        if !is_shown {
+            return None;
+        }
+        ui.add_space(6.0);
+        ui.add(Label::new(theme::strong(t.on_discord())).wrap());
+        let background = ui.painter().add(Shape::Noop);
+        let shown = Frame::new().inner_margin(vec2(12.0, 9.0)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 4.0;
+            ui.add(Label::new(theme::strong(discord::TITLE)).wrap());
+            for line in [place, progress, buttons.map(|(label, _)| label).join(" · ")] {
+                ui.add(Label::new(theme::small(line)).wrap());
+            }
+        });
+        ui.painter().set(background, Shape::rect_filled(shown.response.rect, theme::RADIUS, theme::WALL_TOP));
+        None
+    };
+    dialog(ui, ("discord", t.discord_title()), NARROW, content, |_| {}, (Button::new(t.close()), None)).is_none()
 }
 
 /// What the program is: its version, the next one, who made it.

@@ -162,6 +162,7 @@ impl View<'_> {
             self.menu_item(ui, t.details(), Action::Details);
             self.menu_item(ui, t.notes(), Action::Notes);
             self.menu_item(ui, t.with_an_agent(), Action::Agent);
+            self.menu_item(ui, t.discord(), Action::Discord);
             ui.separator();
             self.menu_item(ui, t.open_folder(), Action::Open(self.studio.folder().to_owned()));
         });

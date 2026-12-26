@@ -136,7 +136,13 @@ impl App {
             let report = self.selected.as_ref().and_then(|selected| self.reports.get(selected));
             let problems = report.and_then(|report| report.as_ref().ok()).map_or(&[][..], |report| &report.problems);
             let follows_updates = !self.config.ignores_updates;
-            let around = Around { problems, update: &self.update, follows_updates, is_free: self.work().is_none() };
+            let around = Around {
+                problems,
+                update: &self.update,
+                follows_updates,
+                is_on_discord: !self.config.hides_from_discord,
+                is_free: self.work().is_none(),
+            };
             if dialogs::show(ui, t, &mut dialog, &around, self.studio.as_mut(), &mut actions) {
                 self.dialog = Some(dialog);
             } else {

@@ -12,6 +12,7 @@ use sgp_engine::{Error, Game, Info, Installed, Location, Project, Report, Snapsh
 
 use crate::config::{Config, USUAL_ZOOM, WindowSize};
 use crate::dialogs::{Dialog, Form};
+use crate::discord::Presence;
 use crate::language::Language;
 use crate::meter::{Meter, Reading};
 use crate::studio::{Message, Part, Studio};
@@ -54,6 +55,9 @@ pub enum Action {
     Details,
     Notes,
     Agent,
+    /// Opens what Discord shows of the studio, and shows it there or not any more.
+    Discord,
+    ShowOnDiscord(bool),
     /// Says what the program is, and whether there is a newer one.
     About,
     /// Looks for the next version of the program.
@@ -105,6 +109,8 @@ pub struct App {
     pub dialog: Option<Dialog>,
     /// What is known of the next version of the program.
     pub update: Update,
+    /// What Discord shows of the studio.
+    pub presence: Presence,
     /// The file of this program.
     pub program: Option<PathBuf>,
     /// The program to start once this one is closed.
@@ -157,6 +163,7 @@ impl App {
             notice: None,
             dialog: None,
             update: Update::default(),
+            presence: Presence::new(),
             program: std::env::current_exe().ok(),
             next: None,
             opener: None,
@@ -278,6 +285,7 @@ impl App {
         if let Some(studio) = &mut self.studio {
             if self.is_in_studio { studio.update(ctx) } else { studio.wait(ctx) }
         }
+        self.tell_discord();
         if let Some((choice, answer)) =
             self.chooser.as_ref().and_then(|chooser| Some((chooser.choice, chooser.answer()?)))
         {
@@ -321,6 +329,15 @@ impl App {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
         self.start_next(ctx);
+    }
+
+    /// Discord shows the studio as long as it is in front, unless the translator does not want it.
+    fn tell_discord(&mut self) {
+        let is_shown = self.is_in_studio && !self.config.hides_from_discord;
+        match self.studio.as_ref().filter(|_| is_shown) {
+            Some(studio) => self.presence.show(studio.activity(self.language)),
+            None => self.presence.leave(),
+        }
     }
 
     /// What someone enlarged is still large the next time.
@@ -741,7 +758,8 @@ impl App {
                     self.ask(job);
                 }
             }
-            Action::Details | Action::Notes | Action::Agent => self.act_in_studio(ctx, &action),
+            Action::Details | Action::Notes | Action::Agent | Action::Discord => self.act_in_studio(ctx, &action),
+            Action::ShowOnDiscord(is_wanted) => self.config.change(|config| config.hides_from_discord = !is_wanted),
             Action::About => self.open_dialog(ctx, Dialog::About(None)),
             Action::Look => self.update = Update::look(ctx, Duration::ZERO),
             Action::Follow(is_wanted) => self.config.change(|config| config.ignores_updates = !is_wanted),
@@ -798,6 +816,7 @@ impl App {
                 Err(error) => studio.tell(Message::Failed(error)),
             },
             Action::Agent => self.open_dialog(ctx, Dialog::Agent),
+            Action::Discord => self.open_dialog(ctx, Dialog::Discord),
             _ => {}
         }
     }
