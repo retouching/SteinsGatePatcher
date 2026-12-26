@@ -50,14 +50,14 @@ fn a_folder_that_moves_is_not_made_again() {
     let mut window = open_the_studio(&bench, SCENE, USUAL);
     let folder = studio(&window).folder().to_owned();
     let elsewhere = folder.with_file_name("Esperanto-2");
-    std::fs::rename(&folder, &elsewhere).unwrap();
+    insist(|| std::fs::rename(&folder, &elsewhere));
     wait(&mut window);
     assert!(tells(&window, "Put it back in "));
     write(&mut window, "J’ouvre.");
     wait(&mut window);
     assert!(!studio(&window).is_saved());
     assert!(!folder.exists(), "the texts would be in two places");
-    std::fs::rename(&elsewhere, &folder).unwrap();
+    insist(|| std::fs::rename(&elsewhere, &folder));
     wait(&mut window);
     assert!(studio(&window).is_saved() && studio(&window).message.is_none());
     let scene = read(folder.join("text/story/SG00_01.po"));
@@ -83,7 +83,7 @@ fn a_text_that_is_not_saved_is_told_until_it_is() {
     wait(&mut window);
     assert!(studio(&window).message.is_none());
     window.get_by_label_contains("translated · Not saved");
-    std::fs::remove_dir(&in_the_way).unwrap();
+    insist(|| std::fs::remove_dir(&in_the_way));
     press_with(&mut window, Modifiers::COMMAND, Key::S);
     assert!(studio(&window).is_saved() && studio(&window).message.is_none());
     assert!(read(scene).contains("J’ouvre."));
@@ -183,8 +183,8 @@ fn the_window_does_not_close_over_a_drawing() {
     assert!(is_kept_open(&mut window));
     assert!(window.query_all_by_label_contains("1 text is lost.\nIf you quit now, your picture is lost.").count() > 0);
     click(&mut window, "Back to the studio");
-    std::fs::remove_dir(&scene).unwrap();
-    std::fs::remove_dir(&in_the_way).unwrap();
+    insist(|| std::fs::remove_dir(&scene));
+    insist(|| std::fs::remove_dir(&in_the_way));
     assert!(!is_kept_open(&mut window));
     assert_eq!(std::fs::read(&own).unwrap(), sign(200));
 }
@@ -203,7 +203,7 @@ fn a_drawing_that_cannot_come_back_is_tried_again() {
     assert!(studio(&window).holds_a_picture() && window.query_by_label("Close").is_none());
     click(&mut window, "Back to the translations");
     assert!(window.state().is_in_studio && tells(&window, "It is only in this window now."));
-    std::fs::remove_dir(&in_the_way).unwrap();
+    insist(|| std::fs::remove_dir(&in_the_way));
     click(&mut window, "Try again");
     assert_eq!(std::fs::read(&own).unwrap(), sign(200));
     assert!(!studio(&window).holds_a_picture() && !studio(&window).is_telling());
@@ -317,7 +317,7 @@ fn what_the_game_could_not_give_comes_back() {
     let mut window = open_the_studio(&bench, SCENE, USUAL);
     let files = bench.game.root().join("USRDIR");
     let away = bench.game.root().join("away");
-    std::fs::rename(&files, &away).unwrap();
+    insist(|| std::fs::rename(&files, &away));
     state(&mut window).select(Place { file: 0, line: 2 });
     window.run_steps(2);
     wait_for_the_studio(&mut window);
@@ -325,7 +325,7 @@ fn what_the_game_could_not_give_comes_back() {
     // The pictures cannot be listed either. The next look at them does it.
     click(&mut window, "Pictures");
     assert!(studio(&window).message.is_some() && studio(&window).gallery.rows.is_empty());
-    std::fs::rename(&away, &files).unwrap();
+    insist(|| std::fs::rename(&away, &files));
     click(&mut window, "Close");
     click(&mut window, "Dialogue");
     wait(&mut window);
@@ -346,7 +346,7 @@ fn reads_the_game_where_it_is_now() {
     click(&mut window, "Back to the translations");
     settle(&mut window);
     let there = bench.folder.path.join("elsewhere");
-    std::fs::rename(bench.game.root(), &there).unwrap();
+    insist(|| std::fs::rename(bench.game.root(), &there));
     window.state_mut().chosen(Choice::Game, there);
     settle(&mut window);
     let ctx = window.ctx.clone();
@@ -605,7 +605,7 @@ fn not_saved_leaves_when_nothing_is_left_to_save() {
     wait(&mut window);
     assert!(studio(&window).unsaved.is_some());
     press(&mut window, &[Key::Backspace]);
-    std::fs::remove_dir(&in_the_way).unwrap();
+    insist(|| std::fs::remove_dir(&in_the_way));
     wait(&mut window);
     wait(&mut window);
     assert!(studio(&window).is_saved() && studio(&window).unsaved.is_none() && !studio(&window).is_telling());
@@ -626,7 +626,7 @@ fn notes_of_someone_else_come_once() {
     for _ in 0..3 {
         wait(&mut window);
     }
-    std::fs::remove_dir(&in_the_way).unwrap();
+    insist(|| std::fs::remove_dir(&in_the_way));
     wait(&mut window);
     wait(&mut window);
     let notes = read(path);

@@ -590,7 +590,7 @@ fn the_details_are_saved_as_they_are_typed() {
     wait(&mut window);
     window.get_by_label("Not saved");
     assert!(!details().contains("Daru"));
-    std::fs::remove_dir(&in_the_way).unwrap();
+    insist(|| std::fs::remove_dir(&in_the_way));
     wait(&mut window);
     window.get_by_label("Saved");
     assert!(details().contains("Daru"));
@@ -824,12 +824,12 @@ fn does_not_close_over_texts_that_cannot_be_saved() {
     let aside = bench.folder.path.join("aside");
     write(&mut window, "J’ouvre.");
     // A file takes the place of the folder of the texts.
-    std::fs::rename(&texts, &aside).unwrap();
+    insist(|| std::fs::rename(&texts, &aside));
     std::fs::write(&texts, "").unwrap();
     assert!(is_kept_open(&mut window));
     window.get_by_label("If you quit now, 1 text is lost.");
     std::fs::remove_file(&texts).unwrap();
-    std::fs::rename(&aside, &texts).unwrap();
+    insist(|| std::fs::rename(&aside, &texts));
     click(&mut window, "Try again");
     assert!(window.state().dialog.is_none());
     let scene = String::from_utf8(bench.folder.read("Esperanto/text/story/SG00_01.po")).unwrap();
@@ -872,7 +872,7 @@ fn takes_what_is_dropped() {
     std::fs::create_dir_all(&in_the_way).unwrap();
     click(&mut window, "Put yours back");
     assert!(tells(&window, "Your picture could not be put back"));
-    std::fs::remove_dir(&in_the_way).unwrap();
+    insist(|| std::fs::remove_dir(&in_the_way));
     click(&mut window, "Try again");
     window.get_by_label("Door, Replaced");
 }
@@ -944,7 +944,7 @@ fn a_look_that_fails_is_forgotten_after_a_good_one() {
     window.event(Event::WindowFocused(true));
     settle(&mut window);
     window.get_by_label("other.mpk cannot be read or written");
-    std::fs::remove_dir(&archive).unwrap();
+    insist(|| std::fs::remove_dir(&archive));
     window.event(Event::WindowFocused(true));
     settle(&mut window);
     assert!(window.query_by_label("other.mpk cannot be read or written").is_none());
@@ -1057,6 +1057,18 @@ fn a_tiny_window_can_still_be_used() {
     shows(&mut window, Role::Button, "More actions");
     press(&mut window, &[Key::Enter]);
     shows(&mut window, Role::MenuItem, "Export…");
+}
+
+/// Moves or removes a folder that the program may be looking at: Windows refuses meanwhile.
+#[track_caller]
+fn insist(act: impl Fn() -> std::io::Result<()>) {
+    for _ in 0..100 {
+        if act().is_ok() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    act().unwrap();
 }
 
 /// Closes the window, unless something keeps it open.

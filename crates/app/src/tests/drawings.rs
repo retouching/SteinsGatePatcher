@@ -35,7 +35,7 @@ fn another_file_does_not_let_go_of_a_drawing() {
         assert!(is_kept_open(&mut window), "the drawing is lost after {file:?}");
         click(&mut window, "Back to the studio");
     }
-    std::fs::remove_dir(&in_the_way).unwrap();
+    insist(|| std::fs::remove_dir(&in_the_way));
     click(&mut window, "Try again");
     assert_eq!(std::fs::read(&own).unwrap(), sign(200));
 }
@@ -52,7 +52,7 @@ fn the_original_does_not_let_go_of_a_drawing() {
     assert!(tells(&window, "It is only in this window now."));
     click(&mut window, "Restore the original");
     assert_eq!(std::fs::read(&own).unwrap(), sign(90), "nothing has moved");
-    std::fs::remove_dir(&in_the_way).unwrap();
+    insist(|| std::fs::remove_dir(&in_the_way));
     click(&mut window, "Try again");
     assert_eq!(std::fs::read(&own).unwrap(), sign(200));
 }
@@ -88,7 +88,7 @@ fn says_which_drawing_keeps_the_studio_open() {
         click(&mut window, "Put yours back");
         assert!(tells(&window, "It is only in this window now."), "{name}");
     }
-    std::fs::remove_dir(sign_of.with_extension("tmp")).unwrap();
+    insist(|| std::fs::remove_dir(sign_of.with_extension("tmp")));
     click(&mut window, "Back to the translations");
     assert!(sign_of.exists() && !page_of.exists());
     assert!(window.state().is_in_studio && tells(&window, "It is only in this window now."));
