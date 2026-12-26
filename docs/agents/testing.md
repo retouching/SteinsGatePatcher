@@ -2,7 +2,7 @@
 
 | Command | What it covers |
 |---|---|
-| `cargo test --workspace` | Everything that needs neither the game nor a screen |
+| `cargo test --workspace` | Everything that needs neither the game, nor a screen, nor a graphics driver. GitHub runs them before a release |
 | `cargo test -p sgp-engine -- --include-ignored` | Also reads the installed game: every script, archive and text goes through a round trip, a full translation is installed on a copy, and `docs/example/` is checked |
 | `cargo test -p steins-gate-patcher pictures_of_the_window -- --ignored` | Draws the window in each of its states, as PNG files to look at |
 | `cargo test -p steins-gate-patcher pictures_of_the_studio -- --ignored` | The same for the studio, with the installed game and a copy of the translation of `$SGP_TRANSLATION` |

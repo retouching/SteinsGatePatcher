@@ -8,6 +8,8 @@ The program is not signed, so Windows Defender may take it for a virus. Publish 
 
 From Linux, the target `x86_64-pc-windows-gnu` works with mingw-w64 (`gcc`, `dlltool`, `windres`, `ar`). `rust-lld` cannot link it. The tests built that way run under Wine.
 
+Under Wine, the window sometimes stops with “event handler is re-entrant”. `accesskit_windows` returns `S_OK` without writing a null result, and the `uiautomationcore` of Wine calls what the variable had before. `WINEDEBUG=err+seh` then shows “ignoring exception c0000005”. The tests of the window do not go through it.
+
 Windows refuses to flush a file that was not opened for writing: call `sync_all` on the handle that wrote it.
 
 macOS is not built or tested. The game does not exist there.
