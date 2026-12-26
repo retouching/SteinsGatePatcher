@@ -749,9 +749,7 @@ struct FontFile {
 impl FontFile {
     fn new(data: Vec<u8>) -> Option<Self> {
         let font = FontArc::try_from_vec(data).ok()?;
-        // A capital H, or what is as tall as it in a font without the Latin alphabet.
-        let capital = "HΗН口".chars().find_map(|c| font.outline(font.glyph_id(c)))?;
-        let height = (capital.bounds.max.y - capital.bounds.min.y).abs();
+        let height = capital_height(&font)?;
         let letters = PxScale::from(CAPITALS / height * font.height_unscaled());
         Some(Self { font, letters, number: next_number() })
     }
@@ -792,6 +790,15 @@ impl FontFile {
         }
         Some(Drawn { cell, advance: advance * factor }.framed())
     }
+}
+
+/// Height of a capital H, or of what is as tall as it in a font without the Latin alphabet. A font that has none of
+/// them gives the usual height of a capital.
+pub fn capital_height(font: &FontArc) -> Option<f32> {
+    let known = "HΗН口".chars().map(|c| font.glyph_id(c)).filter(|id| id.0 != 0);
+    let height =
+        known.filter_map(|id| font.outline(id)).map(|outline| outline.bounds.max.y - outline.bounds.min.y).next();
+    height.map(f32::abs).or_else(|| Some(0.7 * font.units_per_em()?))
 }
 
 /// Characters that fill a square: Chinese, Japanese and Korean.

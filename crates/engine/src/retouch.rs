@@ -335,8 +335,7 @@ pub fn height(place: &Place, look: &Look, text: &str, font: &FontArc) -> f32 {
 
 /// Height of the capitals, for a font one pixel high.
 fn capital_height(font: &FontArc) -> f32 {
-    let bounds = font.outline(font.glyph_id('H')).map(|outline| outline.bounds);
-    bounds.map_or(1.0, |bounds| (bounds.max.y - bounds.min.y).abs()).max(1.0) / font.height_unscaled()
+    crate::drawing::capital_height(font).unwrap_or(1.0).max(1.0) / font.height_unscaled()
 }
 
 /// A line of letters, each with its place.
