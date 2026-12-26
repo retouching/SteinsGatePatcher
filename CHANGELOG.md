@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.1 (2026-12-26)
+
+<p align="center"><img src="docs/images/1.0.1/version.webp" width="830" alt="Five Nixie tubes that show 1.0.1."></p>
+
+This version is for translators. Discord shows your work in the studio, and two commands pack and install a translation from a terminal. Nothing changes for players.
+
+### For translators
+
+- While the studio is open, your Discord profile shows the scene or the menu that you are working on, how far it is, and how far your whole translation is. It never shows a text of the game.
+- Discord shows it from the start. To turn it off, click **More**, then **Discord…**.
+- `SteinsGatePatcher pack my-translation` makes the `.sgpatch` file of a folder. It does not need the game, so a server can run it. If a `.po` file is unreadable, it tells you the line and makes nothing.
+- `SteinsGatePatcher install my-translation` puts a folder or a `.sgpatch` file in the game.
+
+The [guide for translators](docs/translating.md) has the details.
+
 ## 1.0.0 (2026-12-26)
 
 <p align="center"><img src="docs/images/1.0.0/version.webp" width="830" alt="Five Nixie tubes that show 1.0.0."></p>
