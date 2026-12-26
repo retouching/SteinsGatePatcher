@@ -747,22 +747,14 @@ fn the_cards_of_the_menus_follow_the_texts() {
     let (_folder, mut window) = open_the_studio_with_a_phone();
     click(&mut window, "Glossary");
     wait_for_the_studio(&mut window);
-    let picture = |window: &mut Harness<'_, App>| {
-        let card = window.get_by_label_contains("Terms, ").rect();
-        let image = window.render().unwrap();
-        // The picture of the card, without its words.
-        let [x, y] = [card.left() + 6.0, card.top() + 6.0].map(|side| side as u32);
-        let size = [card.width() - 12.0, (card.width() - 12.0) * 9.0 / 16.0].map(|side| side as u32);
-        image::imageops::crop_imm(&image, x, y, size[0], size[1]).to_image()
-    };
-    let before = picture(&mut window);
+    let before = studio(&window).card().cloned().expect("a picture on the card");
     let field = window.get_by_role_and_label(Role::MultilineTextInput, "Translation");
     field.focus();
     window.run_steps(2);
     write(&mut window, "Informatique et sciences");
     wait_for_the_studio(&mut window);
     assert!(studio(&window).is_choosing);
-    assert!(before != picture(&mut window), "the card still shows the former text");
+    assert!(studio(&window).card().unwrap().pixels() != before.pixels(), "the card still shows the former text");
 }
 
 /// What a filter keeps can be in another file than the one on the screen.

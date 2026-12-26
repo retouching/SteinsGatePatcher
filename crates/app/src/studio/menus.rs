@@ -23,6 +23,9 @@ struct Thumbnail {
     texture: Option<TextureHandle>,
     /// It may be, a little later.
     can_come_back: bool,
+    /// What the texture shows, which cannot be read back.
+    #[cfg(test)]
+    image: Option<eframe::egui::ColorImage>,
 }
 
 impl Thumbnails {
@@ -51,10 +54,19 @@ impl Thumbnails {
         self.0.iter_mut().filter(|thumbnail| thumbnail.can_come_back).for_each(|thumbnail| thumbnail.drawn = None);
     }
 
+    #[cfg(test)]
+    pub fn image(&self, menu: usize) -> Option<&eframe::egui::ColorImage> {
+        self.0[menu].image.as_ref()
+    }
+
     pub fn keep(&mut self, ctx: &Context, menu: usize, version: u64, result: Result<Lit>) {
         let thumbnail = &mut self.0[menu];
         thumbnail.drawn = Some(version);
         thumbnail.can_come_back = result.as_ref().is_err_and(can_come_back);
+        #[cfg(test)]
+        {
+            thumbnail.image = result.as_ref().ok().map(|lit| lit.image.clone());
+        }
         match (result, &mut thumbnail.texture) {
             (Ok(lit), Some(texture)) => texture.set(lit.image, TextureOptions::LINEAR),
             (Ok(lit), None) => {

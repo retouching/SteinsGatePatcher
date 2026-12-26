@@ -1170,6 +1170,12 @@ impl Studio {
         self.stage.drawn == self.stage.asked && self.stage.asked > 0 && !self.stage.viewer.is_busy()
     }
 
+    /// The picture on the card of the menu that is open.
+    #[cfg(test)]
+    pub fn card(&self) -> Option<&eframe::egui::ColorImage> {
+        if let Set::Menu(menu) = self.set { self.thumbnails.image(menu) } else { None }
+    }
+
     /// How many times the files were looked at, unless the studio rests.
     #[cfg(test)]
     pub fn looks(&self) -> Option<u64> {
