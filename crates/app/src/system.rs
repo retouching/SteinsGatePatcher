@@ -137,6 +137,10 @@ pub fn need_room(ctx: &Context, needed: Vec2) {
 
 /// The window takes all of a small screen when it opens: its bottom would go under the bar of the desktop.
 pub fn fit_a_small_screen(ctx: &Context) {
+    // The first picture still has the size of the screen without the zoom that was kept.
+    if ctx.cumulative_pass_nr() == 0 {
+        return ctx.request_repaint();
+    }
     // The size of the screen comes with the first pictures.
     let Some(screen) = ctx.input(|input| input.viewport().monitor_size) else { return };
     let Some(needed) = ctx.data_mut(|data| data.remove_temp::<Vec2>(room())) else { return };

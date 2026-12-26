@@ -1,8 +1,11 @@
 //! What the page of the translations does with quick hands, unexpected files and bad luck.
 
+use eframe::egui::{Context, RawInput};
+
 use super::buttons::boxes;
 use super::*;
 use crate::app::Action;
+use crate::system;
 
 /// Clicks twice on a place, as someone who opens a file does.
 pub fn double_click(window: &mut Harness<'_, App>, place: Pos2) {
@@ -347,5 +350,27 @@ fn a_double_click_in_a_menu_leaves_the_list_alone() {
         double_click(&mut window, place);
         assert_eq!(window.state().selected, selected, "{line}");
         window.run_steps(40);
+    }
+}
+
+/// The size of the screen comes before the first picture, still without the zoom that was kept.
+#[test]
+fn a_kept_zoom_fits_a_small_screen() {
+    let is_maximized = |ctx: &Context, screen: Vec2| {
+        let mut input = RawInput::default();
+        input.viewports.entry(ViewportId::ROOT).or_default().monitor_size = Some(screen / ctx.zoom_factor());
+        let output = ctx.run_ui(input, |ui| system::fit_a_small_screen(ui.ctx()));
+        let is_maximized =
+            output.viewport_output[&ViewportId::ROOT].commands.contains(&ViewportCommand::Maximized(true));
+        output.drop_without_applying_deltas();
+        is_maximized
+    };
+    for (screen, is_small) in [(vec2(1366.0, 768.0), true), (vec2(1920.0, 1080.0), false)] {
+        for zoom in [1.0, 1.5] {
+            let ctx = Context::default();
+            ctx.set_zoom_factor(zoom);
+            system::need_room(&ctx, Config::default().room());
+            assert_eq!((0..6).any(|_| is_maximized(&ctx, screen)), is_small, "{screen:?} at {zoom}");
+        }
     }
 }
