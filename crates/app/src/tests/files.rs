@@ -285,3 +285,20 @@ fn a_draft_comes_back_when_it_is_opened() {
     leave(&mut window);
     assert_eq!(lines(&window).len(), before.0.len() + 1);
 }
+
+/// Some versions are words, which have no order.
+#[test]
+fn a_version_in_words_is_the_same_version() {
+    let bench = Bench::new();
+    let source = testing::translation(&bench.folder, "Esperanto", SCENE);
+    let details = String::from_utf8(bench.folder.read("Esperanto/patch.toml")).unwrap();
+    bench.folder.write("Esperanto/patch.toml", details.replace("version = \"1\"", "version = \"beta\""));
+    let file = share_as(&bench, &source, "one.sgpatch");
+    let mut window = open(bench.app(Language::English, vec![file]), USUAL, true);
+    settle(&mut window);
+    for _ in 0..2 {
+        select(&mut window, "Esperanto, Français · beta");
+        edit(&mut window);
+        leave(&mut window);
+    }
+}

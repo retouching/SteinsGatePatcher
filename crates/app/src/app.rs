@@ -692,7 +692,12 @@ impl App {
                     return self.act(ctx, Action::Unpack(file, info));
                 };
                 // The draft has what the file has, and maybe more.
-                let has_it_all = match compare(&theirs.version, &info.version) {
+                let order = if theirs.version == info.version {
+                    Some(Ordering::Equal)
+                } else {
+                    compare(&theirs.version, &info.version)
+                };
+                let has_it_all = match order {
                     Some(Ordering::Greater) => true,
                     Some(Ordering::Equal) => !self.config.has_other_files(&draft.path, self.content_of(&file)),
                     Some(Ordering::Less) | None => false,
