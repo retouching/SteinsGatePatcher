@@ -514,6 +514,15 @@ mod tests {
         assert_eq!((report.coverage().translated, report.to_review), (0, 1));
     }
 
+    /// The page of the letters is a picture of the translation: Steam cannot repair it.
+    #[test]
+    fn a_damaged_sheet_is_a_file_of_the_translation() {
+        let bench = Bench::new();
+        bench.folder.write("fr/images/system/FONT.png", "half of a page");
+        let project = crate::Project::open(&bench.game, bench.translation.path.as_path(), &Progress::default());
+        assert!(!matches!(project, Err(Error::BadGameFile { .. })), "{:?}", project.err());
+    }
+
     #[test]
     fn another_translation_leaves_nothing_of_the_first() {
         let bench = Bench::new();

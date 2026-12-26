@@ -784,7 +784,7 @@ impl Others {
             others.has_bad_font |= !others.fonts.add(files.read(path)?);
         }
         let own = others.pictures.iter().find(|picture| picture.archive == SYSTEM && picture.name == FONTS[0]);
-        let data = own.map(|own| files.read(&own.path)).transpose()?;
+        let data = own.map(|own| Ok::<_, Error>((own.path.as_str(), files.read(&own.path)?))).transpose()?;
         let sheet = letters_of_the_game(game, data)?;
         let letters = Letters::new(sheet, own.map(|own| files.folder().join(&own.path)), Glyphs::default());
         Ok((others, letters))

@@ -47,7 +47,8 @@ impl Patch {
         let replaced = pictures.iter().filter_map(Picture::captions).collect();
 
         let own = pictures.iter().find(|picture| picture.archive == SYSTEM && picture.name == FONTS[0]);
-        let sheet = letters_of_the_game(game, own.map(|own| files.read(&own.path)).transpose()?)?;
+        let own = own.map(|own| Ok::<_, Error>((own.path.as_str(), files.read(&own.path)?))).transpose()?;
+        let sheet = letters_of_the_game(game, own)?;
         progress.advance(1)?;
         let mut fonts = Fonts::default();
         for path in files.list("font", &["ttf", "otf"]) {
@@ -130,9 +131,12 @@ impl Patch {
 
 /// The usual letters of the font, from the sheet that the translation puts in the place of the one of the game or
 /// from this one.
-pub fn letters_of_the_game(game: &Game, own: Option<Vec<u8>>) -> Result<Sheet> {
-    if let Some(own) = own {
-        return Sheet::common(FONTS[0], Cursor::new(own));
+pub fn letters_of_the_game(game: &Game, own: Option<(&str, Vec<u8>)>) -> Result<Sheet> {
+    if let Some((path, own)) = own {
+        return Sheet::common(FONTS[0], Cursor::new(own)).map_err(|error| match error {
+            Error::BadGameFile { reason, .. } => Error::translation(path, &reason),
+            error => error,
+        });
     }
     let mut archive = Archive::open(&official(game, SYSTEM)?)?;
     let entry = archive.find_named(FONTS[0])?;
