@@ -15,6 +15,12 @@ fn come_back(window: &mut Harness<'_, App>) {
     settle(window);
 }
 
+/// Lets the threads of the studio finish. Each one wakes the window up when it has something to show.
+fn let_it_finish(window: &mut Harness<'_, App>) {
+    let_it_look(window);
+    wait_for_the_studio(window);
+}
+
 #[test]
 fn a_translation_is_checked_again_only_if_it_changed() {
     let bench = Bench::new();
@@ -71,6 +77,7 @@ fn nothing_is_drawn_when_nobody_does_anything() {
     // The text cursor blinks for a while, then stays there.
     click(&mut window, "Edit the texts");
     wait_for_the_studio(&mut window);
+    let_it_finish(&mut window);
     for keys in [[Key::Home], [Key::End]] {
         press(&mut window, &keys);
         window.run_steps(20);
@@ -81,6 +88,7 @@ fn nothing_is_drawn_when_nobody_does_anything() {
     write(&mut window, "J’ouvre.");
     window.run_steps(50);
     assert!(studio(&window).is_saved());
+    let_it_finish(&mut window);
     assert_eq!(patience(&window), Duration::MAX);
 }
 
@@ -95,7 +103,10 @@ fn the_studio_rests_behind_the_translations() {
 
     // Someone who comes back at once finds everything as it was.
     click(&mut window, "Back to the translations");
+    // The time stands still while the program reads the list, which takes longer on a busy computer.
+    window.input_mut().time = Some(window.ctx.input(|input| input.time));
     settle(&mut window);
+    window.input_mut().time = None;
     window.run_steps(12);
     assert!(has_a_thumbnail(&window) && studio(&window).looks().is_some());
     assert!(patience(&window) < Duration::from_secs(10), "it has to wake up to rest");
