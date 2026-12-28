@@ -27,7 +27,7 @@ use egui_kittest::wgpu::WgpuTestRenderer;
 use egui_kittest::{Harness, LazyRenderer};
 use sgp_engine::testing::{self, Folder};
 use sgp_engine::{
-    Coverage, Error, Game, Info, Installed, Location, Place, Problem, ProblemKind, Report, Section, State,
+    Coverage, Edition, Error, Game, Info, Installed, Location, Place, Problem, ProblemKind, Report, Section, State,
 };
 
 use crate::app::{App, Notice};
@@ -1146,6 +1146,13 @@ fn pictures() -> Vec<Picture> {
         still("unreadable-fr", French, USUAL, |app| {
             app.selected = Some(shared("Téléchargements/steins-gate-es-2.0.sgpatch"));
         }),
+        still("other-version-fr", French, USUAL, |app| {
+            let found = app.found.as_mut().unwrap();
+            found.state = State::Original;
+            found.translations[0].1.as_mut().unwrap().edition = Edition::Japanese;
+            let error = Error::WrongEdition { wanted: Edition::Japanese, found: Edition::English };
+            app.reports.insert(shared(FRENCH), Err(error));
+        }),
         still("drafts-fr", French, USUAL, add_a_draft),
         still("other-draft-fr", French, USUAL, |app| {
             add_a_draft(app);
@@ -1256,6 +1263,7 @@ fn open_as_at(bench: &Bench, picture: &Picture, pace: f32) -> Harness<'static, A
     let mut app = bench.app(picture.language, list.to_vec());
     app.found = Some(Found {
         game: Some(testing::game_at(r"C:\Program Files (x86)\Steam\steamapps\common\STEINS;GATE")),
+        edition: Some(Edition::English),
         state: State::Translated(Installed {
             translation: french.clone(),
             share: 0.571_046,
@@ -1308,7 +1316,10 @@ struct Scene {
 fn pictures_of_the_studio() {
     use Language::{English, French};
     let Some(source) = std::env::var_os("SGP_TRANSLATION").map(PathBuf::from) else { return };
-    let game = Game::find().expect("the game is installed");
+    let game = match std::env::var_os("STEINSGATE_DIR") {
+        Some(folder) => Game::open(folder.as_ref()).unwrap(),
+        None => Game::find().expect("the game is not installed"),
+    };
     let folder = std::env::var_os("SGP_PICTURES").map_or_else(std::env::temp_dir, PathBuf::from);
     let only = std::env::var("SGP_ONLY").unwrap_or_default();
     let large = vec2(1280.0, 800.0);
@@ -1550,6 +1561,7 @@ fn sample(name: &str, language: &str, version: &str) -> Info {
         authors: vec!["Okabe".into(), "Daru".into()],
         description: "Traduit l’histoire jusqu’au chapitre 6, le téléphone et les menus.\nLe glossaire arrive avec la version 0.8.".into(),
         website: Some("https://example.org/steins-gate-fr".into()),
+        edition: Edition::English,
     }
 }
 

@@ -7,7 +7,7 @@
 
 <h3 align="center">El Psy Kongroo, in your language.</h3>
 
-<p align="center">Install a fan translation into the Steam version of STEINS;GATE, or write your own.<br>The program runs on Windows and Linux, in English and French.</p>
+<p align="center">Install a fan translation into the Steam version of STEINS;GATE, or write your own.<br>The game can be in English, Japanese or Chinese. The program runs on Windows and Linux, in English and French.</p>
 
 <!-- download -->
 <p align="center">
@@ -27,7 +27,9 @@ You need a translation. It is a `.sgpatch` file, and this project does not inclu
 
 <p align="center"><img src="docs/images/window.webp" width="830" alt="The window of SteinsGatePatcher before an installation. A French translation is selected. 1 marks the Add button, 2 marks the Install button."></p>
 
-The program finds the game in your Steam libraries. After the installation, the tubes show how much of the game is translated. `0.571046` means 57%, and the rest stays in English.
+The program finds the game in your Steam libraries. After the installation, the tubes show how much of the game is translated. `0.571046` means 57%, and the rest stays in the language of the game.
+
+A translation works with the game in any of its languages, whichever one it was made from.
 
 **Restore the original** puts the game back exactly as it was. The program never touches your saves.
 
@@ -41,7 +43,7 @@ You write in a studio that shows the original, your text, and the screen of the 
 
 <p align="center"><img src="docs/images/studio.webp" width="830" alt="The studio with a scene in Akihabara. The original line is in English, its French translation is next to it and in the dialogue box of the game. In front, the menu of the phone and the title screen, both in French."></p>
 
-1. Click **Start a translation…**, which is in the **Add** menu once you have a translation. The program copies all the texts of your game, about 317,000 words, into a draft.
+1. Click **Start a translation…**, which is in the **Add** menu once you have a translation. The program copies all the texts of your game, about 317,000 words in English, into a draft. To start from the Japanese or the Chinese texts, choose this language in Steam first.
 2. Write alone, with others or with an AI agent such as Claude Code. The studio saves as you type.
 3. Try it in the game, then export a `.sgpatch` file for the players.
 

@@ -7,7 +7,7 @@ use eframe::egui::{
     Align, Color32, FontId, Frame, Label, Layout, Margin, Rect, Response, RichText, ScrollArea, Sense, Shape, TextEdit,
     Ui, pos2, vec2,
 };
-use sgp_engine::{Info, Location, Problem, web_address};
+use sgp_engine::{Edition, Info, Location, Problem, web_address};
 
 use crate::app::Action;
 use crate::button::{self, Button};
@@ -56,6 +56,8 @@ pub enum Work {
 
 /// What the dialogs tell of the rest of the window.
 pub struct Around<'a> {
+    /// The language of the game, which a new translation starts from.
+    pub edition: Option<Edition>,
     /// Those of the selected translation.
     pub problems: &'a [Problem],
     pub update: &'a Update,
@@ -77,6 +79,8 @@ pub struct Form {
     pub authors: String,
     pub website: String,
     pub description: String,
+    /// The language of the game that it translates. Only the game tells.
+    edition: Edition,
     /// What the form had when it opened.
     opened: Info,
     /// Someone tried to go on: what is missing shows.
@@ -105,6 +109,7 @@ impl Form {
             authors: info.authors.join(", "),
             website: info.website.clone().unwrap_or_default(),
             description: info.description.clone(),
+            edition: info.edition,
             ..Self::default()
         };
         Self { opened: form.written(), ..form }
@@ -120,6 +125,7 @@ impl Form {
             authors: self.authors.split(',').map(text).filter(|author| !author.is_empty()).collect(),
             description: text(&self.description),
             website: Some(web_address(&self.website)).filter(|address| !address.is_empty()),
+            edition: self.edition,
         }
     }
 
@@ -180,7 +186,10 @@ pub fn show(
 ) -> bool {
     match (dialog, studio) {
         (Dialog::Problems, _) => show_problems(ui, t, around.problems),
-        (Dialog::New(form), _) => show_form(ui, t, form, None, actions),
+        (Dialog::New(form), _) => {
+            form.edition = around.edition.unwrap_or(form.edition);
+            show_form(ui, t, form, None, actions)
+        }
         (Dialog::OtherDraft { draft, file }, _) => show_other_draft(ui, t, draft, file, actions),
         (Dialog::Details(form), Some(studio)) => show_form(ui, t, form, Some(studio), actions),
         (Dialog::Notes, Some(studio)) => show_notes(ui, t, studio),
@@ -288,6 +297,7 @@ fn show_form(ui: &Ui, t: Language, form: &mut Form, studio: Option<&mut Studio>,
         if is_new {
             ui.add_space(6.0);
             ui.add(Label::new(theme::body(t.new_help())).wrap());
+            ui.add(Label::new(theme::body(t.starts_from(form.edition))).wrap());
         } else {
             line(ui, t.authors(), None, &mut form.authors, "Okabe, Daru");
             line(ui, t.website(), None, &mut form.website, "https://");

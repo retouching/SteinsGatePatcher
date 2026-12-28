@@ -8,7 +8,7 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::charset::{self, Style};
+use crate::charset::{FULL_WIDTH, Style};
 use crate::drawing::{CELL, Cell, Sheet};
 use crate::glyphs::Glyphs;
 use crate::image::{Area, Image};
@@ -37,6 +37,8 @@ const NAME_TOP: i32 = BOX_TOP - 60;
 /// Height of the capitals in the cell of a letter, in pixels.
 const CAPITALS: (f32, f32) = (4.5, 42.5);
 const SHADOW: i32 = 2;
+/// Size of the letters above the characters whose reading is given, compared with these characters.
+const READING: f32 = 0.4;
 
 /// Something to show above a scene, or alone. Its place is in pixels of a 1920 × 1080 screen.
 #[derive(Debug, Clone)]
@@ -130,7 +132,8 @@ impl Letters {
         let mut layers = vec![piece(BOX, (0, BOX_TOP))];
         let mut letters = self.place(message, text, box_top + margin);
         if let Some(name) = name {
-            let end = self.write(name, message.style, (LEFT, box_top - 31.0), &mut Pen::default(), &mut letters);
+            let end =
+                self.write(name, message.alphabet.style, (LEFT, box_top - 31.0), &mut Pen::default(), &mut letters);
             let (before, after) = ((LEFT * PIXELS) as i32 - 6, (end * PIXELS) as i32 + 6);
             layers.push(piece(PLATE[0], (before - PLATE[0].width() as i32, PLATE_TOP)));
             layers.push(piece(PLATE[1], (after, PLATE_TOP)));
@@ -193,7 +196,7 @@ impl Letters {
         }
         align(&mut letters[line_start..], end);
         let mut start = 0;
-        let areas = ends.into_iter().map(|end| area(&letters[std::mem::replace(&mut start, end)..end])).collect();
+        let areas = ends.into_iter().map(|end| self.area(&letters[std::mem::replace(&mut start, end)..end])).collect();
         (self.alone(letters), areas)
     }
 
@@ -205,7 +208,7 @@ impl Letters {
     fn place(&self, message: &Message, text: &[Piece], top: f32) -> Vec<Placed> {
         let mut letters = Vec::new();
         let mut pen = Pen::default();
-        for (number, line) in self.wrap(text, message.style, BOX_WIDTH).into_iter().enumerate() {
+        for (number, line) in self.wrap(text, message.alphabet.style, BOX_WIDTH).into_iter().enumerate() {
             let line = &text[line];
             // The codes hidden from the translator come back at the start of the lines.
             let moves = |piece: Option<&Piece>| matches!(piece, Some(Piece::Code(bytes)) if matches!(bytes[0], code::LEFT | code::CENTER));
@@ -225,7 +228,7 @@ impl Letters {
             }
             let at = (LEFT, top + number as f32 * LINE);
             let start = letters.len();
-            let end = self.write(line, message.style, at, &mut pen, &mut letters);
+            let end = self.write(line, message.alphabet.style, at, &mut pen, &mut letters);
             if pen.is_centred {
                 let shift = (LEFT + BOX_WIDTH as f32 - end) / 2.0;
                 letters[start..].iter_mut().for_each(|letter: &mut Placed| letter.x += shift);
@@ -244,14 +247,20 @@ impl Letters {
         out: &mut Vec<Placed>,
     ) -> f32 {
         let mut x = left + pen.left;
+        let mut readings = Vec::new();
         let mut put = |glyph: u16, pen: &Pen, x: &mut f32| {
             out.push(Placed { glyph, x: *x, y: top, size: pen.size, color: pen.tone() });
-            *x += charset::width(glyph) as f32 * pen.size;
+            *x += self.glyphs.width(glyph) as f32 * pen.size;
         };
         for piece in line {
             match piece {
                 Piece::Char(c) => put(self.glyphs.of(*c, style), pen, &mut x),
                 Piece::Glyph(glyph) => put(*glyph, pen, &mut x),
+                Piece::Ruby(base, reading) => {
+                    let start = x;
+                    base.chars().for_each(|c| put(self.glyphs.of(c, style), pen, &mut x));
+                    self.write_above(reading, style, (start, x), top, pen, &mut readings);
+                }
                 Piece::NewLine => {}
                 Piece::ColorEnd => pen.color = pen.base,
                 Piece::Code(bytes) => {
@@ -262,7 +271,39 @@ impl Letters {
                 }
             }
         }
+        out.append(&mut readings);
         x
+    }
+
+    /// Places how some characters are read, in small letters in their middle.
+    fn write_above(
+        &self,
+        reading: &str,
+        style: Style,
+        (left, right): (f32, f32),
+        top: f32,
+        pen: &Pen,
+        out: &mut Vec<Placed>,
+    ) {
+        let size = pen.size * READING;
+        let glyphs: Vec<_> = reading.chars().map(|c| self.glyphs.of(c, style)).collect();
+        let width = glyphs.iter().map(|&glyph| self.glyphs.width(glyph)).sum::<u32>() as f32 * size;
+        let mut x = (left + right - width) / 2.0;
+        for glyph in glyphs {
+            out.push(Placed { glyph, x, y: top - FULL_WIDTH as f32 * size, size, color: pen.tone() });
+            x += self.glyphs.width(glyph) as f32 * size;
+        }
+    }
+
+    /// Where the capitals of some letters are, in pixels.
+    fn area(&self, letters: &[Placed]) -> Option<Area> {
+        let place = |letter: &Placed| {
+            let (left, top) = (letter.x * PIXELS, letter.y * PIXELS);
+            let right = left + self.glyphs.width(letter.glyph) as f32 * letter.size * PIXELS;
+            let capitals = [CAPITALS.0, CAPITALS.1].map(|side| (top + side * letter.size).round() as i32);
+            Area(left.round() as i32, capitals[0], right.round() as i32, capitals[1])
+        };
+        letters.iter().map(place).reduce(Area::with)
     }
 
     fn alone(&self, letters: Vec<Placed>) -> Text {
@@ -374,17 +415,6 @@ impl Pen {
     }
 }
 
-/// Where the capitals of some letters are, in pixels.
-fn area(letters: &[Placed]) -> Option<Area> {
-    let place = |letter: &Placed| {
-        let (left, top) = (letter.x * PIXELS, letter.y * PIXELS);
-        let right = left + charset::width(letter.glyph) as f32 * letter.size * PIXELS;
-        let capitals = [CAPITALS.0, CAPITALS.1].map(|side| (top + side * letter.size).round() as i32);
-        Area(left.round() as i32, capitals[0], right.round() as i32, capitals[1])
-    };
-    letters.iter().map(place).reduce(Area::with)
-}
-
 /// Argument of a code, in units.
 fn number(arguments: &[u8]) -> f32 {
     arguments.iter().fold(0, |value: u32, &byte| value << 8 | u32::from(byte)) as f32
@@ -414,7 +444,7 @@ fn is_dark(color: [u8; 3]) -> bool {
 mod tests {
     use super::*;
     use crate::markup;
-    use crate::testing;
+    use crate::testing::{self, P};
 
     fn letters() -> Letters {
         Letters::new(Sheet::blank(), None, Glyphs::default())
@@ -422,9 +452,9 @@ mod tests {
 
     /// Places a text of the game: its codes, then its letters.
     fn placed(letters: &Letters, codes: &[u8], text: &str) -> Vec<Placed> {
-        let string = [codes, &testing::letters("A", Style::Proportional), &[code::END]].concat();
-        let message = Message::new(Tokens::read(&string).unwrap(), Style::Proportional);
-        letters.place(&message, &markup::parse(text, Style::Proportional).unwrap(), 100.0)
+        let string = [codes, &testing::letters("A", P), &[code::END]].concat();
+        let message = Message::new(Tokens::read(&string).unwrap(), P);
+        letters.place(&message, &markup::parse(text, P).unwrap(), 100.0)
     }
 
     #[test]
@@ -433,13 +463,13 @@ mod tests {
         let plain = placed(&letters, &[], "ab\nc");
         assert_eq!(plain.iter().map(|letter| letter.y).collect::<Vec<_>>(), [100.0, 100.0, 100.0 + LINE]);
         assert_eq!((plain[0].x, plain[2].x), (LEFT, LEFT));
-        assert_eq!(plain[1].x - plain[0].x, charset::width(plain[0].glyph) as f32);
+        assert_eq!(plain[1].x - plain[0].x, P.edition.width(plain[0].glyph) as f32);
 
         let moved = placed(&letters, &[code::LEFT, 0, 50, code::SIZE, 0x03, 0xE8 / 2], "a");
         assert_eq!((moved[0].x, moved[0].size), (LEFT + 50.0, 0.884));
 
         let centred = placed(&letters, &[code::CENTER], "abc");
-        let end = centred[2].x + charset::width(centred[2].glyph) as f32;
+        let end = centred[2].x + P.edition.width(centred[2].glyph) as f32;
         let (before, after) = (centred[0].x - LEFT, LEFT + BOX_WIDTH as f32 - end);
         assert!((before - after).abs() < 0.01 && before > 100.0);
     }
@@ -460,7 +490,7 @@ mod tests {
         let letters = letters();
         let empty = letters.page(&[], Style::Proportional, 900);
         assert_eq!((empty.area.width(), empty.area.height()), (1, 1));
-        let page = letters.page(&markup::parse("a\nb", Style::Proportional).unwrap(), Style::Proportional, 900);
+        let page = letters.page(&markup::parse("a\nb", P).unwrap(), Style::Proportional, 900);
         assert!(page.area.height() > (LINE * PIXELS) as usize);
         assert_eq!(page.others(), []);
     }

@@ -27,10 +27,12 @@ pub fn guide(_: &mut Server, _: &Arguments) -> Answer {
 pub fn status(server: &mut Server, _: &Arguments) -> Answer {
     let game = server.game()?;
     let mut out = format!("Game: {}\n", game.root().display());
-    let state = {
+    let (state, edition) = {
         let _turn = server.config.turns().game(&server.progress)?;
-        engine::state(&game)?
+        (engine::state(&game)?, game.edition()?)
     };
+    let _ =
+        writeln!(out, "Language of the game: {}. The original texts are in this language.", ENGLISH.edition(edition));
     let _ = match state {
         State::Original => writeln!(out, "Installed: nothing. The game is in its original version."),
         State::Translated(installed) => {
@@ -61,7 +63,9 @@ fn write_translations(out: &mut String, server: &Server) {
     *out += "No translation is open. `open_translation` opens one, and `create_translation` makes a new one.\n";
     for (location, info) in task::translations(&server.config) {
         let _ = match info {
-            Ok(info) => write!(out, "- {} ({}, {})", info.name, info.language, info.version),
+            Ok(info) => {
+                write!(out, "- {} ({}, {}, {})", info.name, info.language, ENGLISH.from(info.edition), info.version)
+            }
             Err(_) => write!(out, "- {}", location.name()),
         };
         let _ = writeln!(out, ": {}", location.path.display());
@@ -70,7 +74,8 @@ fn write_translations(out: &mut String, server: &Server) {
 
 fn write_progress(out: &mut String, project: &Project) {
     let info = project.info();
-    let _ = write!(out, "Translation: {} ({}), version {}", info.name, info.language, info.version);
+    let from = ENGLISH.from(info.edition);
+    let _ = write!(out, "Translation: {} ({}, {from}), version {}", info.name, info.language, info.version);
     let _ = if info.authors.is_empty() { writeln!(out) } else { writeln!(out, ", {}", ENGLISH.by(&info.authors)) };
     let _ = writeln!(out, "Folder: {}", project.folder().display());
     let texts = || {

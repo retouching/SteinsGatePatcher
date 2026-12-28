@@ -4,10 +4,15 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use crate::charset::{self, Style};
+use crate::charset::{Alphabet, Style};
+use crate::edition::Edition;
 use crate::format;
 use crate::image::{Area, Image};
 use crate::mpk::{ENTRY, HEADER, align};
+
+/// The two kinds of letters of the English version.
+pub(crate) const P: Alphabet = Edition::English.alphabet(Style::Proportional);
+pub(crate) const F: Alphabet = Edition::English.alphabet(Style::Fixed);
 
 /// A temporary folder, deleted at the end of the test.
 pub struct Folder {
@@ -75,10 +80,18 @@ pub(crate) fn texture(image: &Image) -> Vec<u8> {
 pub(crate) fn sign() -> (Vec<u8>, String) {
     use crate::retouch::{self, Align, Face, Look, Place};
 
-    let look = Look { face: Face::SansBold, color: [255; 3], bottom: None, halo: None, stretch: 1.0, on_line: false };
+    let look = Look {
+        face: Face::SansBold,
+        color: [255; 3],
+        bottom: None,
+        halo: None,
+        stretch: 1.0,
+        on_line: false,
+        in_rows: false,
+    };
     let mut picture = Image::filled(320, 160, [40, 60, 90, 255]);
     for (text, at) in [("OPEN", Area(20, 20, 84, 44)), ("CLOSED", Area(20, 100, 118, 124))] {
-        let place = Place { at, room: at.grown(20), align: Align::Left };
+        let place = Place { at, ink: Some(at), room: at.grown(20), align: Align::Left };
         retouch::write(&mut picture, (0, 0), &place, &look, text, &look.face.font());
     }
     let picture = texture(&picture);
@@ -93,21 +106,20 @@ pub(crate) fn sign() -> (Vec<u8>, String) {
 }
 
 /// Characters as the game stores them.
-pub(crate) fn letters(text: &str, style: Style) -> Vec<u8> {
-    let glyph = |c| charset::glyph(c, style).unwrap_or_else(|| panic!("no glyph for {c}"));
+pub(crate) fn letters(text: &str, alphabet: Alphabet) -> Vec<u8> {
+    let glyph = |c| alphabet.glyph(c).unwrap_or_else(|| panic!("no glyph for {c}"));
     text.chars().flat_map(|c| (glyph(c) | 0x8000).to_be_bytes()).collect()
 }
 
 /// A line of dialogue.
 pub(crate) fn dialogue(speaker: &str, text: &str) -> Vec<u8> {
-    let p = Style::Proportional;
-    let name = if speaker.is_empty() { vec![] } else { [&[1], &letters(speaker, p)[..], &[2]].concat() };
-    [&name[..], &letters(text, p), &[3, 0xFF]].concat()
+    let name = if speaker.is_empty() { vec![] } else { [&[1], &letters(speaker, P)[..], &[2]].concat() };
+    [&name[..], &letters(text, P), &[3, 0xFF]].concat()
 }
 
 /// A string without any code.
-pub(crate) fn plain(text: &str, style: Style) -> Vec<u8> {
-    [&letters(text, style)[..], &[0xFF]].concat()
+pub(crate) fn plain(text: &str, alphabet: Alphabet) -> Vec<u8> {
+    [&letters(text, alphabet)[..], &[0xFF]].concat()
 }
 
 /// A script made of its labels and strings.
@@ -146,6 +158,22 @@ pub(crate) fn stage(texts: u16) -> Vec<u16> {
     code.as_chunks().0.iter().map(|&word| u16::from_le_bytes(word)).collect()
 }
 
+/// A scene with all the instructions of each text: a place where the game can be saved, the text without a voice, and a
+/// wait for the player. Its labels are the starts of the texts.
+#[cfg(test)]
+pub(crate) fn whole_scene(name: &str, texts: &[Vec<u8>]) -> crate::sc3::Script {
+    let blocks = (0..texts.len() as u16).map(|text| {
+        let [low, high] = text.to_le_bytes();
+        let save = [0x01, 0x09, 0x00, low, high, 0x01, 0x11, 0x01, 0x01, 0x11, 0x02];
+        [&save[..], &[0x01, 0x0B, 0x01, 0x0C, 0x00, 0x80, 0x00, 0x00, low, high], &[0x01, 0x0D, 0x00]].concat()
+    });
+    let blocks: Vec<_> = blocks.collect();
+    let starts: Vec<_> = (0..texts.len()).map(|text| blocks[..text].concat().len()).collect();
+    let parts =
+        crate::sc3::Parts { labels: starts.clone(), code: blocks.concat(), places: starts, strings: texts.to_vec() };
+    crate::sc3::Script::from_parts(name, &parts).unwrap()
+}
+
 /// The strings of a script, each with everything that follows it.
 #[cfg(test)]
 pub(crate) fn strings(script: &[u8]) -> Vec<&[u8]> {
@@ -155,19 +183,17 @@ pub(crate) fn strings(script: &[u8]) -> Vec<&[u8]> {
 
 /// The line rules of a font that only knows English.
 pub(crate) fn system_script() -> Vec<u8> {
-    let p = Style::Proportional;
     script(
         &[],
-        &[plain(",.’ ", p), plain("’“", p), plain("Load", p), plain("Save", p), vec![0xFF], plain("No data", p)],
+        &[plain(",.’ ", P), plain("’“", P), plain("Load", P), plain("Save", P), vec![0xFF], plain("No data", P)],
     )
 }
 
 /// The phone, the glossary and the message boards of a small game: a few contacts, two mails, two words and a page.
 fn scripts_of_the_phone() -> [(&'static str, Vec<u8>); 3] {
-    let (p, fixed) = (Style::Proportional, Style::Fixed);
-    let numbered = |count: usize, texts: &[(usize, &str)], style| -> Vec<Vec<u8>> {
+    let numbered = |count: usize, texts: &[(usize, &str)], alphabet| -> Vec<Vec<u8>> {
         let text = |number| texts.iter().find(|&&(known, _)| known == number).map_or("", |&(_, text)| text);
-        (0..count).map(|number| plain(text(number), style)).collect()
+        (0..count).map(|number| plain(text(number), alphabet)).collect()
     };
     let texts = [
         (35, "Open Mailbox"),
@@ -184,20 +210,20 @@ fn scripts_of_the_phone() -> [(&'static str, Vec<u8>); 3] {
         mail
     };
     let mails = [mail(1, 1254, [109, 110, 111]), mail(0, 1301, [108, 112, 113])].concat();
-    let mails = script(&[(90, mails)], &numbered(114, &texts, fixed));
+    let mails = script(&[(90, mails)], &numbered(114, &texts, F));
 
     let texts = [(6, "No Data"), (32, "Science"), (33, "IBN 5100"), (34, "An old computer."), (35, "SERN")];
     let words = vec![1, 32, 33, 33, 33, 34, 1, 32, 35, 35, 35, 36, 255];
-    let mut strings = numbered(37, &texts, p);
-    let colored = [&[4, 0x82, 0, 0][..], &letters("know", p), &[4, 0x80, 0, 0]].concat();
-    strings[36] = [letters("They ", p), colored, plain(".", p)].concat();
+    let mut strings = numbered(37, &texts, P);
+    let colored = [&[4, 0x82, 0, 0][..], &letters("know", P), &[4, 0x80, 0, 0]].concat();
+    strings[36] = [letters("They ", P), colored, plain(".", P)].concat();
     let words = script(&[(3, words)], &strings);
 
     // Only the first page has lines.
     let texts = [(0, "294 JOHN TITOR"), (2, "  I came from"), (3, "  the year 2036."), (6, "295 Anonymous")];
     let end = |page| (page, vec![0xFFFF]);
     let pages: Vec<_> = [(2, (0..7).chain([0xFFFF]).collect())].into_iter().chain((3..=28).map(end)).collect();
-    let boards = script(&pages, &numbered(7, &texts, fixed));
+    let boards = script(&pages, &numbered(7, &texts, F));
     [("_MAIL.SCX", mails), ("_TIPS.SCX", words), ("_ATCH.SCX", boards)]
 }
 
@@ -210,7 +236,7 @@ pub fn game_with_a_phone(folder: &Folder) -> crate::Game {
 /// own: they are not to be asked for.
 pub fn says(game: &crate::Game, words: &str) -> bool {
     let scripts = fs::read(game.root().join("USRDIR/script.mpk")).unwrap();
-    let words = letters(words, Style::Proportional);
+    let words = letters(words, P);
     scripts.windows(words.len()).any(|part| part == words)
 }
 

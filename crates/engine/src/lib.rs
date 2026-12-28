@@ -1,11 +1,14 @@
 //! Reads the STEINS;GATE files, builds and installs translations.
 
+mod bridge;
 mod canvas;
 mod captions;
 mod catalog;
 mod charset;
 mod drawing;
+mod edition;
 mod error;
+mod flow;
 mod format;
 mod game;
 mod glyphs;
@@ -32,6 +35,7 @@ mod texts;
 mod translation;
 
 pub use catalog::Section;
+pub use edition::Edition;
 pub use error::{Error, Result, is_held};
 pub use game::Game;
 pub use image::Image;

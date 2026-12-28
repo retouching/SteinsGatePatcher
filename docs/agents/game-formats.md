@@ -1,8 +1,47 @@
 # Game files
 
-Facts about the English Steam version, build 4434295. Everything below was read in its files and is checked by the tests that need the game.
+Facts about the Steam game, build 4434295. Everything below was read in its files and is checked by the tests that need the game. What says nothing of a version is about the English one, and [the other versions](#versions) tell what they change.
 
 Integers are little-endian unless said otherwise.
+
+## Versions
+
+Steam installs one of four versions, from the language in the properties of the game: `Edition` in `edition.rs`. They have the same archives and the same scenes. `script`, `system`, `manual` and `bg` are not the same. In `bg`, only artwork changes.
+
+| | English | Japanese | Simplified Chinese | Traditional Chinese |
+|---|---|---|---|---|
+| Cells of the font | 64 × 46 | 64 × 46 | 64 × 72 | 64 × 72 |
+| Texts of the story | 30,742 | 32,317 | 32,317 | 32,317 |
+| Words of the glossary | 189 | 224 | 224 | 224 |
+
+`Edition::of` tells them apart from string 25 of `_SYSTEM`, “Unread” in each language: only the right font gives the word.
+
+- The first 663 glyphs are nearly the same everywhere, then each font has its own Chinese characters: `charset/*.txt`, one line per row of the sheet. In the traditional one, glyphs 190 to 193 are full-width
+- Glyph 227 is an ellipsis at the height of the Chinese characters, 127 one at the height of a full stop
+- A link that has the code `0A` in its middle is a word with its reading above it: `{ruby base|reading}`. One of the simplified version never ends, and stays `{code 09}`
+- The strings of `_STARTUP_WIN`, `CLRFLG` and `MACROSYS2` do not have the same numbers: `menus/system.rs`
+- In `_TIPS`, the alphabet of the index is in strings 20 to 29 in the Japanese and the traditional versions, and in 20 to 28 in the others
+- Mails and message boards mix the two alphabets. The translations only use the fixed one there
+- The pictures of `captions/*.toml` have other words, sometimes at another place. In `DATA01` and `CONFIG`, some bars of keys are wider in Japanese
+
+### From one version to another
+
+The three Asian versions have the same scenes, texts, mails and words, in the same order. The English one cuts some dialogues in another way: it lacks 1,679 texts of the others, which lack 104 of its own. 172 words of the glossary are in all the versions, 17 only in the English one and 52 only in the others.
+
+`bridge/*.txt` has one file per version, without any text of the game: only numbers, positions in the code and hashes. Each line starts with what it lists. The names, the categories, the lines and the pages are in the same order in the four files.
+
+| Line | Content |
+|---|---|
+| `build` | FNV-1a hash of the code of all the scripts, sorted by name |
+| `scene SG00_01 9@60b…` | The texts that this version does not have. `9` is the number of the text if the scene had those of all the versions, `60b` its position in the code. Then `!` if the labels of this position show it, `*3` for the speaker at place 3 of `names`, from 0, and `=c0b4…` for the arguments of its voice, after the kind |
+| `names`, `categories` | Hash of the source of each speaker name and category, or `-` |
+| `words` | Number of each word in the list of all the versions, or `0`. Then `r` if it has a reading of its own, `:2` for two pages |
+| `lines _STARTUP_WIN…` | Strings of each message, for the scripts where they are not the same: `4+5`, or `-` for none |
+| `mails`, `interface` | Hash of each text, then the strings that have it |
+| `page 34 /1:2 4:2:w…` | Number of lines of a page of the message boards, then its paragraphs: first line, number of lines, `w` for a full-width space before each line or a number of narrow ones. `/` starts a message |
+| `pictures` | Start of the SHA-256 of the pictures that are not the same everywhere, then `!` when the game takes pieces of them |
+
+A text of a scene is always the same instructions: `01 09 00` and the number of its save, `01 11 01 01 11 02`, then `01 0B 01 0C` with the voice and the number of the string, and `01 0D 00`. The table after the strings has the position of each save and of each return from a call.
 
 ## Archives (`USRDIR/*.mpk`)
 
@@ -116,17 +155,17 @@ The code that lays them out is in `Game.exe` too. `menus/` puts them together ag
 
 ## Words in pictures
 
-`captions.toml` lists the words of 19 pictures of `system` and `manual`, with the size and the SHA-256 of each one. Left out on purpose: the large ghost words behind the titles, the Japanese words, the logos, the artwork of the galleries, `ACTIVE USER`, `DLC Ver.`, and the days of the phone.
+`captions.toml` lists the words of 19 pictures of `system` and `manual`, with the size and the SHA-256 of each one. `captions/*.toml` has what the other versions change: 7 pictures each, whose words are in the order of the English ones. Left out on purpose: the large ghost words behind the titles, the Japanese words of the English version, the logos, the artwork of the galleries, `ACTIVE USER`, `DLC Ver.`, and the days of the phone.
 
 ## Font
 
-`FONT.PNG` and `FONT2.PNG` are 3072 × 2208, 64 × 46 cells of 48 pixels, and only their alpha matters. A glyph number is a cell number. In `FONT2` the glyphs from 128 on are centered in their cell.
+`FONT.PNG` and `FONT2.PNG` have 64 cells of 48 pixels on each row, and only their alpha matters. A glyph number is a cell number. In `FONT2` the glyphs from 128 on are centered in their cell.
 
 The width of each glyph is in `Game.exe`, and copied in the table `WIDTHS` of `charset.rs`. One unit is 1/32 of the font size, or 1.5 pixels of the sheet.
 
 The other letters are Japanese ones, and symbols as wide as them: the Greek letters without the final sigma, `Å` and `Д`.
 
-There are two alphabets, and a string uses only one:
+There are two alphabets, and a string of the English version uses only one:
 
 - proportional, letters at 128 to 189: story, glossary, menus
 - fixed, letters at 1 to 62, 17 units each: mails and message boards. Glyph 192 is a comma with its space

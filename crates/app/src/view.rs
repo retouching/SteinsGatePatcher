@@ -12,7 +12,7 @@ use eframe::egui::{
     RectAlign, Response, RichText, Role, ScrollArea, Sense, Stroke, StrokeKind, TextStyle, TextWrapMode, Ui, UiBuilder,
     Vec2, WidgetText, lerp, pos2, vec2,
 };
-use sgp_engine::{Error, Info, Location, Problem, Report, State};
+use sgp_engine::{Edition, Error, Info, Location, Problem, Report, State};
 
 use crate::app::{self, Action, App, Notice, compare, is_same, is_same_version};
 use crate::button::{self, Button};
@@ -137,6 +137,7 @@ impl App {
             let problems = report.and_then(|report| report.as_ref().ok()).map_or(&[][..], |report| &report.problems);
             let follows_updates = !self.config.ignores_updates;
             let around = Around {
+                edition: self.edition(),
                 problems,
                 update: &self.update,
                 follows_updates,
@@ -541,6 +542,8 @@ impl View<'_> {
         let problems =
             self.app.report(location).and_then(|report| report.as_ref().ok()).map(|report| &report.problems[..]);
         let mut facts = vec![language::own_name(&info.language).to_owned(), t.version(&info.version)];
+        // Nearly all of them come from English.
+        facts.extend((info.edition != Edition::English).then(|| t.from(info.edition)));
         facts.extend((!info.authors.is_empty()).then(|| t.by(&info.authors)));
         let mut room = ui.available_width();
         if let Some(problems) = problems.filter(|problems| !problems.is_empty()) {
@@ -826,10 +829,11 @@ fn row(ui: &mut Ui, name: &str, line: &Line, is_selected: bool) -> (Response, Op
     (response, whole)
 }
 
-/// Whether two translations of the list are the same version of the same one, and both files or both drafts: only
-/// their names in the folders tell them apart.
+/// Whether the list says the same of two translations, both files or both drafts: only their names in the folders tell
+/// them apart.
 fn are_twins((place, info): (&Location, &Info), (other, theirs): (&Location, &Info)) -> bool {
-    place != other && place.is_folder() == other.is_folder() && is_same_version(info, theirs)
+    let words = |info: &Info| [&info.name, &info.language, &info.version].map(String::clone);
+    place != other && place.is_folder() == other.is_folder() && words(info) == words(theirs)
 }
 
 /// A title as large as its room lets it be.

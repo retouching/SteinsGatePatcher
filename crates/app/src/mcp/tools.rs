@@ -139,7 +139,7 @@ pub const TOOLS: &[Tool] = &[
         effect: Effect::None,
         fields: &[
             optional("words", Kind::Text, "Words that follow each other in the text."),
-            optional("speaker", Kind::Text, "English name of a character, as read_texts gives it."),
+            optional("speaker", Kind::Text, "Name of a character in the original, as read_texts gives it."),
             optional("from", Kind::Number, "Number of the first result, to see the next ones. The default is 1."),
             optional("count", Kind::Number, "How many results, 300 at most. The default is 40."),
         ],
@@ -286,7 +286,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "create_translation",
         title: "Create a translation",
-        description: "Creates a translation with all the texts of the game ready to translate, and opens it.",
+        description: "Creates a translation with all the texts of the game ready to translate, and opens it. They are in the language of the installed game, which only the user can change in Steam.",
         effect: Effect::Writes,
         fields: &[
             needed(

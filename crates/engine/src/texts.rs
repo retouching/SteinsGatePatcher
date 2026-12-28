@@ -7,9 +7,10 @@ use std::ops::Range;
 use unicode_normalization::{IsNormalized, UnicodeNormalization, is_nfc_quick};
 
 use crate::captions::{self, Seal};
-use crate::catalog::{Catalog, Finder, Lines, Section, StringId, Target, TextFile, Unit, style_of_name};
-use crate::charset::{self, FULL_WIDTH, Style};
+use crate::catalog::{Catalog, Finder, Join, Lines, Section, StringId, Target, TextFile, Unit, alphabet_of_name};
+use crate::charset::{self, Alphabet, FULL_WIDTH, Style, WIDE_COMMA, WIDE_ELLIPSIS};
 use crate::drawing::{self, Fonts, Sheet};
+use crate::edition::Edition;
 use crate::error::{Error, Result};
 use crate::glyphs::{Glyphs, Needs, Side};
 use crate::markup::{self, MarkupError, Message, Piece, Pieces};
@@ -78,15 +79,23 @@ impl Room {
 }
 
 /// Reads a translated text, or says why it cannot go in the game.
-pub fn read(unit: &Unit, translation: &str, style: Style) -> Result<Vec<Piece>, ProblemKind> {
+pub fn read(unit: &Unit, translation: &str, alphabet: Alphabet) -> Result<Vec<Piece>, ProblemKind> {
     let translation = tidy(translation);
-    let pieces = markup::parse(&translation, style)?;
-    check_links(unit, &translation, pieces.iter().filter(|piece| markup::is_link(piece)).count())?;
+    let pieces = markup::parse(&translation, alphabet)?;
+    check_links(unit.source, &translation, pieces.iter().filter(|piece| markup::is_link(piece)).count())?;
     Ok(pieces)
 }
 
-fn check_links(unit: &Unit, translation: &str, links: usize) -> Result<(), ProblemKind> {
-    let official = unit.source.matches("{link}").count();
+/// Whether the tags of a translated text are right. The style of the letters does not matter.
+pub fn check_tags(source: &str, translation: &str, edition: Edition) -> Result<(), ProblemKind> {
+    let mut pieces = Pieces::of(translation, edition.alphabet(Style::Proportional));
+    let links =
+        pieces.try_fold(0, |links, piece| Ok::<_, MarkupError>(links + usize::from(markup::is_link(&piece?))))?;
+    check_links(source, translation, links)
+}
+
+fn check_links(source: &str, translation: &str, links: usize) -> Result<(), ProblemKind> {
+    let official = source.matches("{link}").count();
     let has_links = official > 0 || translation.contains("{link}");
     if has_links && links != official { Err(ProblemKind::Links(official)) } else { Ok(()) }
 }
@@ -144,9 +153,10 @@ impl Texts {
     ) -> Result<Self> {
         let mut texts = Self::default();
         texts.read(catalog, files, fonts, replaced, report)?;
+        catalog.joins.iter().for_each(|join| texts.join(join));
         texts.glyphs = Glyphs::plan(&texts.survey(catalog)?, sheet, fonts);
         texts.look_for_long_ones(catalog, report)?;
-        texts.look_for_missing(report);
+        texts.look_for_missing(catalog.edition, report);
         Ok(texts)
     }
 
@@ -198,11 +208,11 @@ impl Texts {
                     continue;
                 };
                 matching += 1;
-                let unit = file.unit(found);
+                let unit = Unit { source: entry.key().1, ..file.unit(found) };
                 let added = if let Target::Words(places) = unit.target {
-                    self.add_words(catalog, places, unit.source, translation, replaced)?
+                    self.add_words(catalog, places, translation, replaced)?
                 } else {
-                    self.add(catalog, file, &unit, translation, entry.line)?
+                    self.add(catalog, file, &unit, &catalog.with_symbols(translation), entry.line)?
                 };
                 match added {
                     Ok(()) => {
@@ -241,29 +251,27 @@ impl Texts {
         line: usize,
     ) -> Result<Result<(), ProblemKind>> {
         let translation = tidy(translation);
-        // The alphabet does not matter to know whether the tags are right.
-        let links = Pieces::of(&translation, Style::Proportional)
-            .try_fold(0, |links, piece| Ok(links + usize::from(markup::is_link(&piece?))));
-        let checked = links.map_err(MarkupError::into).and_then(|links| check_links(unit, &translation, links));
-        if let Err(problem) = checked {
+        if let Err(problem) = check_tags(unit.source, &translation, catalog.edition) {
             return Ok(Err(problem));
         }
         let text = self.push(&translation, line, Room::of(file, unit));
         self.bodies.extend(unit.target.strings().map(|id| (id, text)));
         match unit.target {
-            Target::Speaker(id) => {
-                let name = catalog.message(*id)?.speaker.unwrap_or_default();
-                self.names.insert(name.bytes().into(), text);
+            Target::Speaker(first, others) => {
+                for &id in [first].into_iter().chain(others) {
+                    let name = catalog.message(id)?.speaker.unwrap_or_default();
+                    self.names.insert(name.bytes().into(), text);
+                }
             }
             Target::Lines(lines) => self.boards.push((Lines::clone(lines), text)),
             Target::Title { sort_key, .. } => {
-                let key = sort_key_of(&translation);
+                let key = sort_key_of(&translation, catalog.edition);
                 if !key.is_empty() {
                     let text = self.push(&key.replace('{', "{{"), line, Room::Any);
                     self.bodies.insert(*sort_key, text);
                 }
             }
-            Target::Strings(..) | Target::Words(_) => {}
+            Target::Strings(..) | Target::Words(_) | Target::Nowhere => {}
         }
         Ok(Ok(()))
     }
@@ -276,17 +284,45 @@ impl Texts {
         self.list.len() - 1
     }
 
+    /// Writes a message of another version of the game on the lines that it has here.
+    fn join(&mut self, join: &Join) {
+        /// The usual colour. The official lines may start with another one.
+        const PLAIN: &str = "{code 04800000}";
+        let Join { parts, lines } = join;
+        let texts: Vec<_> = parts.iter().map(|part| part.map(|id| self.bodies.remove(&id))).collect();
+        let Some(&first) = texts.iter().flatten().flatten().next() else { return };
+        if texts.contains(&Some(None)) {
+            return;
+        }
+        let same_lines = parts.len() == lines.len();
+        let texts = texts.into_iter().map(Option::flatten);
+        let texts: Vec<_> = texts.filter(|text| same_lines || text.is_some()).collect();
+        for (number, &id) in lines.iter().enumerate() {
+            // What is left goes on the last line.
+            let end = if number + 1 == lines.len() { texts.len() } else { (number + 1).min(texts.len()) };
+            let content: Vec<_> =
+                texts[number.min(end)..end].iter().flatten().map(|&text| self.content_of(text)).collect();
+            let start = if same_lines || content.is_empty() { "" } else { PLAIN };
+            let content = format!("{start}{}", content.join(" "));
+            let Text { file, line, .. } = self.list[first];
+            let text = self.push(&content, line as usize, Room::Any);
+            self.list[text].file = file;
+            self.bodies.insert(id, text);
+        }
+    }
+
     /// The same for the words of some pictures.
     fn add_words(
         &mut self,
         catalog: &Catalog,
         places: &[captions::Id],
-        source: &str,
         translation: &str,
         replaced: &BTreeSet<usize>,
     ) -> Result<Result<(), ProblemKind>> {
         let words = captions::tidy(translation);
-        for &(picture, number) in places.iter().filter(|_| words != source) {
+        let is_new =
+            |&&(picture, number): &&captions::Id| captions::TABLE.pictures[picture].words[number].text != words;
+        for &(picture, number) in places.iter().filter(is_new) {
             // The words of a picture that the translation replaces do not matter any more.
             if !replaced.contains(&picture) && catalog.pictures.is_known(picture)? {
                 self.words.entry(picture).or_default().insert(number, words.clone());
@@ -300,9 +336,9 @@ impl Texts {
         &self.content[start as usize..end as usize]
     }
 
-    fn pieces(&self, text: usize, style: Style) -> impl Iterator<Item = Piece> {
+    fn pieces(&self, text: usize, alphabet: Alphabet) -> impl Iterator<Item = Piece> {
         // `add` left out the texts with mistakes.
-        Pieces::of(self.content_of(text), style).flatten()
+        Pieces::of(self.content_of(text), alphabet).flatten()
     }
 
     /// Where a text comes from.
@@ -313,12 +349,13 @@ impl Texts {
 
     /// Lists what the strings of the game, once translated, need in the font.
     fn survey(&self, catalog: &Catalog) -> Result<Needs> {
-        let mut needs = Needs::new();
+        let mut needs = Needs::new(catalog.edition);
         let count = |needs: &mut Needs, pieces: &mut dyn Iterator<Item = Piece>, style| {
             for piece in pieces {
                 match piece {
                     Piece::Glyph(glyph) => needs.show(glyph),
                     Piece::Char(c) => needs.add(c, style),
+                    Piece::Ruby(base, reading) => base.chars().chain(reading.chars()).for_each(|c| needs.add(c, style)),
                     Piece::Code(_) | Piece::NewLine | Piece::ColorEnd => {}
                 }
             }
@@ -331,46 +368,50 @@ impl Texts {
                 }
                 let message = catalog.message(id)?;
                 if let Some(name) = message.speaker {
-                    match self.name(name) {
-                        Some(mut pieces) => count(&mut needs, &mut pieces, message.style),
+                    match self.name(name, catalog.edition) {
+                        Some(mut pieces) => count(&mut needs, &mut pieces, message.alphabet.style),
                         None => markup::glyphs(name).for_each(|glyph| needs.show(glyph)),
                     }
                 }
                 match self.bodies.get(&id) {
-                    Some(&text) => count(&mut needs, &mut self.pieces(text, message.style), message.style),
-                    // The Japanese strings left in the game are never shown.
-                    None if message.glyphs().any(charset::is_japanese)
-                        && charset::style_of(message.glyphs()).is_none() => {}
+                    Some(&text) => {
+                        count(&mut needs, &mut self.pieces(text, message.alphabet), message.alphabet.style);
+                    }
+                    None if catalog.is_never_shown(id, &message) => {}
                     None => message.glyphs().for_each(|glyph| needs.show(glyph)),
                 }
             }
         }
         for (lines, text) in &self.boards {
-            let style = catalog.message(lines.first)?.style;
-            count(&mut needs, &mut self.pieces(*text, style), style);
+            let alphabet = catalog.message(lines.first)?.alphabet;
+            count(&mut needs, &mut self.pieces(*text, alphabet), alphabet.style);
         }
         Ok(needs)
     }
 
     /// The translated name of a speaker. It only has characters.
-    fn name(&self, name: Tokens) -> Option<impl Iterator<Item = Piece>> {
-        let pieces = self.pieces(*self.names.get(name.bytes())?, style_of_name(name));
+    fn name(&self, name: Tokens, edition: Edition) -> Option<impl Iterator<Item = Piece>> {
+        let pieces = self.pieces(*self.names.get(name.bytes())?, alphabet_of_name(name, edition));
         Some(pieces.filter(|piece| matches!(piece, Piece::Char(_) | Piece::Glyph(_))))
     }
 
-    /// Reports the texts that do not fit in their place. The official paragraphs stay where a new one is too long.
+    /// Reports the texts that do not fit in their place. The official paragraphs stay where a new one is too long. If
+    /// there is none, the new one loses its end.
     fn look_for_long_ones(&mut self, catalog: &Catalog, report: &mut Report) -> Result<()> {
         for (board, text) in std::mem::take(&mut self.boards) {
-            let style = catalog.message(board.first)?.style;
-            let pieces: Vec<_> = self.pieces(text, style).collect();
-            match board_lines(&pieces, &board, &self.glyphs, style) {
+            let alphabet = catalog.message(board.first)?.alphabet;
+            let pieces: Vec<_> = self.pieces(text, alphabet).collect();
+            match board_lines(&pieces, &board, &self.glyphs, alphabet.style) {
                 Ok(_) => self.boards.push((board, text)),
-                Err(problem) => report.add(self.origin(text).0, self.origin(text).1, problem),
+                Err(problem) => {
+                    report.add(self.origin(text).0, self.origin(text).1, problem);
+                    self.boards.extend(board.is_new.then_some((board, text)));
+                }
             }
         }
         for (&id, &text) in self.bodies.iter().filter(|&(_, &text)| !self.is_short(text)) {
             let message = catalog.message(id)?;
-            let pieces: Vec<_> = self.pieces(text, message.style).collect();
+            let pieces: Vec<_> = self.pieces(text, message.alphabet).collect();
             if let Some(problem) = too_long(&pieces, self.list[text].room, &message, &self.glyphs) {
                 report.add(self.origin(text).0, self.origin(text).1, problem);
             }
@@ -391,12 +432,14 @@ impl Texts {
     }
 
     /// Reports each character that cannot be shown, where it appears first.
-    fn look_for_missing(&self, report: &mut Report) {
+    fn look_for_missing(&self, edition: Edition, report: &mut Report) {
         for &missing in &self.glyphs.missing {
             let boards = self.boards.iter().map(|(_, text)| text);
             let has_it = |&&text: &&usize| {
                 self.content_of(text).contains(missing)
-                    && self.pieces(text, Style::Proportional).any(|piece| piece == Piece::Char(missing))
+                    && self
+                        .pieces(text, edition.alphabet(Style::Proportional))
+                        .any(|piece| characters(&piece).any(|c| c == missing))
             };
             let texts = self.bodies.values().chain(self.names.values()).chain(boards).filter(has_it);
             if let Some((file, line)) = texts.map(|&text| self.origin(text)).min() {
@@ -420,13 +463,13 @@ impl Texts {
         for index in 0..catalog.scripts[script].len() {
             let id = StringId::new(script, index);
             let message = catalog.message(id)?;
-            let name = message.speaker.and_then(|name| self.name(name));
-            let body = self.bodies.get(&id).map(|&text| self.pieces(text, message.style).collect());
+            let name = message.speaker.and_then(|name| self.name(name, catalog.edition));
+            let body = self.bodies.get(&id).map(|&text| self.pieces(text, message.alphabet).collect());
             let body: Option<Vec<_>> = body.or_else(|| lines.remove(&index));
             if name.is_none() && body.is_none() {
                 continue;
             }
-            let glyph_of = |c| self.glyphs.of(c, message.style);
+            let glyph_of = |c| self.glyphs.of(c, message.alphabet.style);
             let name: Option<Vec<u16>> = name.map(|name| {
                 let glyph = |piece| match piece {
                     Piece::Char(c) => glyph_of(c),
@@ -460,9 +503,10 @@ impl Texts {
         text: usize,
         strings: &mut BTreeMap<usize, Vec<Piece>>,
     ) -> Result<()> {
-        let style = catalog.message(board.first)?.style;
-        let text: Vec<_> = self.pieces(text, style).collect();
-        let lines = board_lines(&text, board, &self.glyphs, style).unwrap_or_default();
+        let alphabet = catalog.message(board.first)?.alphabet;
+        let text: Vec<_> = self.pieces(text, alphabet).collect();
+        let mut lines = wrap(&text, board.width, |piece| width(piece, &self.glyphs, alphabet.style));
+        lines.truncate(board.available);
         // Codes of the coloured passage that goes on from one line to the next.
         let mut color = None;
         for number in 0..board.used.max(lines.len()) {
@@ -514,18 +558,31 @@ impl From<MarkupError> for ProblemKind {
     }
 }
 
+/// The characters that a piece shows.
+fn characters(piece: &Piece) -> impl Iterator<Item = char> {
+    let (one, [base, reading]) = match piece {
+        Piece::Char(c) => (Some(*c), [""; 2]),
+        Piece::Ruby(base, reading) => (None, [&**base, &**reading]),
+        Piece::Glyph(_) | Piece::Code(_) | Piece::NewLine | Piece::ColorEnd => (None, [""; 2]),
+    };
+    one.into_iter().chain(base.chars()).chain(reading.chars())
+}
+
 /// Width of a piece on the screen.
 pub fn width(piece: &Piece, glyphs: &Glyphs, style: Style) -> u32 {
+    let width = |c| glyphs.width(glyphs.of(c, style));
     match piece {
-        Piece::Char(c) => charset::width(glyphs.of(*c, style)),
-        Piece::Glyph(glyph) => charset::width(*glyph),
+        Piece::Char(c) => width(*c),
+        Piece::Glyph(glyph) => glyphs.width(*glyph),
+        // How it is read is above it.
+        Piece::Ruby(base, _) => base.chars().map(width).sum(),
         Piece::Code(_) | Piece::NewLine | Piece::ColorEnd => 0,
     }
 }
 
 /// Says how much too long a text is for its place on the screen.
 fn too_long(text: &[Piece], room: Room, message: &Message, glyphs: &Glyphs) -> Option<ProblemKind> {
-    let width = |piece: &Piece| width(piece, glyphs, message.style);
+    let width = |piece: &Piece| width(piece, glyphs, message.alphabet.style);
     match room {
         Room::Dialogue if !message.is_placed() => {
             let lines = wrap(text, BOX_WIDTH, width).len();
@@ -582,25 +639,28 @@ pub struct Checks<'a> {
 /// Says what is wrong with a translated text, as the report of an installation does.
 pub fn check(checks: &Checks, file: &TextFile, unit: &Unit, translation: &str) -> Result<Option<ProblemKind>> {
     let &Checks { catalog, glyphs, fonts, replaced } = checks;
-    let look = |style: Style, too_long: &dyn Fn(&[Piece]) -> Option<ProblemKind>| match read(unit, translation, style) {
+    let look = |alphabet: Alphabet, too_long: &dyn Fn(&[Piece]) -> Option<ProblemKind>| match read(
+        unit,
+        translation,
+        alphabet,
+    ) {
         Err(problem) => Some(problem),
         Ok(text) => too_long(&text).or_else(|| {
-            let missing = |piece: &Piece| match *piece {
-                Piece::Char(c) if !glyphs.has(c, style) => Some(ProblemKind::MissingCharacter(c)),
-                _ => None,
-            };
-            text.iter().find_map(missing)
+            let missing = text.iter().flat_map(characters).find(|&c| !glyphs.has(c, alphabet.style));
+            missing.map(ProblemKind::MissingCharacter)
         }),
     };
     match unit.target {
-        Target::Speaker(id) => {
-            let style = catalog.message(*id)?.speaker.map_or(Style::Proportional, style_of_name);
-            Ok(look(style, &|_| None))
+        Target::Speaker(id, _) => {
+            let alphabet = |name| alphabet_of_name(name, catalog.edition);
+            let usual = catalog.edition.alphabet(Style::Proportional);
+            Ok(look(catalog.message(*id)?.speaker.map_or(usual, alphabet), &|_| None))
         }
         Target::Lines(board) => {
-            let style = catalog.message(board.first)?.style;
-            Ok(look(style, &|text| board_lines(text, board, glyphs, style).err()))
+            let alphabet = catalog.message(board.first)?.alphabet;
+            Ok(look(alphabet, &|text| board_lines(text, board, glyphs, alphabet.style).err()))
         }
+        Target::Nowhere => Ok(None),
         Target::Words(_) if is_replaced(unit, replaced) => Ok(None),
         Target::Words(places) => {
             Ok(changed_picture(catalog, places, replaced)?.or_else(|| words_problem(places, translation, fonts)))
@@ -609,7 +669,7 @@ pub fn check(checks: &Checks, file: &TextFile, unit: &Unit, translation: &str) -
             for id in unit.target.strings() {
                 let message = catalog.message(id)?;
                 let room = Room::of(file, unit);
-                let problem = look(message.style, &|text| too_long(text, room, &message, glyphs));
+                let problem = look(message.alphabet, &|text| too_long(text, room, &message, glyphs));
                 if problem.is_some() {
                     return Ok(problem);
                 }
@@ -639,7 +699,6 @@ pub fn plan<'t>(
 
 /// Breaks a text into lines, at the spaces and next to the Chinese and Japanese characters.
 pub fn wrap(pieces: &[Piece], room: u32, width_of: impl Fn(&Piece) -> u32) -> Vec<Range<usize>> {
-    const WIDE_COMMA: Piece = Piece::Glyph(192);
     let mut lines = Vec::new();
     let (mut start, mut used) = (0, 0);
     // Last place to break the line: end of the line, start of the next one, width before it.
@@ -656,6 +715,12 @@ pub fn wrap(pieces: &[Piece], room: u32, width_of: impl Fn(&Piece) -> u32) -> Ve
             _ => {}
         }
         let is_space = *piece == Piece::Char(' ');
+        let is_wide = match piece {
+            Piece::Char(c) => drawing::is_wide(*c),
+            Piece::Glyph(glyph) => [WIDE_COMMA, WIDE_ELLIPSIS].contains(glyph),
+            Piece::Ruby(..) => true,
+            _ => false,
+        };
         used += width_of(piece);
         if used > room && !is_space {
             let (end, next, before) = place.take().unwrap_or((index, index, used - width_of(piece)));
@@ -668,7 +733,7 @@ pub fn wrap(pieces: &[Piece], room: u32, width_of: impl Fn(&Piece) -> u32) -> Ve
             // A link cut in two would count as two links.
         } else if is_space {
             place = Some((index, index + 1, used));
-        } else if *piece == WIDE_COMMA || matches!(piece, Piece::Char(c) if drawing::is_wide(*c)) {
+        } else if is_wide {
             place = Some((index + 1, index + 1, used));
         }
     }
@@ -677,7 +742,8 @@ pub fn wrap(pieces: &[Piece], room: u32, width_of: impl Fn(&Piece) -> u32) -> Ve
 }
 
 /// Key that sorts a title of the glossary: the game only knows unaccented letters.
-fn sort_key_of(title: &str) -> String {
+fn sort_key_of(title: &str, edition: Edition) -> String {
+    let alphabet = edition.alphabet(Style::Proportional);
     let mut key = String::new();
     for c in title.nfkd().flat_map(char::to_lowercase) {
         match c {
@@ -689,7 +755,7 @@ fn sort_key_of(title: &str) -> String {
             'ł' => key.push('l'),
             'đ' | 'ð' => key.push('d'),
             'ı' => key.push('i'),
-            _ if charset::glyph(c, Style::Proportional).is_some_and(|glyph| !charset::is_japanese(glyph)) => {
+            _ if alphabet.glyph(c).is_some_and(|glyph| !charset::is_japanese(glyph)) => {
                 key.push(c);
             }
             _ => {}
@@ -704,11 +770,8 @@ mod tests {
     use super::*;
     use crate::drawing::Sheet;
     use crate::sc3::Script;
-    use crate::testing::{Folder, dialogue, letters, plain, script, strings, system_script};
+    use crate::testing::{F, Folder, P, dialogue, letters, plain, script, strings, system_script};
     use crate::translation;
-
-    const P: Style = Style::Proportional;
-    const F: Style = Style::Fixed;
 
     /// A game with every kind of text.
     fn catalog() -> Catalog {
@@ -764,9 +827,8 @@ mod tests {
             let data = self.catalog.scripts[script].with_strings(&self.strings(script));
             let string = strings(&data)[index];
             let message = Message::new(Tokens::read(string).unwrap(), if script > 2 { F } else { P });
-            let read = |glyph| {
-                self.texts.glyphs.character(glyph).or_else(|| charset::character(glyph, message.style)).unwrap()
-            };
+            let read =
+                |glyph| self.texts.glyphs.character(glyph).or_else(|| message.alphabet.character(glyph)).unwrap();
             let name = message.speaker.map(|name| markup::glyphs(name).map(read).collect::<String>() + ": ");
             name.unwrap_or_default() + &message.glyphs().map(read).collect::<String>()
         }
@@ -966,7 +1028,8 @@ mod tests {
     /// A text that is not read before the installation takes no more lines than the box has.
     #[test]
     fn the_widest_short_text_fits() {
-        assert!((0..=u16::MAX).all(|glyph| charset::width(glyph) <= FULL_WIDTH));
+        let widest = |edition: Edition| (0..=u16::MAX).map(|glyph| edition.width(glyph)).max().unwrap();
+        assert!(Edition::ALL.into_iter().all(|edition| widest(edition) == FULL_WIDTH));
         let most = (BOX_LINES as u32 / 2 * BOX_WIDTH / FULL_WIDTH) as usize;
         let lines = |length: usize, words: usize, first: usize| {
             let letter = |at: usize| Piece::Char(if (at + first) % words == words - 1 { ' ' } else { 'W' });
@@ -981,7 +1044,7 @@ mod tests {
     fn wraps_at_the_spaces() {
         let wrap = |text: &str, room: u32| -> Vec<String> {
             let pieces = markup::parse(text, F).unwrap();
-            let lines = wrap(&pieces, room * 17, |piece| width(piece, &Glyphs::default(), F));
+            let lines = wrap(&pieces, room * 17, |piece| width(piece, &Glyphs::default(), F.style));
             let show = |piece: &Piece| match piece {
                 Piece::Char(c) => c.to_string(),
                 Piece::Glyph(_) => ",".into(),

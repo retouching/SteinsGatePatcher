@@ -5,7 +5,9 @@ use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
+use crate::bridge::Bridge;
 use crate::captions::{find, fingerprint, numbered};
+use crate::edition::Edition;
 use crate::error::{At, Error, Result};
 use crate::format::{self, SIDE, encode_with};
 use crate::game::Game;
@@ -38,8 +40,8 @@ impl Picture {
     }
 
     /// Its number in the table of the captions.
-    pub fn captions(&self) -> Option<usize> {
-        numbered(&self.key()).map(|(number, _)| number)
+    pub fn captions(&self, edition: Edition) -> Option<usize> {
+        numbered(&self.key(), edition).map(|(number, _)| number)
     }
 
     /// The picture in the format of the official one.
@@ -79,8 +81,9 @@ pub fn key(archive: &str, name: &str) -> String {
     format!("{archive}/{}", name.rsplit_once('.').map_or(name, |(stem, _)| stem))
 }
 
-/// Matches the files `images/<archive>/<name>.png` with the pictures of the game.
-pub fn list(game: &Game, files: &Files, report: &mut Report) -> Result<Vec<Picture>> {
+/// Matches the files `images/<archive>/<name>.png` with the pictures of the game. `bridge` is for a translation made
+/// from another version of it.
+pub fn list(game: &Game, files: &Files, bridge: Option<&Bridge>, report: &mut Report) -> Result<Vec<Picture>> {
     let fingerprints = Fingerprints::read(files)?;
     let mut pictures = Vec::new();
     let mut opened: Option<(&str, Archive)> = None;
@@ -102,16 +105,20 @@ pub fn list(game: &Game, files: &Files, report: &mut Report) -> Result<Vec<Pictu
         };
         let picture =
             Picture { archive: name, entry, name: archive.entries()[entry].name.to_uppercase(), path: path.to_owned() };
-        let problem = check_size(size(archive, entry)?, &files.read_start(path, format::START)?).err();
-        let problem = match (problem, fingerprints.0.get(&picture.key())) {
-            (None, Some(known)) if *known != fingerprint_of(archive, entry)? => {
-                Some(ProblemKind::PictureChanged(picture.key()))
+        let problem = check_size(size(archive, entry)?, &files.read_start(path, format::START)?);
+        let key = picture.key();
+        let made_from = fingerprints.0.get(&key).map(String::as_str);
+        let is_other = match (bridge.and_then(|bridge| bridge.is_other(&key, made_from)), made_from) {
+            (Some(true), _) => Err(ProblemKind::PictureOfAnotherVersion(key)),
+            (None, Some(made_from)) if made_from != fingerprint_of(archive, entry)? => {
+                Err(ProblemKind::PictureChanged(key))
             }
-            (problem, _) => problem,
+            _ => Ok(()),
         };
+        let problem = is_other.and(problem);
         match problem {
-            Some(problem) => report.add(path, 0, problem),
-            None => pictures.push(picture),
+            Err(problem) => report.add(path, 0, problem),
+            Ok(()) => pictures.push(picture),
         }
     }
     Ok(pictures)

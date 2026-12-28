@@ -37,13 +37,25 @@ If you have several translations, you can put them in a folder named `translatio
 
 **Remove from the list**, in the **More** menu, does not delete any file.
 
+## The language of the game
+
+Steam has STEINS;GATE in English, Japanese, Simplified Chinese and Traditional Chinese. A translator starts from one of them, and you can install the translation on any of them. What is not translated stays in the language of your game. So do the words of the glossary that the version of the translator does not have, 52 at most.
+
+To change the language of your game:
+
+1. If a translation is installed, click **Restore the original**.
+2. In Steam, right-click the game, then **Properties**, and choose the language. Steam downloads the files.
+3. Come back to SteinsGatePatcher and click **Install**.
+
+If Steam updates the game one day, SteinsGatePatcher may ask you for the language that the translation was made from, until a new version of the program knows this update.
+
 ## Installing and updating
 
 Close the game, select a translation and click **Install**. The new translation replaces the one that was there.
 
 To update a translation, replace the old file with the new one, or add the new one to the list. Then click **Update**. The button is there even if the author forgot to change the version number.
 
-The tubes and the bars show how much is translated. `0.571046` means 57%, and the rest stays in English.
+The tubes and the bars show how much is translated. `0.571046` means 57%, and the rest stays in the language of the game.
 
 A button like **3 problems** lists mistakes for the translator. You can play anyway.
 
@@ -55,7 +67,7 @@ The first update also takes the version number out of the file name, which becom
 
 If you do not want the program to ask, click **About** at the bottom of the window and turn off **Look for new versions when the program opens**.
 
-## Going back to English
+## Going back to the original
 
 Click **Restore the original**. The game is exactly as it was before.
 
@@ -73,6 +85,7 @@ Press Ctrl and + to make everything in the window larger, or Ctrl and − to mak
 | Incomplete installation | Steam replaced some files, usually after an update, or an installation was cut short. Click **Reinstall**, or restore the original. |
 | The copy of the original files is gone | In Steam, right-click the game, then **Properties** > **Installed Files** > **Verify integrity of game files**. Steam downloads them again. |
 | This translation is for another version of the game | Look for a newer version of the translation, or ask its author. |
+| This translation was made from Japanese, or another language | Steam updated the game, or you want to open a draft in the studio. Choose this language in Steam, as in [The language of the game](#the-language-of-the-game). |
 | This translation needs a newer version of SteinsGatePatcher | Click **Update SteinsGatePatcher…**. |
 | SteinsGatePatcher was not updated | The window says why. You can always [download the new version](https://github.com/retouching/SteinsGatePatcher/releases/latest) and use it instead of the old file. |
 | The window cannot open | The program needs OpenGL 2. Install the latest driver of your graphics card. A virtual machine or a remote desktop may not have it. |

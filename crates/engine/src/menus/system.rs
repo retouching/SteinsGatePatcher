@@ -7,21 +7,21 @@ const THUMBNAILS: &str = "system/ALBUM_THUM";
 /// The keys that work in a menu, in `CHIPS`.
 const KEYS_OF_A_LIST: Area = Area(28, 1538, 504, 1578);
 
-pub fn groups() -> Vec<Group> {
+pub fn groups(edition: Edition) -> Vec<Group> {
     let menu = |kind, screens| Group { kind, section: Section::Interface, screens };
     vec![
         menu(MenuKind::Title, title()),
         menu(MenuKind::Game, game()),
-        menu(MenuKind::Options, options()),
+        menu(MenuKind::Options, options(edition)),
         menu(MenuKind::Saves, saves()),
-        menu(MenuKind::Endings, vec![endings()]),
-        menu(MenuKind::Album, album()),
+        menu(MenuKind::Endings, vec![endings(edition)]),
+        menu(MenuKind::Album, album(edition)),
         menu(MenuKind::Movies, (0..12).map(movies).collect()),
         menu(MenuKind::Music, (0..4).map(music).collect()),
         menu(MenuKind::Log, vec![log(2..9), log(9..15)]),
-        menu(MenuKind::Messages, messages()),
-        menu(MenuKind::Route, route()),
-        menu(MenuKind::Help, help()),
+        menu(MenuKind::Messages, messages(edition)),
+        menu(MenuKind::Route, route(edition)),
+        menu(MenuKind::Help, help(edition)),
     ]
 }
 
@@ -86,7 +86,7 @@ fn game() -> Vec<Layout> {
 }
 
 /// The options, on the pages of a notebook.
-fn options() -> Vec<Layout> {
+fn options(edition: Edition) -> Vec<Layout> {
     const CONFIG: &str = "system/CONFIG";
     /// The choices of the player: their top in the picture, and their width.
     const ON: (i32, i32) = (156, 56);
@@ -117,7 +117,7 @@ fn options() -> Vec<Layout> {
         // How the voices are skipped.
         choice((228, 112), (1428, 582)),
         choice((264, 112), (1608, 582)),
-        piece(CONFIG, Area(1372, 1084, 2232, 1128), (1040, 1028)),
+        keys(edition, CONFIG, Area(1372, 1084, 2232, 1128), (1040, 1028), 166),
     ];
     let keyboard = vec![
         background(CONFIG),
@@ -195,7 +195,7 @@ fn list_of_saves(of: &'static str, saves: [Save; 8], first: i32, keys: (Area, (i
 }
 
 /// The endings reached so far.
-fn endings() -> Layout {
+fn endings(edition: Edition) -> Layout {
     const LIST: &str = "system/CLEARLIST";
     const NAME: Look = Look::new(0.62, WHITE);
     const VALUE: Look = Look::new(0.62, BLUE).right();
@@ -213,7 +213,7 @@ fn endings() -> Layout {
         text([system(21)], NAME, (1000, 190)),
         text([plain("6"), system(18), plain("6")], VALUE, (1760, 190)),
         text([system(22)], NAME, (160, 250)),
-        text([plain("154"), system(18), plain("189")], VALUE, (900, 250)),
+        text([plain("154"), system(18), words_of_the_glossary(edition)], VALUE, (900, 250)),
         text([system(23)], NAME, (1000, 250)),
         text([plain("92"), system(16), plain("5"), system(17)], VALUE, (1760, 250)),
         piece(CHIPS, Area(1564, 1706, 1920, 1746), (1520, 1030)),
@@ -222,7 +222,7 @@ fn endings() -> Layout {
 }
 
 /// The pictures already seen, then one of them.
-fn album() -> Vec<Layout> {
+fn album(edition: Edition) -> Vec<Layout> {
     const ALBUM: &str = "system/ALBUM";
     /// Those that the player did not see yet.
     const UNSEEN: [i32; 3] = [6, 7, 10];
@@ -237,8 +237,8 @@ fn album() -> Vec<Layout> {
         let (left, top) = (column * 725 / 2, 206 * line);
         piece(THUMBNAILS, Area(left, top, left + 360, top + 204), (x, y))
     }));
-    show.push(piece(CHIPS, Area(1564, 1580, 2216, 1620), (1230, 1030)));
-    let one = vec![piece(CHIPS, Area(28, 1622, 948, 1662), (960, 1030))];
+    show.push(keys(edition, CHIPS, Area(1564, 1580, 2216, 1620), (1230, 1030), 100));
+    let one = vec![keys(edition, CHIPS, Area(28, 1622, 948, 1662), (960, 1030), 90)];
     vec![Layout::new(show), Layout::new(one).over(TALK)]
 }
 
@@ -317,9 +317,13 @@ fn log(chapters: std::ops::Range<usize>) -> Layout {
     Layout::new(show).over(LAB)
 }
 
+/// The lines of a message, then the answers.
+type Message = (&'static [usize], &'static [usize]);
+
 /// The messages of the system.
-fn messages() -> Vec<Layout> {
-    const MESSAGES: [(&[usize], &[usize]); 23] = [
+fn messages(edition: Edition) -> Vec<Layout> {
+    /// The first ones have the same numbers in every version of the game.
+    const FIRST: [Message; 7] = [
         (&[0, 1], &[2, 3]),
         (&[38, 39], &[40, 41]),
         (&[46], &[47, 48]),
@@ -327,6 +331,8 @@ fn messages() -> Vec<Layout> {
         (&[55], &[]),
         (&[56], &[57, 58]),
         (&[64, 63], &[65, 66]),
+    ];
+    const ENGLISH: &[Message] = &[
         (&[67, 68, 69, 70], &[]),
         (&[75, 76, 77], &[78, 79]),
         (&[80, 81], &[]),
@@ -344,20 +350,67 @@ fn messages() -> Vec<Layout> {
         (&[105, 106], &[]),
         (&[107, 108], &[]),
     ];
-    MESSAGES.map(|(lines, answers)| message("_STARTUP_WIN", lines, answers, 150)).into()
+    const JAPANESE: &[Message] = &[
+        (&[67, 68, 69, 70], &[]),
+        (&[75, 76, 77], &[78, 79]),
+        (&[80, 81], &[]),
+        (&[82, 83, 84], &[85, 86]),
+        (&[87], &[]),
+        (&[88, 89], &[]),
+        (&[90], &[]),
+        (&[91], &[]),
+        (&[92, 93], &[]),
+        (&[94, 95], &[]),
+        (&[96, 97], &[]),
+        (&[98, 99], &[]),
+        (&[100, 101], &[]),
+        (&[102, 103], &[]),
+        (&[104, 105], &[]),
+        (&[106, 107], &[]),
+    ];
+    const CHINESE: &[Message] = &[
+        (&[67, 68, 69], &[]),
+        (&[73, 74, 75], &[76, 77]),
+        (&[78, 79], &[]),
+        (&[80, 81, 82], &[83, 84]),
+        (&[85], &[]),
+        (&[86, 87], &[]),
+        (&[88], &[]),
+        (&[89], &[]),
+        (&[90, 91], &[]),
+        (&[92, 93], &[]),
+        (&[94, 95], &[]),
+        (&[96, 97], &[]),
+        (&[100, 101], &[]),
+        (&[102, 103], &[]),
+        (&[104, 105], &[]),
+    ];
+    let others = match edition {
+        Edition::English => ENGLISH,
+        Edition::Japanese => JAPANESE,
+        Edition::SimplifiedChinese | Edition::TraditionalChinese => CHINESE,
+    };
+    let all = FIRST.iter().chain(others);
+    all.map(|(lines, answers)| message(MESSAGES, lines, answers, 150)).collect()
 }
 
 /// The end of a route.
-fn route() -> Vec<Layout> {
-    let one = [1, 4, 7, 10, 13, 16].map(|index| vec![index]);
-    let two = [18, 20, 22, 24].map(|index| vec![index, index + 1]);
-    one.into_iter().chain(two).map(|lines| message("CLRFLG", &lines, &[], 200)).collect()
+fn route(edition: Edition) -> Vec<Layout> {
+    // What a new entry of the title menu takes. Some lines are empty, but not in every version.
+    let lines = if edition.is_english() { 2 } else { 3 };
+    let ends = [1, 4, 7, 10, 13, 16].map(|index| vec![index]);
+    let entries = (0..4).map(|entry| (18 + entry * lines..18 + (entry + 1) * lines).collect());
+    ends.into_iter().chain(entries).map(|lines| message("CLRFLG", &lines, &[], 200)).collect()
 }
 
 /// How to use the phone, then the pages of the manual.
-fn help() -> Vec<Layout> {
-    let phone = [0, 4].map(|first| message("MACROSYS2", &[first, first + 1, first + 2, first + 3], &[], 150));
+fn help(edition: Edition) -> Vec<Layout> {
+    let lines = if edition.is_english() { 4 } else { 5 };
+    let phone = [0, 1].map(|half| {
+        let lines: Vec<_> = (half * lines..(half + 1) * lines).collect();
+        message("MACROSYS2", &lines, &[], 150)
+    });
     let manual = ["manual/PAGE1", "manual/PAGE2"];
-    let keys = || piece(CHIPS, Area(28, 1748, 360, 1786), (1560, 1030));
+    let keys = || keys(edition, CHIPS, Area(28, 1748, 360, 1786), (1560, 1030), 34);
     phone.into_iter().chain(manual.map(|page| Layout::new(vec![background(page), keys()]))).collect()
 }

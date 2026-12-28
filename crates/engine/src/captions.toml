@@ -163,6 +163,11 @@ color = [255, 255, 255]
 stretch = 1.1
 halo = { color = [30, 110, 255], blur = 5, strength = 1.6 }
 
+[look.header]
+face = "sans-bold"
+color = [12, 30, 66]
+in_rows = true
+
 [look.row]
 face = "sans"
 color = [255, 255, 255]

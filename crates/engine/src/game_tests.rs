@@ -1,14 +1,17 @@
 //! Checks against the installed game, which cannot be shipped with the tests.
-//! Run them with `cargo test -p sgp-engine -- --ignored`. `STEINSGATE_DIR` overrides the folder.
+//! Run them with `cargo test -p sgp-engine -- --ignored`. `STEINSGATE_DIR` overrides the folder: the game can be in any
+//! of its languages.
 //! They never write to the game folder, and read the official files even when a translation is installed.
 
 use std::io::Cursor;
 use std::path::PathBuf;
 
+use crate::bridge::Bridge;
 use crate::captions;
-use crate::catalog::{Catalog, StringId, Target, TextFile};
-use crate::charset::{self, Style};
+use crate::catalog::{Catalog, StringId, Target, TextFile, glossary};
+use crate::charset::Style;
 use crate::drawing::{CELL, Cell, Composer, Drawn, Fonts, Sheet};
+use crate::edition::Edition;
 use crate::format;
 use crate::glyphs::Glyphs;
 use crate::image::Image;
@@ -20,7 +23,8 @@ use crate::project::Project;
 use crate::sc3::Tokens;
 use crate::scene::{self, Layer};
 use crate::screen::{Preview, Screen, Shown};
-use crate::testing::{Folder, strings};
+use crate::testing::{Folder, strings, translation};
+use crate::translation::Files;
 use crate::{Game, Info, Progress, State};
 
 fn the_game() -> Game {
@@ -47,6 +51,15 @@ fn catalog_of_the_game() -> crate::Result<Catalog> {
     Catalog::read(&the_game())
 }
 
+/// The pictures with words of the installed version of the game.
+fn pictures_of_the_table() -> impl Iterator<Item = &'static captions::Picture> {
+    let edition = catalog_of_the_game().unwrap().edition;
+    let is_its_own = move |&(number, picture): &(usize, &captions::Picture)| {
+        captions::numbered(&picture.name, edition).is_some_and(|(found, _)| found == number)
+    };
+    captions::TABLE.pictures.iter().enumerate().filter(is_its_own).map(|(_, picture)| picture)
+}
+
 #[test]
 #[ignore = "needs the game"]
 fn scripts_and_archives_survive_a_round_trip() {
@@ -67,14 +80,13 @@ fn texts_survive_a_round_trip() {
         for index in 0..script.len() {
             let message = catalog.message(StringId::new(number, index)).unwrap();
             assert!(message.write(None, None, |_| 0) == script.string(index), "{} {index}", script.name);
-            if message.glyphs().any(charset::is_japanese) {
+            if catalog.is_never_shown(StringId::new(number, index), &message) {
                 continue;
             }
             total += 1;
             let text = message.text();
-            let pieces = markup::parse(&text, message.style).unwrap();
-            let glyph_of =
-                |c| charset::glyph(c, message.style).unwrap_or_else(|| panic!("{} {index}: {c}", script.name));
+            let pieces = markup::parse(&text, message.alphabet).unwrap();
+            let glyph_of = |c| message.alphabet.glyph(c).unwrap_or_else(|| panic!("{} {index}: {c}", script.name));
             if message.write(None, Some(&pieces), glyph_of) != script.string(index) {
                 different.push(format!("{} {index}: {text}", script.name));
             }
@@ -82,7 +94,8 @@ fn texts_survive_a_round_trip() {
     }
     println!("{} of {total} strings are written differently", different.len());
     different.iter().for_each(|text| println!("  {text}"));
-    assert!(different.len() * 100 < total);
+    // The other versions mix the two kinds of letters in their mails.
+    assert!(different.len() * if catalog.edition.is_english() { 100 } else { 50 } < total);
 }
 
 #[test]
@@ -102,8 +115,59 @@ fn catalog_covers_the_game() {
             println!("{:?} {:?} {:?}", unit.context, unit.notes, unit.source);
         }
     }
-    assert_eq!(file("names").len(), 68);
-    assert_eq!(file("tips").units().filter(|unit| matches!(unit.target, Target::Title { .. })).count(), 189);
+    if catalog.edition.is_english() {
+        assert_eq!(file("names").len(), 68);
+    }
+    let words = file("tips").units().filter(|unit| matches!(unit.target, Target::Title { .. })).count();
+    assert_eq!(words, if catalog.edition.is_english() { 189 } else { 224 });
+    // Every character has a name, except a few drawings.
+    let units = catalog.files.iter().flat_map(TextFile::units);
+    let nameless: Vec<_> = units.map(|unit| unit.source).filter(|source| source.contains("{glyph")).collect();
+    println!("== {} texts with a drawing\n{nameless:#?}", nameless.len());
+    assert!(nameless.len() < 20);
+}
+
+/// The installed version with all the texts of each other one. This says which of them have no place.
+#[test]
+#[ignore = "needs the game"]
+fn takes_the_translations_of_the_other_versions() {
+    let edition = catalog_of_the_game().unwrap().edition;
+    for from in Edition::ALL.into_iter().filter(|&from| from != edition) {
+        let bridge = Bridge::between(from, &catalog_of_the_game().unwrap()).unwrap().expect("another version");
+        let folder = Folder::temporary();
+        let location = translation(&folder, "all", "");
+        let cross = || bridge.cross(catalog_of_the_game().unwrap(), &Files::open(&location).unwrap()).unwrap();
+        // Without any translated text, the scenes stay as they are.
+        let same = cross().scripts.iter().zip(&catalog_of_the_game().unwrap().scripts).all(|(new, official)| {
+            !official.name.starts_with("SG") || new.parts().unwrap() == official.parts().unwrap()
+        });
+        assert!(same, "{from:?}");
+
+        for file in &cross().files {
+            let contexts = file.units().filter_map(|unit| unit.context);
+            let entries = contexts.map(|context| format!("msgctxt \"{context}\"\nmsgid \"-\"\nmsgstr \"x\"\n\n"));
+            folder.write(&format!("all/text/{}.po", file.path), entries.collect::<String>());
+        }
+        let catalog = cross();
+        for file in &catalog.files {
+            let lost = file.units().filter(|unit| *unit.target == Target::Nowhere).count();
+            println!("{from:?} {}: {lost} of {} texts have no place", file.stem(), file.len());
+            assert!(lost == 0 || ["names", "tips", "interface", "mails"].contains(&file.stem()));
+            // Only the words that the installed version does not have.
+            let words = if from == Edition::English { 17 } else { 52 };
+            let most = if from == Edition::English || edition == Edition::English { 4 * words } else { 0 };
+            assert!(file.stem() != "tips" || lost <= most, "{lost}");
+        }
+        for (script, official) in catalog.scripts.iter().zip(&catalog_of_the_game().unwrap().scripts) {
+            if script.name.starts_with("SG") {
+                let shown = scene::read(script);
+                let hidden = (official.len()..script.len()).find(|text| !shown.contains_key(text));
+                assert_eq!(hidden, None, "{}", script.name);
+            }
+        }
+        let tips = catalog.script("_TIPS").unwrap();
+        assert_eq!(glossary(&catalog.scripts[tips]).unwrap().len(), catalog.words.len());
+    }
 }
 
 #[test]
@@ -138,7 +202,7 @@ fn every_text_of_a_scene_has_its_picture() {
 #[test]
 #[ignore = "needs the game"]
 fn the_table_is_about_the_pictures_of_the_game() {
-    for picture in &captions::TABLE.pictures {
+    for picture in pictures_of_the_table() {
         let mut archive = archive(picture.archive());
         // The picture of the other tests is there too.
         let Some(entry) = picture.find_in(&archive) else { continue };
@@ -164,7 +228,7 @@ fn pictures_of_the_scenes() {
         let shot = &scene::read(&catalog.scripts[script])[&index];
         let message = catalog.message(StringId::new(script, index)).unwrap();
         let speaker = message.speaker.map(|name| markup::glyphs(name).map(Piece::Glyph).collect::<Vec<_>>());
-        let pieces = markup::parse(&message.text(), message.style).unwrap();
+        let pieces = markup::parse(&message.text(), message.alphabet).unwrap();
         let overlay = letters.scene(&message, speaker.as_deref(), &pieces, &dialogue_box);
         let start = std::time::Instant::now();
         let picture = screen.draw(&Preview::of_scene(shot.clone(), overlay), (1920, 1080)).unwrap();
@@ -175,7 +239,8 @@ fn pictures_of_the_scenes() {
 
 /// A translation without any text, or a copy of the one in `$SGP_TRANSLATION`, opened with the game.
 fn project(folder: &Folder) -> Project {
-    let info = Info { name: "Test".into(), language: "fr".into(), version: "1".into(), ..Default::default() };
+    let edition = catalog_of_the_game().unwrap().edition;
+    let info = Info { name: "Test".into(), language: "fr".into(), version: "1".into(), edition, ..Default::default() };
     folder.write("patch.toml", info.to_toml());
     let source = std::env::var_os("SGP_TRANSLATION").map(PathBuf::from);
     let folder = source.unwrap_or_else(|| folder.path.clone());
@@ -249,11 +314,12 @@ fn preview_of_the_drawn_letters() {
     for (row, (line, style)) in
         LINES.iter().flat_map(|line| [(line, Style::Proportional), (line, Style::Fixed)]).enumerate()
     {
-        let composer = Composer { sheet: &sheet, style };
+        let alphabet = Edition::English.alphabet(style);
+        let composer = Composer { sheet: &sheet, alphabet };
         let mut x = 8.0;
         for c in line.chars() {
-            let (cell, advance) = match charset::glyph(c, style) {
-                Some(glyph) => (sheet.cell(glyph), charset::width(glyph) as f32 * 1.5),
+            let (cell, advance) = match alphabet.glyph(c) {
+                Some(glyph) => (sheet.cell(glyph), Edition::English.width(glyph) as f32 * 1.5),
                 None => {
                     let drawn: Drawn = composer.draw(c).unwrap_or_else(|| panic!("{c} is not drawn"));
                     (drawn.natural(), drawn.width() * 1.5)
@@ -332,7 +398,8 @@ fn a_full_translation_installs_and_restores() {
     crate::install(&game, &location, found.as_ref().unwrap(), &Progress::default()).unwrap();
     timer("install", start);
     let State::Translated(installed) = crate::state(&game).unwrap() else { panic!("not installed") };
-    assert_eq!(installed.translation, info);
+    let edition = catalog_of_the_game().unwrap().edition;
+    assert_eq!(installed.translation, Info { edition, ..info });
     assert!(current("script") != official("script") && current("system") != official("system"));
     println!("script.mpk: {} bytes", current("script").len());
     compare_strings(&mut archive("script"), &mut Archive::open(&root.join("USRDIR/script.mpk")).unwrap());
@@ -381,7 +448,8 @@ fn a_full_translation_opens_in_the_studio() {
     let mut project = crate::Project::open(&game, &translation, &Progress::default()).unwrap();
     timer("open, full", start);
     let start = std::time::Instant::now();
-    assert!(!project.search("el psy").is_empty());
+    let word = project.original(crate::Place { file: 1, line: 0 }).text.chars().take(3).collect::<String>();
+    assert!(!project.search(&word).is_empty(), "{word}");
     timer("search", start);
     let start = std::time::Instant::now();
     assert!(!project.refresh().0);
@@ -413,6 +481,9 @@ fn a_full_translation_opens_in_the_studio() {
 #[ignore = "needs the game"]
 fn the_example_fits_the_game() {
     let game = the_game();
+    if !Catalog::read(&game).unwrap().edition.is_english() {
+        return;
+    }
     let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/example");
     let (location, _) = crate::find_translations(&folder).unwrap().remove(0);
     let report = crate::check(&game, &location, &Progress::default()).unwrap();
@@ -456,7 +527,7 @@ fn draw_dialogues(archives: &std::path::Path) {
         let mut x = 8.0;
         for glyph in markup::glyphs(Tokens::read(string).unwrap()) {
             paste(&mut line, width, (x as usize, 6), &sheet.cell(glyph));
-            x += charset::width(glyph) as f32 * 1.5;
+            x += Edition::English.width(glyph) as f32 * 1.5;
         }
         pixels.extend(line);
     }
@@ -506,7 +577,7 @@ fn pictures_with_words() {
     let folder = std::env::var_os("SGP_PICTURES").map_or_else(std::env::temp_dir, PathBuf::from);
     let only = std::env::var("SGP_ONLY").unwrap_or_default();
     let french: std::collections::HashMap<&str, &str> = FRENCH.into_iter().collect();
-    for picture in captions::TABLE.pictures.iter().filter(|picture| only.is_empty() || only.contains(&picture.name)) {
+    for picture in pictures_of_the_table().filter(|picture| only.is_empty() || only.contains(&picture.name)) {
         let mut archive = archive(picture.archive());
         let Some(entry) = picture.find_in(&archive) else { continue };
         assert!(picture.is(&mut archive, entry).unwrap(), "{} is not the picture of the table", picture.name);

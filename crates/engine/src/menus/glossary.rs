@@ -22,20 +22,32 @@ fn words(index: usize) -> Run {
 }
 
 /// What surrounds the words.
-pub fn groups() -> Vec<Group> {
+pub fn groups(edition: Edition) -> Vec<Group> {
+    /// The headings that come after the letters of the language, and the title of the first word.
+    const LATIN: (&[usize], usize) = (&[29], 35);
+    const KANA: (&[usize], usize) = (&[32, 31, 30], 38);
+    let (headings, first) = match edition {
+        Edition::English | Edition::SimplifiedChinese => LATIN,
+        Edition::Japanese | Edition::TraditionalChinese => KANA,
+    };
     let entry = Entry {
         category: vec![words(8), plain("001")],
         title: words(7),
         reading: None,
         text: words(6),
-        count: vec![plain("0"), words(9), plain("189")],
+        count: vec![plain("0"), words(9), words_of_the_glossary(edition)],
     };
-    let mut list = glossary(entry, |_| Some(words(7)));
+    let mut list = glossary(edition, entry, |_| Some(words(7)));
     let place = |number: i32| (520, line(number));
     // The marks of the new words, and of those to come.
     list.push(piece(GLOSSARY, Area(1944, 64, 2020, 90), (440, line(-2) - 13)));
-    list.extend([(-1, 18), (1, 19), (3, 29)].map(|(number, index)| text([words(index)], NEWS, place(number))));
-    let example = Run::Example { script: TIPS, index: 35 };
+    list.extend([(-1, 18), (1, 19)].map(|(number, index)| text([words(index)], NEWS, place(number))));
+    list.extend((3..).zip(headings).map(|(number, &index)| text([words(index)], NEWS, place(number))));
+    if edition == Edition::TraditionalChinese {
+        // It has two words for what is new.
+        list.push(text([string(SYSTEM, 24)], NEWS, place(-3)));
+    }
+    let example = Run::Example { script: TIPS, index: first };
     let found = vec![
         Item::Fill([0, 0, 0, 150], WHOLE),
         text([words(1), example, words(2)], MESSAGE, (WHOLE.2 / 2, WHOLE.3 / 2)),
@@ -45,7 +57,7 @@ pub fn groups() -> Vec<Group> {
 }
 
 /// A page about a word.
-pub fn word(list: &[Word], chosen: usize, page: usize) -> Layout {
+pub fn word(edition: Edition, list: &[Word], chosen: usize, page: usize) -> Layout {
     let word = &list[chosen];
     let entry = Entry {
         category: vec![words(word.category)],
@@ -55,7 +67,7 @@ pub fn word(list: &[Word], chosen: usize, page: usize) -> Layout {
         count: vec![plain((chosen + 1).to_string()), words(9), plain(list.len().to_string())],
     };
     let title = |number: i32| Some(words(list.get(chosen.checked_add_signed(number as isize)?)?.title));
-    Layout::new(glossary(entry, title))
+    Layout::new(glossary(edition, entry, title))
 }
 
 /// Middle of a line of the list. The chosen word is at 0.
@@ -63,7 +75,7 @@ fn line(number: i32) -> i32 {
     517 + 68 * number
 }
 
-fn glossary(entry: Entry, title: impl Fn(i32) -> Option<Run>) -> Vec<Item> {
+fn glossary(edition: Edition, entry: Entry, title: impl Fn(i32) -> Option<Run>) -> Vec<Item> {
     const WORD: Look = Look::new(0.56, WHITE);
     const CHOSEN: Look = Look::new(0.56, ORANGE);
     const CATEGORY: Look = Look::new(0.5, BLUE);
@@ -79,6 +91,6 @@ fn glossary(entry: Entry, title: impl Fn(i32) -> Option<Run>) -> Vec<Item> {
     show.extend(entry.reading.map(|reading| text([reading], READING, (606, 264))));
     show.push(paragraph(entry.text, TEXT, (610, 336), 1170));
     show.push(text(entry.count, CATEGORY.right(), (1800, 146)));
-    show.push(piece(CHIPS, Area(1564, 1664, 2304, 1704), (1150, 1030)));
+    show.push(keys(edition, CHIPS, Area(1564, 1664, 2304, 1704), (1150, 1030), 60));
     show
 }

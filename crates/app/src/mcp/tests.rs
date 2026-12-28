@@ -156,7 +156,7 @@ fn translates_the_texts() {
     let status = agent.call("create_translation", details);
     assert_has(
         &status,
-        &["Esperanto (eo), version 0.1, by Mayuri, Daru", "0% of the game", "names, from 1", "no notes"],
+        &["Esperanto (eo, from English), version 0.1, by Mayuri, Daru", "0% of the game", "names, from 1", "no notes"],
     );
 
     let scene = agent.call("read_texts", json!({ "file": "SG00_01" }));
@@ -310,7 +310,7 @@ fn shares_and_installs_the_translation() {
 fn goes_on_from_a_file() {
     let mut agent = Agent::new();
     let created = agent.call("create_translation", json!({ "name": "Esperanto", "language": "eo" }));
-    assert_has(&created, &["Esperanto (eo)", &agent.path("drafts/steins-gate-eo")]);
+    assert_has(&created, &["Esperanto (eo, from English)", &agent.path("drafts/steins-gate-eo")]);
     agent.call("write_texts", json!({ "file": "SG00_01", "texts": { "1": "“Kiu estas?”" } }));
     let file = agent.path("shared.sgpatch");
     agent.call("export_translation", json!({ "path": file }));

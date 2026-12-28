@@ -14,9 +14,10 @@ use unicode_normalization::char::{decompose_compatible, is_combining_mark};
 pub(crate) use self::menus::Menus;
 pub use self::menus::{Menu, Spot};
 use crate::captions::{self, TABLE};
-use crate::catalog::{Catalog, Finder, Section, Target, TextFile, Unit, style_of_name};
+use crate::catalog::{Catalog, Finder, Section, Target, TextFile, Unit, alphabet_of_name};
 use crate::charset::{FIXED_WIDTH, Style};
 use crate::drawing::Fonts;
+use crate::edition::Edition;
 use crate::error::{At, Error, Result};
 use crate::format;
 use crate::game::Game;
@@ -184,8 +185,9 @@ impl Project {
         let catalog = Catalog::read(game)?;
         progress.advance(1)?;
         let (location, info) = translation(folder)?;
+        info.check_edition(catalog.edition)?;
         let files = Files::open(&location)?;
-        let (others, letters) = Others::read(game, &files)?;
+        let (others, letters) = Others::read(game, &files, catalog.edition)?;
         progress.advance(1)?;
 
         let mut documents: Vec<_> = catalog.files.iter().map(Document::new).collect();
@@ -484,12 +486,12 @@ impl Project {
     fn read_others(&mut self, files: &Files) -> Result<()> {
         let info = translation(&self.folder)?.1;
         if letters_in(&stamps(files)).eq(letters_in(&self.others.stamps)) {
-            self.others.read_pictures(&self.game, files)?;
+            self.others.read_pictures(&self.game, files, self.catalog.edition)?;
             self.info = info;
             // The other texts have the same letters as before.
             return self.check_the_words();
         }
-        (self.others, self.letters) = Others::read(&self.game, files)?;
+        (self.others, self.letters) = Others::read(&self.game, files, self.catalog.edition)?;
         self.info = info;
         self.look_for_problems()
     }
@@ -507,7 +509,7 @@ impl Project {
         let Some(at) = self.others.pictures.iter().position(is_it) else { return Ok(false) };
         let own = self.others.pictures.remove(at);
         self.others.problems.push(Problem { file: own.path, line: 0, kind: ProblemKind::BadPicture(String::new()) });
-        self.others.look_at_the_words();
+        self.others.look_at_the_words(self.catalog.edition);
         self.check_the_words()?;
         Ok(true)
     }
@@ -546,7 +548,7 @@ impl Project {
     fn shot(&mut self, place: Place) -> Option<&Shot> {
         let id = match self.unit(place).target {
             Target::Strings(id, _) if self.catalog.files[place.file].section == Section::Story => *id,
-            Target::Speaker(id) => *id,
+            Target::Speaker(id, _) => *id,
             _ => return None,
         };
         self.shot_at(id.script(), id.index())
@@ -557,24 +559,26 @@ impl Project {
         let (unit, line) = (self.unit(place), self.line(place));
         let text = if is_translated && !line.translation.is_empty() { &line.translation } else { unit.source };
         // While a tag is being written, it is shown as it is.
-        let read = |text: &str, style| texts::read(&unit, text, style).unwrap_or_else(|_| menus::plain(text));
+        let read = |text: &str, alphabet| texts::read(&unit, text, alphabet).unwrap_or_else(|_| menus::plain(text));
         let picture = || self.shown(BOX_PICTURE, is_translated);
         match unit.target {
-            Target::Speaker(id) => {
+            Target::Speaker(id, _) => {
                 let message = self.catalog.message(*id)?;
-                let name = read(text, message.speaker.map_or(Style::Proportional, style_of_name));
-                let said = read(&message.text(), message.style);
+                let edition = self.catalog.edition;
+                let alphabet = |name| alphabet_of_name(name, edition);
+                let name = read(text, message.speaker.map_or(edition.alphabet(Style::Proportional), alphabet));
+                let said = read(&message.text(), message.alphabet);
                 Ok(self.letters.scene(&message, Some(&name), &said, &picture()))
             }
             Target::Lines(lines) => {
-                let style = self.catalog.message(lines.first)?.style;
-                Ok(self.letters.page(&read(text, style), style, lines.width).into())
+                let alphabet = self.catalog.message(lines.first)?.alphabet;
+                Ok(self.letters.page(&read(text, alphabet), alphabet.style, lines.width).into())
             }
             Target::Strings(id, _) | Target::Title { title: id, .. } => {
                 let message = self.catalog.message(*id)?;
-                let pieces = read(text, message.style);
+                let pieces = read(text, message.alphabet);
                 if self.catalog.files[place.file].section != Section::Story {
-                    return Ok(self.letters.page(&pieces, message.style, PAGE_WIDTH).into());
+                    return Ok(self.letters.page(&pieces, message.alphabet.style, PAGE_WIDTH).into());
                 }
                 let name = message.speaker.map(|name| {
                     let translated = is_translated.then(|| self.translated_name(name)).flatten();
@@ -583,16 +587,19 @@ impl Project {
                 Ok(self.letters.scene(&message, name.as_deref(), &pieces, &picture()))
             }
             Target::Words(_) => unreachable!("words are drawn in their picture"),
+            Target::Nowhere => unreachable!("a draft is for the version of the game"),
         }
     }
 
     fn translated_name(&self, name: Tokens) -> Option<Vec<Piece>> {
         let names = &self.catalog.files[self.speakers.file];
         let has_it = |id| self.catalog.message(id).is_ok_and(|message| message.speaker == Some(name));
-        let is_it = |unit: Unit| matches!(unit.target, Target::Speaker(id) if has_it(*id));
+        let is_it = |unit: Unit| matches!(unit.target, Target::Speaker(id, _) if has_it(*id));
         let line = names.units().position(is_it)?;
         let translation = &self.documents[self.speakers.file].lines[line];
-        let pieces = || texts::read(&names.unit(line), &translation.translation, style_of_name(name)).ok();
+        let pieces = || {
+            texts::read(&names.unit(line), &translation.translation, alphabet_of_name(name, self.catalog.edition)).ok()
+        };
         translation.is_done().then(pieces).flatten()
     }
 
@@ -632,7 +639,7 @@ impl Project {
         let is_same = |path: &str| path.strip_prefix("images/").is_some_and(|path| is_png_of(path, &name));
         let problem = self.others.problems.iter().find(|problem| is_same(&problem.file));
         let own = own.or(problem.map(|problem| problem.file.as_str())).map(|path| self.folder.join(path));
-        let screen = captions::numbered(&name).map(|(_, picture)| picture.screen.as_str());
+        let screen = self.catalog.pictures.numbered(&name).map(|(_, picture)| picture.screen.as_str());
         Picture { screen, own, problem: problem.map(|problem| problem.kind.clone()), name }
     }
 
@@ -643,7 +650,7 @@ impl Project {
 
     fn shown(&self, picture: &str, is_translated: bool) -> Shown {
         let own = self.others.pictures.iter().find(|own| is_translated && own.key() == picture);
-        let known = captions::numbered(picture).filter(|_| is_translated);
+        let known = self.catalog.pictures.numbered(picture).filter(|_| is_translated);
         let words = known.map(|(number, _)| self.words(number));
         Shown {
             table: self.catalog.pictures.clone(),
@@ -657,7 +664,7 @@ impl Project {
 
     /// The texts that are words of a picture. A picture can show the same text twice.
     pub fn words_in(&self, picture: &str) -> Vec<Place> {
-        let places = captions::numbered(picture).into_iter().flat_map(|(number, _)| self.places_in(number));
+        let places = self.catalog.pictures.numbered(picture).into_iter().flat_map(|(number, _)| self.places_in(number));
         places.map(|(place, _)| place).collect::<BTreeSet<_>>().into_iter().collect()
     }
 
@@ -775,29 +782,29 @@ impl Project {
 }
 
 impl Others {
-    fn read(game: &Game, files: &Files) -> Result<(Self, Letters)> {
+    fn read(game: &Game, files: &Files, edition: Edition) -> Result<(Self, Letters)> {
         let mut others = Self::default();
-        others.read_pictures(game, files)?;
+        others.read_pictures(game, files, edition)?;
         for path in files.list("font", &["ttf", "otf"]) {
             others.has_bad_font |= !others.fonts.add(files.read(path)?);
         }
         let own = others.pictures.iter().find(|picture| picture.archive == SYSTEM && picture.name == FONTS[0]);
         let data = own.map(|own| Ok::<_, Error>((own.path.as_str(), files.read(&own.path)?))).transpose()?;
-        let sheet = letters_of_the_game(game, data)?;
-        let letters = Letters::new(sheet, own.map(|own| files.folder().join(&own.path)), Glyphs::default());
+        let sheet = letters_of_the_game(game, data, edition)?;
+        let letters = Letters::new(sheet, own.map(|own| files.folder().join(&own.path)), Glyphs::of_the_game(edition));
         Ok((others, letters))
     }
 
-    fn read_pictures(&mut self, game: &Game, files: &Files) -> Result<()> {
+    fn read_pictures(&mut self, game: &Game, files: &Files, edition: Edition) -> Result<()> {
         let mut report = Report::default();
-        self.pictures = pictures::list(game, files, &mut report)?;
-        self.look_at_the_words();
+        self.pictures = pictures::list(game, files, None, &mut report)?;
+        self.look_at_the_words(edition);
         (self.problems, self.stamps) = (report.problems, stamps(files));
         Ok(())
     }
 
-    fn look_at_the_words(&mut self) {
-        self.replaced = self.pictures.iter().filter_map(pictures::Picture::captions).collect();
+    fn look_at_the_words(&mut self, edition: Edition) {
+        self.replaced = self.pictures.iter().filter_map(|picture| picture.captions(edition)).collect();
     }
 }
 
@@ -898,7 +905,7 @@ impl Document {
 
 impl Speakers {
     fn new(catalog: &Catalog) -> Self {
-        let is_name = |unit: Unit| matches!(unit.target, Target::Speaker(_));
+        let is_name = |unit: Unit| matches!(unit.target, Target::Speaker(..));
         let file = catalog.files.iter().position(|file| file.units().next().is_some_and(is_name)).unwrap_or_default();
         let names = catalog.files[file].units().enumerate();
         Self { file, numbers: names.map(|(number, unit)| (unit.source.to_owned(), number)).collect() }
@@ -938,17 +945,21 @@ fn plain(text: &str, has_tags: bool) -> String {
 
 /// The characters of a text and where they are, with its tags or without them.
 fn shown(text: &str, has_tags: bool) -> impl Iterator<Item = (usize, char)> {
+    /// What this tag has first is a part of the text. How it is read is not.
+    const RUBY: &str = "{ruby ";
     // Where the tag ends. A `{` without `}` is a mistake, and hides nothing.
-    let mut end = 0;
+    let (mut end, mut is_ruby) = (0, false);
     text.char_indices().filter(move |&(at, c)| {
-        if c == '{' && at >= end && !has_tags {
+        if at >= end && !has_tags && (c == '{' || c == '|' && is_ruby) {
             let rest = &text[at..];
             // `{{` is the character `{`.
             if rest.starts_with("{{") {
                 end = at + 2;
                 return true;
             }
-            end = rest.find('}').map_or(at, |length| at + length + 1);
+            is_ruby = rest.starts_with(RUBY);
+            let last = rest.find('}').map_or(at, |length| at + length + 1);
+            end = if is_ruby { at + RUBY.len() } else { last };
         }
         at >= end
     })

@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use super::{Place, Project};
 use crate::captions::{self, Words};
 use crate::catalog::{BOARDS, Catalog, MAILS, Section, StringId, TIPS, Target};
-use crate::charset::Style;
+use crate::charset::{Alphabet, Style};
 use crate::error::Result;
 use crate::image::Area;
 use crate::letters::Letters;
@@ -93,13 +93,13 @@ impl Menus {
                 match unit.target {
                     Target::Lines(lines) => _ = menus.strings.insert(lines.first, place),
                     Target::Words(ids) => menus.words.extend(ids.iter().map(|&id| (id, place))),
-                    Target::Strings(..) | Target::Title { .. } | Target::Speaker(_) => {}
+                    Target::Strings(..) | Target::Title { .. } | Target::Speaker(..) | Target::Nowhere => {}
                 }
             }
         }
         menus.add_mails(catalog);
         menus.add_words(catalog);
-        for group in menus::groups() {
+        for group in menus::groups(catalog.edition) {
             let screens = group.screens.into_iter().map(|layout| {
                 let texts = menus.texts_of(catalog, &layout);
                 Screen { view: View::Layout(layout), texts }
@@ -194,7 +194,7 @@ impl Menus {
         for item in &layout.show {
             match item {
                 Item::Piece { of, from, .. } => {
-                    places.extend(words_in(of, *from).filter_map(|(id, _)| self.words.get(&id)));
+                    places.extend(words_in(&catalog.pictures, of, *from).filter_map(|(id, _)| self.words.get(&id)));
                 }
                 Item::Text { runs, .. } => places.extend(runs.iter().filter_map(|run| {
                     let Run::String { script, index } = run else { return None };
@@ -219,11 +219,16 @@ impl Menus {
 }
 
 /// The words of a picture that are in a part of it.
-fn words_in(picture: &str, part: Area) -> impl Iterator<Item = (captions::Id, &'static Words)> {
-    let words = captions::numbered(picture)
+fn words_in(
+    pictures: &captions::Pictures,
+    picture: &str,
+    part: Area,
+) -> impl Iterator<Item = (captions::Id, &'static Words)> {
+    let words = pictures
+        .numbered(picture)
         .into_iter()
         .flat_map(|(number, known)| known.words.iter().enumerate().map(move |(at, words)| ((number, at), words)));
-    words.filter(move |(_, words)| words.at.shared(part) == words.at)
+    words.filter(move |(_, words)| words.is_in(part))
 }
 
 /// A screen under construction.
@@ -278,7 +283,7 @@ impl Project {
         let made = match self.menus.list[menu].screens[screen].view {
             View::Layout(_) => None,
             View::Mail(number) => Some(self.mail(number)),
-            View::Word(word, page) => Some(menus::word(&self.catalog.words, word, page)),
+            View::Word(word, page) => Some(menus::word(self.catalog.edition, &self.catalog.words, word, page)),
             View::Page(page, paragraph) => Some(menus::page(&self.catalog.pages[page], paragraph)),
         };
         let scene = match &self.menus.list[menu].screens[screen].view {
@@ -312,7 +317,7 @@ impl Project {
     /// A picture as `preview_of` shows it, with the place of its words for those who point at them.
     pub fn preview_to_point_at(&self, picture: &str, is_translated: bool) -> Preview {
         let shown = self.shown(picture, is_translated);
-        let (width, height) = captions::numbered(picture).map_or((0, 0), |(_, table)| table.size);
+        let (width, height) = self.catalog.pictures.numbered(picture).map_or((0, 0), |(_, table)| table.size);
         let words = self.words_shown(&shown, Area::sized(0, 0, width as i32, height as i32));
         let spots = words.filter_map(|(_, place, area)| Some(Spot { place: place?, area: area.into() })).collect();
         Preview::of_picture(shown, spots)
@@ -322,11 +327,13 @@ impl Project {
     /// as the original. Those of a picture that the table does not have may be anywhere.
     fn words_shown(&self, shown: &Shown, part: Area) -> impl Iterator<Item = (&'static Words, Option<Place>, Area)> {
         let is_known = |picture| shown.own.is_none() && !self.catalog.pictures.is_other(picture);
-        words_in(&shown.name, part).filter(move |&((picture, _), _)| is_known(picture)).map(|(id, words)| {
-            let text = shown.words.get(&id.1);
-            let area = text.map_or(words.at, |text| captions::area(id, text, &shown.fonts));
-            (words, self.menus.words.get(&id).copied(), area)
-        })
+        words_in(&self.catalog.pictures, &shown.name, part).filter(move |&((picture, _), _)| is_known(picture)).map(
+            |(id, words)| {
+                let text = shown.words.get(&id.1);
+                let area = text.map_or(words.at, |text| captions::area(id, text, &shown.fonts));
+                (words, self.menus.words.get(&id).copied(), area)
+            },
+        )
     }
 
     fn compose(&self, layout: &Layout, shot: Option<Shot>, is_translated: bool) -> Preview {
@@ -371,15 +378,15 @@ impl Project {
         let message = self.catalog.message(id).ok()?;
         let place = self.menus.strings.get(&id).copied();
         let pieces =
-            place.map_or_else(|| plain(&message.text()), |place| self.pieces(place, message.style, is_translated));
-        Some((place, pieces, message.style))
+            place.map_or_else(|| plain(&message.text()), |place| self.pieces(place, message.alphabet, is_translated));
+        Some((place, pieces, message.alphabet.style))
     }
 
     /// The letters of a text, or of its translation. While a tag is being written, it is shown as it is.
-    fn pieces(&self, place: Place, style: Style, is_translated: bool) -> Vec<Piece> {
+    fn pieces(&self, place: Place, alphabet: Alphabet, is_translated: bool) -> Vec<Piece> {
         let (unit, line) = (self.unit(place), self.line(place));
         let text = if is_translated && !line.translation.is_empty() { &line.translation } else { unit.source };
-        texts::read(&unit, text, style).unwrap_or_else(|_| plain(text))
+        texts::read(&unit, text, alphabet).unwrap_or_else(|_| plain(text))
     }
 }
 

@@ -593,13 +593,17 @@ fn explain(ui: &mut Ui, area: Rect, problem: &str) -> f32 {
     size.y
 }
 
-/// The tags of a text, once each. Those that go around some words are shown as `{tip}…{/tip}`.
+/// The tags of a text, once each. Those that go around some words are shown as `{tip}…{/tip}`. The readings of the
+/// Japanese characters are words of the original.
 fn tags(text: &str) -> Vec<String> {
     let mut tags = Vec::new();
     let text = text.replace("{{", "");
     for part in text.split('{').skip(1) {
         let Some((tag, _)) = part.split_once('}').filter(|(tag, _)| !tag.starts_with('/')) else { continue };
         let name = tag.split_whitespace().next().unwrap_or(tag);
+        if name == "ruby" {
+            continue;
+        }
         let end = format!("{{/{name}}}");
         let shown = if text.contains(&end) { format!("{{{tag}}}…{end}") } else { format!("{{{tag}}}") };
         if !tags.contains(&shown) {
@@ -639,6 +643,7 @@ mod tests {
     #[test]
     fn finds_the_tags_to_insert() {
         assert_eq!(tags("See {tip}this{/tip} and {tip}that{/tip}{glyph 10}."), ["{tip}…{/tip}", "{glyph 10}"]);
+        assert_eq!(tags("{ruby 牧瀬|まきせ}{tip}紅莉栖{/tip}"), ["{tip}…{/tip}"]);
         assert_eq!(tags("A {{ brace, and a broken {tag"), [""; 0]);
     }
 }

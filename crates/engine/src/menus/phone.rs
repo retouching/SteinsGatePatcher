@@ -26,16 +26,16 @@ const RULE: [u8; 4] = [200, 200, 210, 255];
 const DARU: usize = 85;
 const MAYURI: usize = 83;
 
-pub fn groups() -> Vec<Group> {
+pub fn groups(edition: Edition) -> Vec<Group> {
     let menu = |kind, screens| Group { kind, section: Section::Phone, screens };
     vec![
         menu(MenuKind::Phone, (0..4).map(home).collect()),
-        menu(MenuKind::Mailbox, mailbox()),
+        menu(MenuKind::Mailbox, mailbox(edition)),
         menu(MenuKind::Settings, settings()),
         menu(MenuKind::Ringtones, ringtones()),
         menu(MenuKind::Wallpapers, wallpapers()),
         menu(MenuKind::Contacts, contacts()),
-        menu(MenuKind::Calls, calls()),
+        menu(MenuKind::Calls, calls(edition)),
     ]
 }
 
@@ -111,7 +111,7 @@ fn keys(left: Option<usize>, right: Option<usize>) -> Vec<Item> {
 /// A box over the wallpaper.
 fn notice(lines: &[(usize, i32)]) -> Vec<Item> {
     let mut show = vec![wallpaper(0), piece(PHONE, Area(2266, 250, 2626, 456), (LEFT + 28, TOP + 170))];
-    show.extend(lines.iter().map(|&(index, y)| say(words(index), SENTENCE, WIDE / 2, y)));
+    show.extend(lines.iter().map(|&(index, y)| paragraph(words(index), SENTENCE, (LEFT + WIDE / 2, TOP + y), 336)));
     show
 }
 
@@ -126,7 +126,7 @@ fn home(chosen: i32) -> Layout {
     phone([show])
 }
 
-fn mailbox() -> Vec<Layout> {
+fn mailbox(edition: Edition) -> Vec<Layout> {
     let boxes = |chosen: usize| {
         let mut show = vec![strip(284, 762), strip(762, 834)];
         for (number, y) in [210, 320].into_iter().enumerate() {
@@ -175,6 +175,10 @@ fn mailbox() -> Vec<Layout> {
         letter(keys(Some(54), Some(55))),
     ];
     screens.extend([14, 80, 12, 9].map(flying));
+    if !edition.is_english() {
+        // The English version says the same as above.
+        screens.push(flying(20));
+    }
     screens
 }
 
@@ -225,12 +229,14 @@ fn contacts() -> Vec<Layout> {
     vec![list(0), list(2), empty]
 }
 
-fn calls() -> Vec<Layout> {
+fn calls(edition: Edition) -> Vec<Layout> {
     let call = |(index, contact)| {
         let bell = piece(PHONE, Area(2248, 1440, 2320, 1532), (LEFT + 174, TOP + 184));
         phone([notice(&[(index, 300), (contact, 334)]), vec![bell]])
     };
     let calls = [(81, MAYURI), (18, MAYURI), (13, DARU), (17, DARU)].map(call);
+    // The English version has the same word for a call from someone and for a call to someone.
+    let to_someone = (!edition.is_english()).then(|| call((15, DARU)));
     let question = vec![say(words(86), SENTENCE, WIDE / 2, 280)];
     let network = piece(PHONE, Area(496, 1292, 830, 1346), (LEFT + 42, TOP + 250));
     let silent = piece(PHONE, Area(832, 1284, 1232, 1348), (LEFT + 8, TOP + 430));
@@ -239,7 +245,7 @@ fn calls() -> Vec<Layout> {
         phone([vec![band([20, 24, 30, 255], 46, 524), network]]),
         phone([vec![wallpaper(0), band([0, 0, 0, 150], 400, 524), silent]]),
     ];
-    calls.into_iter().chain(others).collect()
+    calls.into_iter().chain(to_someone).chain(others).collect()
 }
 
 /// The letters of a mail, and the width of its lines in pixels.

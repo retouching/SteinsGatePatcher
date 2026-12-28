@@ -11,6 +11,7 @@ use toml_edit::{Array, DocumentMut, Item, Value};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive};
 
+use crate::edition::Edition;
 use crate::error::{At, Error, Result};
 use crate::install::write_whole;
 use crate::snapshot::{Stamp, size_and_date};
@@ -19,7 +20,9 @@ use crate::snapshot::{Stamp, size_and_date};
 pub const EXTENSION: &str = "sgpatch";
 pub const MANIFEST: &str = "patch.toml";
 /// Version of the file structure, raised when an older patcher can no longer read it.
-const FORMAT: i64 = 1;
+const FORMAT: i64 = 2;
+/// The one of a translation made for the English version of the game: the first patchers know no other.
+const FIRST_FORMAT: i64 = 1;
 
 /// A repository can hold several translations, and a zip of it adds a folder of its own.
 const DEPTH: usize = 2;
@@ -43,6 +46,9 @@ pub struct Info {
     pub description: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub website: Option<String>,
+    /// The version of the game that it translates.
+    #[serde(default, rename = "game_language", skip_serializing_if = "Edition::is_english")]
+    pub edition: Edition,
 }
 
 impl Info {
@@ -56,9 +62,9 @@ impl Info {
         };
         let mut table: toml::Table = text.parse().map_err(mistake)?;
         match table.remove("format") {
-            Some(toml::Value::Integer(FORMAT)) => {}
+            Some(toml::Value::Integer(FIRST_FORMAT..=FORMAT)) => {}
             Some(toml::Value::Integer(newer)) if newer > FORMAT => return Err(Error::NewerFormat(file.to_owned())),
-            _ => return Err(bad(format!("the first line must be `format = {FORMAT}`"))),
+            _ => return Err(bad(format!("the first line must be `format = {FIRST_FORMAT}`"))),
         }
         let info = table.try_into().map_err(mistake)?;
         let info = Self::tidy(info);
@@ -88,6 +94,7 @@ impl Info {
             // Few fonts have the narrow space.
             description: cut(self.description.trim(), 3000).replace('\u{202F}', "\u{A0}"),
             website: self.website.map(|address| web_address(&line(&address))).filter(|address| !address.is_empty()),
+            edition: self.edition,
         }
     }
 
@@ -128,18 +135,28 @@ impl Info {
     /// Usual name of the file for the players.
     pub fn file_name(&self) -> String {
         let plain = |text: &str| text.replace(|c: char| c.is_control() || r#"<>:"/\|?*"#.contains(c), "-");
-        format!("steins-gate-{}-{}.{EXTENSION}", plain(&self.language.to_lowercase()), plain(&self.version))
+        let [language, version] = [&self.language.to_lowercase(), &self.version].map(|text| plain(text));
+        // The same translator can have one for each version of the game.
+        let from = if self.edition.is_english() { String::new() } else { format!("-from-{}", self.edition.name()) };
+        format!("steins-gate-{language}{from}-{version}.{EXTENSION}")
+    }
+
+    /// The texts of a version of the game are not those of another one.
+    pub(crate) fn check_edition(&self, found: Edition) -> Result<()> {
+        if self.edition == found { Ok(()) } else { Err(Error::WrongEdition { wanted: self.edition, found }) }
     }
 
     /// Whether a file has this translation, in any of its versions.
     pub fn is_in(&self, file: &Path) -> bool {
-        let is_ours = |info: &Self| (&info.name, &info.language) == (&self.name, &self.language);
+        let known = |info: &Self| (info.name.clone(), info.language.clone(), info.edition);
+        let is_ours = |info: &Self| known(info) == known(self);
         find(file).is_ok_and(|found| found.iter().any(|(_, info)| info.as_ref().is_ok_and(is_ours)))
     }
 
     pub fn to_toml(&self) -> String {
+        let format = if self.edition.is_english() { FIRST_FORMAT } else { FORMAT };
         // Text and lists of text always have a TOML form.
-        format!("format = {FORMAT}\n{}", toml::to_string(self).expect("plain values"))
+        format!("format = {format}\n{}", toml::to_string(self).expect("plain values"))
     }
 }
 
@@ -273,6 +290,12 @@ impl Files {
 
     pub fn folder(&self) -> &Path {
         &self.location.path
+    }
+
+    /// What its `patch.toml` says.
+    pub fn info(&self) -> Result<Info> {
+        let text = self.read(MANIFEST)?;
+        Info::parse(&self.location.path.join(MANIFEST), &String::from_utf8_lossy(&text))
     }
 
     pub fn all(&self) -> impl Iterator<Item = &str> {
@@ -492,7 +515,24 @@ mod tests {
         let long = INFO.replace("Test", &format!("  A\\tname\\n {}", "x".repeat(5000)));
         let name = Info::parse(Path::new(MANIFEST), &long).unwrap().name;
         assert!(name.starts_with("A name x") && name.len() == 100);
-        assert!(matches!(Info::parse(Path::new("p"), "format = 2\nnew = 1"), Err(Error::NewerFormat(_))));
+        assert!(matches!(Info::parse(Path::new("p"), "format = 3\nnew = 1"), Err(Error::NewerFormat(_))));
+    }
+
+    #[test]
+    fn tells_which_version_of_the_game_it_translates() {
+        let info = Info::parse(Path::new(MANIFEST), INFO).unwrap();
+        assert_eq!(info.edition, Edition::English);
+        // The programs that only know the English version still read it.
+        assert!(info.to_toml().starts_with("format = 1\n") && !info.to_toml().contains("game_language"));
+        assert!(info.check_edition(Edition::English).is_ok());
+
+        let info = Info { edition: Edition::Japanese, ..info };
+        let text = info.to_toml();
+        assert!(text.starts_with("format = 2\n") && text.contains("game_language = \"japanese\""), "{text}");
+        assert_eq!(Info::parse(Path::new(MANIFEST), &text).unwrap(), info);
+        assert_eq!(info.file_name(), "steins-gate-fr-from-japanese-1.0.sgpatch");
+        let error = info.check_edition(Edition::English).unwrap_err();
+        assert!(matches!(error, Error::WrongEdition { wanted: Edition::Japanese, found: Edition::English }));
     }
 
     #[test]

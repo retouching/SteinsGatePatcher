@@ -7,7 +7,7 @@
 | `cargo test -p steins-gate-patcher pictures_of_the_window -- --ignored` | Draws the window in each of its states, as PNG files to look at |
 | `cargo test -p steins-gate-patcher pictures_of_the_studio -- --ignored` | The same for the studio, with the installed game and a copy of the translation of `$SGP_TRANSLATION` |
 
-The tests that need the game find it like the program does, or in `$STEINSGATE_DIR`. When a translation is installed there, they read the official archives that the program kept. They only write in temporary folders, on copies. The tests of the window never look for this game.
+The tests that need the game find it like the program does, or in `$STEINSGATE_DIR`. The game can be in any of its four languages, and each one is worth a run. `docs/example/` is only checked with the English one. `takes_the_translations_of_the_other_versions` gives the installed version all the texts of the three others. When a translation is installed there, they read the official archives that the program kept. They only write in temporary folders, on copies. The tests of the window never look for this game.
 
 `testing.rs` makes a very small game (one scene, one font, a few pictures) for the tests of both crates. `game_with_a_phone` adds mails, words of the glossary, a page of the forums and the messages of the system. It is behind the feature `testing`, which also adds the picture `system/SIGN` to the table of the captions.
 

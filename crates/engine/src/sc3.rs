@@ -12,7 +12,10 @@ pub mod code {
     pub const NAME: u8 = 0x01;
     pub const NAME_END: u8 = 0x02;
     pub const COLOR: u8 = 0x04;
+    /// Starts a link, or some characters with how they are read above them.
     pub const LINK: u8 = 0x09;
+    /// Between these characters and how they are read.
+    pub const READING: u8 = 0x0A;
     pub const LINK_END: u8 = 0x0B;
     pub const SIZE: u8 = 0x0C;
     pub const CENTER: u8 = 0x0F;
@@ -91,9 +94,14 @@ impl Script {
         self.data.get(range).ok_or_else(bad)
     }
 
+    /// Number of its labels.
+    pub fn labels(&self) -> usize {
+        self.data.get(0x0C..0x10).map_or(0, |raw| (u32_at(raw, 0) as usize).saturating_sub(0x0C) / 4)
+    }
+
     fn label_range(&self, index: usize) -> Option<Range<usize>> {
         let at = |label: usize| self.data.get(0x0C + 4 * label..0x10 + 4 * label).map(|raw| u32_at(raw, 0) as usize);
-        let count = (at(0)? - 0x0C) / 4;
+        let count = self.labels();
         if index >= count {
             return None;
         }
@@ -124,6 +132,69 @@ impl Script {
             data[self.table + 4 * index..][..4].copy_from_slice(&offset.to_le_bytes());
         }
         data
+    }
+}
+
+/// A script taken apart, to change something else than its strings. The positions start with the code.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Parts {
+    /// Where the code of each label starts.
+    pub labels: Vec<usize>,
+    pub code: Vec<u8>,
+    /// Where the scene goes on after each call and from each save. The instructions have the numbers of these places.
+    pub places: Vec<usize>,
+    pub strings: Vec<Vec<u8>>,
+}
+
+impl Script {
+    pub fn parts(&self) -> Result<Parts> {
+        let bad = || Error::game_file(&self.name, "code outside of the script");
+        let first = u32_at(&self.data, 0x0C) as usize;
+        let labels = 0x0C..first.max(0x0C);
+        let places = u32_at(&self.data, 8) as usize..self.offsets.first().map_or(self.data.len(), |&at| at as usize);
+        let read = |range: Range<usize>| -> Option<Vec<usize>> {
+            let raw = self.data.get(range)?.as_chunks().0;
+            raw.iter().map(|raw| (u32::from_le_bytes(*raw) as usize).checked_sub(first)).collect()
+        };
+        Ok(Parts {
+            labels: read(labels).ok_or_else(bad)?,
+            code: self.data.get(first..self.table).ok_or_else(bad)?.to_vec(),
+            places: read(places).ok_or_else(bad)?,
+            strings: (0..self.len()).map(|index| self.string(index).to_vec()).collect(),
+        })
+    }
+
+    /// Puts a script together again.
+    pub fn from_parts(name: &str, parts: &Parts) -> Result<Self> {
+        let first = 0x0C + 4 * parts.labels.len();
+        let table = first + parts.code.len();
+        let places = table + 4 * parts.strings.len();
+        let mut data = b"SC3\0".to_vec();
+        let push = |data: &mut Vec<u8>, value: usize| data.extend((value as u32).to_le_bytes());
+        push(&mut data, table);
+        push(&mut data, places);
+        parts.labels.iter().for_each(|label| push(&mut data, first + label));
+        data.extend_from_slice(&parts.code);
+        let mut offset = places + 4 * parts.places.len();
+        for string in &parts.strings {
+            push(&mut data, offset);
+            offset += string.len();
+        }
+        parts.places.iter().for_each(|place| push(&mut data, first + place));
+        parts.strings.iter().for_each(|string| data.extend_from_slice(string));
+        Self::parse(name, data)
+    }
+}
+
+impl Parts {
+    /// Gives a label other data. The labels after it move.
+    pub fn replace(&mut self, label: usize, words: &[u16]) {
+        let start = self.labels[label];
+        let end = self.labels.get(label + 1).copied().unwrap_or(self.code.len());
+        self.code.splice(start..end, words.iter().flat_map(|word| word.to_le_bytes()));
+        let moved = |at: usize| at + 2 * words.len() + start - end;
+        self.labels[label + 1..].iter_mut().for_each(|at| *at = moved(*at));
+        self.places.iter_mut().filter(|at| **at >= end).for_each(|at| *at = moved(*at));
     }
 }
 
@@ -180,7 +251,7 @@ fn token(data: &[u8]) -> Result<(Token<'_>, usize), &'static str> {
         return Ok((Token::Glyph(u16::from_be_bytes([first & 0x7F, low])), 2));
     }
     let arguments = match first {
-        0x00..=0x03 | 0x08 | 0x09 | 0x0B | 0x0F => 0,
+        0x00..=0x03 | 0x08..=0x0B | 0x0E | 0x0F => 0,
         code::SIZE | code::TOP | code::LEFT | 0x13 => 2,
         code::COLOR | code::EVAL => expression_length(after)?,
         _ => return Err("unknown control code"),
@@ -213,5 +284,42 @@ pub fn operand(data: &[u8]) -> Option<(i32, usize)> {
         0xC0 => Some((signed(high << 16 | byte(2)? << 8 | byte(1)?, 21), 3)),
         0xE0 => Some((byte(4)? << 24 | byte(3)? << 16 | byte(2)? << 8 | byte(1)?, 5)),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Three labels of two, four and two bytes, with a place in each one.
+    fn parts() -> Parts {
+        Parts {
+            labels: vec![0, 2, 6],
+            code: vec![1, 0, 2, 0, 3, 0, 4, 0],
+            places: vec![0, 2, 6],
+            strings: vec![vec![code::NAME, code::END], vec![code::END]],
+        }
+    }
+
+    #[test]
+    fn a_script_can_be_taken_apart() {
+        let script = Script::from_parts("SG00_01.SCX", &parts()).unwrap();
+        assert_eq!(script.parts().unwrap(), parts());
+        assert_eq!((script.labels(), script.len(), script.code()), (3, 2, &parts().code[..]));
+        assert_eq!([0, 1].map(|index| script.string(index)), [&[code::NAME, code::END][..], &[code::END]]);
+    }
+
+    #[test]
+    fn what_follows_a_label_moves_with_its_data() {
+        for (words, moved) in [(&[7, 8, 9][..], 8), (&[7], 4), (&[], 2)] {
+            let mut parts = parts();
+            parts.replace(1, words);
+            assert_eq!((&parts.labels[..], &parts.places[..]), (&[0, 2, moved][..], &[0, 2, moved][..]));
+            let script = Script::from_parts("_TIPS.SCX", &parts).unwrap();
+            assert_eq!([0, 1, 2].map(|label| script.label_words(label).unwrap()), [&[1][..], words, &[4]]);
+        }
+        let mut parts = parts();
+        parts.replace(2, &[5, 6]);
+        assert_eq!((parts.labels, parts.places), (vec![0, 2, 6], vec![0, 2, 6]));
     }
 }

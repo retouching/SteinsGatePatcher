@@ -1,5 +1,6 @@
 //! Every text of the game that can be translated, grouped the way the files of a translation are.
 
+use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap};
@@ -7,7 +8,8 @@ use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use crate::captions;
-use crate::charset::{self, FIXED_WIDTH, FULL_WIDTH, Style};
+use crate::charset::{self, Alphabet, FIXED_WIDTH, FULL_WIDTH, Style};
+use crate::edition::Edition;
 use crate::error::{Error, Result};
 use crate::game::Game;
 use crate::install::official;
@@ -39,6 +41,8 @@ impl StringId {
 
 #[derive(Debug)]
 pub struct Catalog {
+    /// The version of the game that the texts come from.
+    pub edition: Edition,
     pub scripts: Vec<Script>,
     pub files: Vec<TextFile>,
     pub mails: Vec<Mail>,
@@ -48,6 +52,19 @@ pub struct Catalog {
     pub pages: Vec<Page>,
     /// The pictures that have words.
     pub pictures: Arc<captions::Pictures>,
+    /// For a translation made from another version of the game: the messages that have other lines there.
+    pub joins: Vec<Join>,
+    /// For the same translations: the tags of the symbols that the font of the game does not have at the same place, and
+    /// the characters that they show.
+    pub symbols: &'static [(&'static str, &'static str)],
+}
+
+/// The lines of a message in another version of the game, and those that it has here.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Join {
+    /// The numbers that stand for the lines of the other version. The blank ones have none.
+    pub parts: Vec<Option<StringId>>,
+    pub lines: Vec<StringId>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -114,6 +131,8 @@ pub struct TextFile {
     /// The context of each text, its notes and the text itself.
     content: String,
     units: Vec<Stored>,
+    /// For a translation made from another version of the game, whose texts are not there: what finds each one.
+    keys: Option<HashMap<u32, usize>>,
 }
 
 /// Where a text is in its file.
@@ -138,9 +157,32 @@ pub struct Unit<'a> {
     pub target: &'a Target,
 }
 
+/// A number that stands for a text and its context.
+pub fn key_of(context: Option<&str>, source: &str) -> u32 {
+    let bytes = context.unwrap_or_default().bytes().chain([0]).chain(source.bytes());
+    hash(bytes)
+}
+
+/// The letters of a text: what it counts for in the coverage of a translation.
+pub fn letters(text: &str) -> u32 {
+    text.chars().filter(|c| c.is_alphanumeric()).count() as u32
+}
+
+/// The hash of Fowler, Noll and Vo.
+pub fn hash(bytes: impl Iterator<Item = u8>) -> u32 {
+    bytes.fold(0x811C_9DC5, |hash, byte| (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193))
+}
+
 impl TextFile {
-    fn new(path: impl Into<String>, section: Section) -> Self {
-        Self { path: path.into(), section, content: String::new(), units: Vec::new() }
+    pub fn new(path: impl Into<String>, section: Section) -> Self {
+        Self { path: path.into(), section, content: String::new(), units: Vec::new(), keys: None }
+    }
+
+    /// Adds a text of another version of the game, that only its key tells.
+    pub fn push_key(&mut self, key: u32, context: &str, letters: u32, target: Target) {
+        self.keys.get_or_insert_default().insert(key, self.units.len());
+        self.push(context, "", "", target);
+        self.units.last_mut().expect("it was just added").letters = letters;
     }
 
     /// An empty context is none.
@@ -149,8 +191,7 @@ impl TextFile {
             self.content.push_str(part);
             self.content.len() as u32
         });
-        let letters = source.chars().filter(|c| c.is_alphanumeric()).count() as u32;
-        self.units.push(Stored { ends, letters, target });
+        self.units.push(Stored { ends, letters: letters(source), target });
     }
 
     /// The file name alone.
@@ -195,6 +236,10 @@ impl<'a> Finder<'a> {
     }
 
     pub fn find(&mut self, key: (Option<&str>, &str)) -> Option<usize> {
+        if let Some(keys) = &self.file.keys {
+            // Where the context is enough, the key does not have the text.
+            return [key.1, ""].iter().find_map(|source| keys.get(&key_of(key.0, source)).copied());
+        }
         let is_next = self.next < self.file.len() && self.file.unit(self.next).key() == key;
         let units = || self.file.units().enumerate().map(|(number, unit)| (unit.key(), number)).collect();
         let found = if is_next { self.next } else { *self.numbers.get_or_init(units).get(&key)? };
@@ -213,14 +258,17 @@ impl<'a> Unit<'a> {
 pub enum Target {
     /// Strings that hold exactly this text: the first one, then the others.
     Strings(StringId, Box<[StringId]>),
-    /// A speaker name, wherever it appears. This is the first string that has it.
-    Speaker(StringId),
+    /// A speaker name, wherever it appears. This is the first string that has it, then the same for its other names:
+    /// another version of the game may have a single one.
+    Speaker(StringId, Box<[StringId]>),
     /// Title of a glossary entry, how it is read if it is the same, and the key that sorts it.
     Title { title: StringId, reading: Option<StringId>, sort_key: StringId },
     /// A paragraph of a message board, with one string per line on screen.
     Lines(Box<Lines>),
     /// Words drawn in the pictures.
     Words(Box<[captions::Id]>),
+    /// The game does not have this text of another version.
+    Nowhere,
 }
 
 impl Target {
@@ -229,7 +277,7 @@ impl Target {
         let (first, reading, others) = match self {
             Self::Strings(first, others) => (Some(*first), None, &**others),
             Self::Title { title, reading, .. } => (Some(*title), *reading, &[][..]),
-            Self::Speaker(_) | Self::Lines(_) | Self::Words(_) => (None, None, &[][..]),
+            Self::Speaker(..) | Self::Lines(_) | Self::Words(_) | Self::Nowhere => (None, None, &[][..]),
         };
         first.into_iter().chain(reading).chain(others.iter().copied())
     }
@@ -246,6 +294,8 @@ pub struct Lines {
     pub indent: String,
     /// Width of a line without its indent, in 1/32 of the font size.
     pub width: u32,
+    /// Whether the game has no text of its own there: they are laid out as in another version.
+    pub is_new: bool,
 }
 
 /// Folder of each chapter. The scene scripts are named after their chapter: `SG03_07` is in the third.
@@ -264,35 +314,94 @@ const CHAPTERS: [&str; 12] = [
     "11-open-the-steins-gate",
 ];
 
+/// The scripts of the scenes, whose names start so.
+pub const SCENES: &str = "SG";
 pub const SYSTEM: &str = "_SYSTEM";
 pub const TIPS: &str = "_TIPS";
 pub const MAILS: &str = "_MAIL";
 pub const BOARDS: &str = "_ATCH";
 
-/// Strings shown by the menus. The music credits of `_SYSTEM` are left out.
-const INTERFACE: [(&str, RangeInclusive<usize>); 9] = [
-    (SYSTEM, 5..=25),
-    (SYSTEM, 108..=150),
-    ("_STARTUP_WIN", 0..=usize::MAX),
-    ("MACROSYS", 0..=usize::MAX),
-    ("MACROSYS2", 0..=usize::MAX),
-    ("CLRFLG", 0..=usize::MAX),
-    (TIPS, 0..=19),
-    (TIPS, 29..=31),
-    (MAILS, 0..=108),
-];
+/// Questions and messages of the system.
+pub const MESSAGES: &str = "_STARTUP_WIN";
+/// Dialogues that the game never shows, in the menu of those who made it.
+const UNUSED: &str = "ZZZ";
 
-/// Label of `_TIPS` that lists the glossary: `1, category, title, reading, sort key, pages…`, up to 255.
-const TIPS_LABEL: usize = 3;
-const TIPS_END: u16 = 255;
-/// Label of `_MAIL` that lists the mails: fifteen numbers each, the last three being the strings of
-/// the subject, the contact and the text.
-const MAILS_LABEL: usize = 90;
+/// Strings shown by the menus. The music credits of `_SYSTEM` are left out.
+fn interface(edition: Edition) -> Vec<(&'static str, RangeInclusive<usize>)> {
+    const ALL: RangeInclusive<usize> = 0..=usize::MAX;
+    // The glossary has a heading for each group of titles, which only suits the language of the game. Those that
+    // come after the letters suit all of them.
+    let headings = match edition {
+        Edition::English | Edition::SimplifiedChinese => 29..=31,
+        Edition::Japanese | Edition::TraditionalChinese => 30..=34,
+    };
+    let mut list = vec![(SYSTEM, 5..=25), (SYSTEM, 108..=150)];
+    list.extend(messages(edition).iter().map(|&(first, last)| (MESSAGES, first..=last)));
+    list.extend([("MACROSYS", ALL), ("MACROSYS2", ALL), ("CLRFLG", ALL)]);
+    list.extend([(TIPS, 0..=19), (TIPS, headings), (MAILS, 0..=108)]);
+    list
+}
+
+/// The first and last strings of each part of `_STARTUP_WIN` that can be shown. The others are those of a console, in Japanese in every version.
+fn messages(edition: Edition) -> &'static [(usize, usize)] {
+    match edition {
+        // Those in Japanese are told by their letters.
+        Edition::English => &[(0, usize::MAX)],
+        Edition::Japanese => &[(0, 3), (30, 48), (52, 58), (63, usize::MAX)],
+        Edition::SimplifiedChinese | Edition::TraditionalChinese => {
+            &[(0, 3), (30, 48), (52, 58), (63, 97), (100, usize::MAX)]
+        }
+    }
+}
+
+/// Label of `_TIPS` that lists the glossary: the number of pages, then the strings of each word, up to 255.
+pub const TIPS_LABEL: usize = 3;
+pub const TIPS_END: u16 = 255;
+
+/// The strings of a word of the glossary.
+#[derive(Debug, Clone)]
+pub struct Entries {
+    pub category: u16,
+    pub title: u16,
+    pub reading: u16,
+    pub sort_key: u16,
+    pub pages: Vec<u16>,
+}
+
+/// Reads the list of the glossary.
+pub fn glossary(script: &Script) -> Result<Vec<Entries>> {
+    let words = script.label_words(TIPS_LABEL)?;
+    let cut = || Error::game_file(&script.name, "glossary list cut short");
+    let (mut entries, mut rest) = (Vec::new(), words.as_slice());
+    while let [pages, after @ ..] = rest
+        && *pages != TIPS_END
+    {
+        let (entry, next) = after.split_at_checked(4 + usize::from(*pages)).ok_or_else(cut)?;
+        let &[category, title, reading, sort_key, ref pages @ ..] = entry else { return Err(cut()) };
+        if entry.iter().any(|&index| usize::from(index) >= script.len()) {
+            return Err(cut());
+        }
+        entries.push(Entries { category, title, reading, sort_key, pages: pages.to_vec() });
+        rest = next;
+    }
+    Ok(entries)
+}
+
+/// The last label of `_MAIL` lists the mails: fifteen numbers each, the last three being the strings of the subject, the
+/// contact and the text.
 const MAIL_FIELDS: usize = 15;
 /// Labels of `_ATCH`, one per page: the strings of its lines, up to 0xFFFF.
-const BOARDS_LABELS: RangeInclusive<usize> = 2..=28;
-/// Widest line of the official texts, on the narrow and on the wide pages.
+pub const BOARDS_LABELS: RangeInclusive<usize> = 2..=28;
+pub const PAGE_END: u16 = 0xFFFF;
+/// The first wide page. The computer shows it and those after it, and the phone those before.
+const FIRST_WIDE_PAGE: usize = 23;
+/// Widest line of the English texts, on the narrow and on the wide pages.
 const BOARD_WIDTHS: [u32; 2] = [938, 1346];
+
+/// Room of the lines of a page of the message boards.
+pub fn page_width(page: usize) -> u32 {
+    BOARD_WIDTHS[usize::from(page >= FIRST_WIDE_PAGE)]
+}
 
 impl Catalog {
     /// Reads the scripts, and lists the pictures that have words.
@@ -302,20 +411,21 @@ impl Catalog {
             .map(|index| Script::parse(&archive.entries()[index].name.clone(), archive.read(index)?))
             .collect::<Result<Vec<_>>>()?;
         let mut catalog = Self::new(scripts)?;
-        catalog.pictures = Arc::new(captions::Pictures::of(game));
+        catalog.pictures = Arc::new(captions::Pictures::of(game, catalog.edition));
         if catalog.pictures.numbers().next().is_some() {
-            catalog.files.push(words(catalog.pictures.numbers()));
+            catalog.files.push(words(catalog.pictures.numbers(), Some));
         }
         Ok(catalog)
     }
 
     pub fn new(scripts: Vec<Script>) -> Result<Self> {
-        let texts = Texts { scripts: &scripts };
+        let edition = Edition::of(&scripts);
+        let texts = Texts { edition, scripts: &scripts };
         let mut files = Vec::new();
         let mut names = Names::new();
         for (script, _) in scripts.iter().enumerate() {
             let stem = texts.stem(script);
-            let Some(chapter) = stem.strip_prefix("SG").and_then(|rest| rest.get(..2)?.parse::<usize>().ok()) else {
+            let Some(chapter) = stem.strip_prefix(SCENES).and_then(|rest| rest.get(..2)?.parse::<usize>().ok()) else {
                 continue;
             };
             let folder = CHAPTERS.get(chapter).copied().unwrap_or("other");
@@ -325,7 +435,7 @@ impl Catalog {
                 files.push(file);
             }
         }
-        files.push(speakers(names));
+        files.push(speakers(names, edition));
         let (mut mails, mut words, mut pages) = (Vec::new(), Vec::new(), Vec::new());
         if let Some(script) = texts.find(TIPS) {
             files.push(texts.tips(script, &mut words)?);
@@ -341,7 +451,8 @@ impl Catalog {
             file.content.shrink_to_fit();
             file.units.shrink_to_fit();
         }
-        Ok(Self { scripts, files, mails, words, pages, pictures: Arc::default() })
+        let (pictures, joins, symbols) = (Arc::default(), Vec::new(), &[][..]);
+        Ok(Self { edition, scripts, files, mails, words, pages, pictures, joins, symbols })
     }
 
     /// The file that a file of a translation is for. The name alone tells: translators may move it.
@@ -366,12 +477,36 @@ impl Catalog {
     }
 
     pub fn message(&self, id: StringId) -> Result<Message<'_>> {
-        message(&self.scripts[id.script()], id.index())
+        message(&self.scripts[id.script()], id.index(), self.edition)
+    }
+
+    /// Whether the game never shows a string. It still has some of its first version, in Japanese.
+    pub fn is_never_shown(&self, id: StringId, message: &Message) -> bool {
+        if self.edition.is_english() {
+            return message.glyphs().any(charset::is_japanese) && charset::style_of(message.glyphs()).is_none();
+        }
+        match self.texts().stem(id.script()) {
+            UNUSED => true,
+            MESSAGES => !messages(self.edition).iter().any(|&(first, last)| (first..=last).contains(&id.index())),
+            _ => false,
+        }
+    }
+
+    fn texts(&self) -> Texts<'_> {
+        Texts { edition: self.edition, scripts: &self.scripts }
+    }
+
+    /// A translated text with the symbols of the font of the game.
+    pub fn with_symbols<'t>(&self, translation: &'t str) -> Cow<'t, str> {
+        if self.symbols.is_empty() || !translation.contains("{glyph ") {
+            return translation.into();
+        }
+        self.symbols.iter().fold(translation.to_owned(), |text, (tag, symbol)| text.replace(tag, symbol)).into()
     }
 
     /// The script that has a name, without its extension.
     pub fn script(&self, stem: &str) -> Option<usize> {
-        Texts { scripts: &self.scripts }.find(stem)
+        self.texts().find(stem)
     }
 
     /// Strings that list the characters that cannot start a line, and those that cannot end one.
@@ -386,6 +521,7 @@ type Names<'a> = BTreeMap<Tokens<'a>, (StringId, usize)>;
 
 /// Reads the texts out of the scripts.
 struct Texts<'a> {
+    edition: Edition,
     scripts: &'a [Script],
 }
 
@@ -400,7 +536,7 @@ impl<'a> Texts<'a> {
     }
 
     fn message(&self, script: usize, index: usize) -> Result<Message<'a>> {
-        message(&self.scripts[script], index)
+        message(&self.scripts[script], index, self.edition)
     }
 
     fn text(&self, script: usize, index: u16) -> Result<String> {
@@ -420,47 +556,34 @@ impl<'a> Texts<'a> {
             }
             text.clear();
             message.push_text(&mut text);
-            let speaker = message.speaker.map_or_default(speaker_text);
+            let speaker = message.speaker.map_or_default(|name| speaker_text(name, self.edition));
             file.push(&index.to_string(), &speaker, &text, Target::Strings(id, [].into()));
         }
         Ok(())
     }
 
     fn tips(&self, script: usize, list: &mut Vec<Word>) -> Result<TextFile> {
-        let words = self.scripts[script].label_words(TIPS_LABEL)?;
         let id = |index: u16| StringId::new(script, index.into());
         let mut units = Units::new("tips", Section::Tips);
-        let mut rest = words.as_slice();
-        let mut number = 0;
-        while let [pages, after @ ..] = rest
-            && *pages != TIPS_END
-        {
-            let cut = || Error::game_file(&self.scripts[script].name, "glossary list cut short");
-            let (entry, next) = after.split_at_checked(4 + usize::from(*pages)).ok_or_else(cut)?;
-            rest = next;
-            number += 1;
-            let [category, title, reading, sort_key, texts @ ..] = entry else { return Err(cut()) };
-            if entry.iter().any(|&index| usize::from(index) >= self.scripts[script].len()) {
-                return Err(cut());
-            }
-
-            let heading = self.text(script, *title)?;
-            units.shared("category", &self.text(script, *category)?, id(*category));
-            let spoken = self.text(script, *reading)?;
+        for (number, entry) in (1..).zip(glossary(&self.scripts[script])?) {
+            let Entries { category, title, reading, sort_key, pages } = entry;
+            let heading = self.text(script, title)?;
+            units.shared("category", &self.text(script, category)?, id(category));
+            let spoken = self.text(script, reading)?;
             let is_same = spoken == heading;
             list.push(Word {
-                category: usize::from(*category),
-                title: usize::from(*title),
-                reading: (!is_same).then(|| usize::from(*reading)),
-                pages: texts.iter().map(|&text| usize::from(text)).collect(),
+                category: usize::from(category),
+                title: usize::from(title),
+                reading: (!is_same).then(|| usize::from(reading)),
+                pages: pages.iter().map(|&text| usize::from(text)).collect(),
             });
-            let reading_of_it = is_same.then(|| id(*reading));
-            let target = Target::Title { title: id(*title), reading: reading_of_it, sort_key: id(*sort_key) };
+            let reading_of_it = is_same.then(|| id(reading));
+            let target = Target::Title { title: id(title), reading: reading_of_it, sort_key: id(sort_key) };
             units.file.push(&format!("{number} title"), "", &heading, target);
             if !is_same {
-                units.single(&format!("{number} reading"), &heading, &spoken, id(*reading));
+                units.single(&format!("{number} reading"), &heading, &spoken, id(reading));
             }
-            for (page, &text) in texts.iter().enumerate() {
+            for (page, &text) in pages.iter().enumerate() {
                 let context = if page == 0 { format!("{number} text") } else { format!("{number} text {}", page + 1) };
                 units.single(&context, &heading, &self.text(script, text)?, id(text));
             }
@@ -469,7 +592,7 @@ impl<'a> Texts<'a> {
     }
 
     fn mails(&self, script: usize, list: &mut Vec<Mail>) -> Result<TextFile> {
-        let words = self.scripts[script].label_words(MAILS_LABEL)?;
+        let words = self.scripts[script].label_words(self.scripts[script].labels().saturating_sub(1))?;
         let id = |index: u16| StringId::new(script, index.into());
         let mut units = Units::new("phone/mails", Section::Phone);
         for (number, mail) in words.as_chunks::<MAIL_FIELDS>().0.iter().enumerate() {
@@ -501,7 +624,7 @@ impl<'a> Texts<'a> {
         let mut file = TextFile::new("phone/boards", Section::Boards);
         for (page, label) in BOARDS_LABELS.enumerate() {
             let words = self.scripts[script].label_words(label)?;
-            let lines: Vec<_> = words.into_iter().take_while(|&index| index != 0xFFFF).map(usize::from).collect();
+            let lines: Vec<_> = words.into_iter().take_while(|&index| index != PAGE_END).map(usize::from).collect();
             let consecutive = lines.windows(2).all(|pair| pair[1] == pair[0] + 1);
             if !consecutive || lines.last().is_some_and(|&last| last >= self.scripts[script].len()) {
                 return Err(Error::game_file(&self.scripts[script].name, "message board out of order"));
@@ -510,9 +633,7 @@ impl<'a> Texts<'a> {
             for &index in &lines {
                 messages.push(self.message(script, index)?);
             }
-            let widest = messages.iter().map(|message| message.glyphs().map(charset::width).sum()).max().unwrap_or(0);
-            let is_wide = widest > BOARD_WIDTHS[0];
-            let page_width = if is_wide { BOARD_WIDTHS[1].max(widest) } else { BOARD_WIDTHS[0] };
+            let (is_wide, page_width) = (page >= FIRST_WIDE_PAGE, page_width(page));
 
             let texts: Vec<_> = messages.iter().map(Message::text).collect();
             let mut paragraphs = Vec::new();
@@ -536,7 +657,8 @@ impl<'a> Texts<'a> {
                 let source: Vec<_> = paragraph.iter().map(|line| &line[indent.len()..]).collect();
                 let context = format!("page {} line {}", page + 1, start + 1);
                 let note = format!("{available} lines of {} characters at most", width / FIXED_WIDTH);
-                let lines = Lines { first: StringId::new(script, string), used, available, indent, width };
+                let lines =
+                    Lines { first: StringId::new(script, string), used, available, indent, width, is_new: false };
                 file.push(&context, &note, &source.join("\n"), Target::Lines(Box::new(lines)));
                 start += used;
             }
@@ -547,7 +669,7 @@ impl<'a> Texts<'a> {
 
     fn interface(&self) -> Result<TextFile> {
         let mut units = Units::new("interface", Section::Interface);
-        for (stem, range) in INTERFACE {
+        for (stem, range) in interface(self.edition) {
             let Some(script) = self.find(stem) else { continue };
             let count = self.scripts[script].len();
             for index in *range.start()..count.min(range.end().saturating_add(1)) {
@@ -555,7 +677,8 @@ impl<'a> Texts<'a> {
                 let text = message.text();
                 // Phone numbers are written `080X417X806`.
                 let has_words = text.chars().any(|c| c.is_alphabetic() && c != 'X');
-                if has_words && !message.glyphs().any(charset::is_japanese) {
+                let is_left_over = self.edition.is_english() && message.glyphs().any(charset::is_japanese);
+                if has_words && !is_left_over {
                     units.shared("", &text, StringId::new(script, index));
                 }
             }
@@ -616,15 +739,22 @@ impl Units {
 }
 
 /// Reads a string of a script.
-fn message(script: &Script, index: usize) -> Result<Message<'_>> {
+fn message(script: &Script, index: usize, edition: Edition) -> Result<Message<'_>> {
     let tokens = Tokens::read(script.string(index))
         .map_err(|reason| Error::game_file(&script.name, format!("string {index}: {reason}")))?;
-    let phone = script.name.starts_with(MAILS) || script.name.starts_with(BOARDS);
-    Ok(Message::new(tokens, if phone { Style::Fixed } else { Style::Proportional }))
+    let is_in = |names: &[&str]| names.iter().any(|name| script.name.starts_with(name));
+    let style = if is_in(&[MAILS, BOARDS]) { Style::Fixed } else { Style::Proportional };
+    let mut message = Message::new(tokens, edition.alphabet(style));
+    // The few Latin letters of a text in Japanese or in Chinese do not tell which ones suit a whole text.
+    if !edition.is_english() && is_in(&[SCENES, MAILS, BOARDS]) {
+        message.alphabet = edition.alphabet(style);
+    }
+    Ok(message)
 }
 
-/// Words drawn in some pictures. Those that come back in the same place are together.
-fn words(pictures: impl Iterator<Item = usize>) -> TextFile {
+/// Words drawn in some pictures. Those that come back in the same place are together. `place` says where the game has
+/// them.
+pub fn words(pictures: impl Iterator<Item = usize>, place: impl Fn(captions::Id) -> Option<captions::Id>) -> TextFile {
     let mut known = Vec::<((&str, &str), Vec<&str>, Vec<captions::Id>)>::new();
     for number in pictures {
         let picture = &captions::TABLE.pictures[number];
@@ -635,7 +765,7 @@ fn words(pictures: impl Iterator<Item = usize>) -> TextFile {
                 known.len() - 1
             });
             let (_, names, places) = &mut known[at];
-            places.push((number, words));
+            places.extend(place((number, words)));
             if !names.contains(&picture.name.as_str()) {
                 names.push(&picture.name);
             }
@@ -649,23 +779,23 @@ fn words(pictures: impl Iterator<Item = usize>) -> TextFile {
 }
 
 /// Speaker names, the most frequent first.
-fn speakers(names: Names) -> TextFile {
+fn speakers(names: Names, edition: Edition) -> TextFile {
     let mut names: Vec<_> = names.into_iter().collect();
     names.sort_by_key(|&(_, (_, count))| std::cmp::Reverse(count));
     let mut file = TextFile::new("names", Section::Story);
     for (name, (first, _)) in names {
-        file.push("", "", &speaker_text(name), Target::Speaker(first));
+        file.push("", "", &speaker_text(name, edition), Target::Speaker(first, [].into()));
     }
     file
 }
 
-fn speaker_text(name: Tokens) -> String {
-    let style = style_of_name(name);
-    markup::glyphs(name).filter_map(|glyph| charset::character(glyph, style)).collect()
+fn speaker_text(name: Tokens, edition: Edition) -> String {
+    let alphabet = alphabet_of_name(name, edition);
+    markup::glyphs(name).filter_map(|glyph| alphabet.character(glyph)).collect()
 }
 
-pub fn style_of_name(name: Tokens) -> Style {
-    charset::style_of(markup::glyphs(name)).unwrap_or(Style::Proportional)
+pub fn alphabet_of_name(name: Tokens, edition: Edition) -> Alphabet {
+    edition.alphabet(charset::style_of(markup::glyphs(name)).unwrap_or(Style::Proportional))
 }
 
 /// Spaces that every line starts with.
@@ -678,6 +808,6 @@ fn common_indent(lines: &[String]) -> String {
     indent
 }
 
-fn indent_width(c: char) -> u32 {
+pub fn indent_width(c: char) -> u32 {
     if c == ' ' { FIXED_WIDTH } else { FULL_WIDTH }
 }

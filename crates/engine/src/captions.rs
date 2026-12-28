@@ -1,4 +1,7 @@
 //! The words drawn in the pictures of the game, listed in `captions.toml`, and their translations.
+//!
+//! The other versions of the game have a few pictures of their own, with the same words in the same places: `captions/`
+//! has a file for each version, that only tells what changes.
 
 use std::collections::BTreeMap;
 use std::io::{self, Read, Seek};
@@ -10,6 +13,7 @@ use sha2::{Digest, Sha256};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::drawing::Fonts;
+use crate::edition::Edition;
 use crate::error::Result as Tried;
 use crate::format::{SIDE, Source};
 use crate::game::Game;
@@ -43,10 +47,13 @@ pub struct Picture {
     #[serde(rename = "where")]
     pub screen: String,
     pub words: Vec<Words>,
+    /// The version of the game that has it. The others share theirs with the English one.
+    #[serde(skip)]
+    edition: Edition,
 }
 
 /// Words that are together in a picture.
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Words {
     pub text: String,
@@ -55,6 +62,75 @@ pub struct Words {
     pub room: Area,
     #[serde(default)]
     align: Align,
+    /// The box of the official words, when they are not capitals.
+    ink: Option<Area>,
+    /// Whether the picture does not have them. The translated ones are only added.
+    #[serde(skip)]
+    are_new: bool,
+    /// Where the English words are, when they are others.
+    #[serde(skip)]
+    english: Option<Area>,
+}
+
+/// The pictures of another version of the game.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Others {
+    #[serde(default, rename = "picture")]
+    pictures: Vec<Other>,
+}
+
+/// A picture of another version of the game.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Other {
+    name: String,
+    sha256: String,
+    /// In the order of those of the English picture.
+    words: Vec<OtherWords>,
+    /// Those that the English picture does not have.
+    #[serde(default)]
+    more: Vec<Words>,
+}
+
+/// Words that take the place of English ones. Those that are the same have nothing.
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OtherWords {
+    text: Option<String>,
+    /// Without it, the picture does not have what the English one adds to it.
+    ink: Option<Area>,
+    /// Where the capitals of translated words would be, when it is not on the same line as in the English picture.
+    at: Option<Area>,
+    room: Option<Area>,
+}
+
+impl Other {
+    /// The picture, with what the English one says of it.
+    fn like(self, english: &Picture, edition: Edition) -> Picture {
+        assert_eq!(self.words.len(), english.words.len(), "{} has the same words", self.name);
+        let words = english.words.iter().zip(self.words).map(|(english, own)| own.like(english));
+        let words = words.chain(self.more).collect();
+        let (size, screen) = (english.size, english.screen.clone());
+        Picture { name: self.name, sha256: self.sha256, size, screen, words, edition }
+    }
+}
+
+impl OtherWords {
+    fn like(self, english: &Words) -> Words {
+        let mut words = english.clone();
+        let Some(text) = self.text else { return words };
+        words.text = text;
+        words.english = Some(english.at);
+        words.are_new = self.ink.is_none();
+        words.ink = self.ink;
+        if let Some(ink) = self.ink {
+            // Translated words are as high as in the English picture.
+            words.at = self.at.unwrap_or(Area(ink.0, english.at.1, ink.2, english.at.3));
+            words.room = self.room.unwrap_or(words.room).with(ink);
+        }
+        words
+    }
 }
 
 /// A part of a picture that changes with its translated words. Whatever is erased and written for them is in it.
@@ -72,6 +148,7 @@ pub type Id = (usize, usize);
 #[derive(Debug, Default)]
 pub struct Pictures {
     game: Option<Game>,
+    edition: Edition,
     /// Whether each one is the picture that its words were measured on. It takes a while to tell, so nobody looks
     /// before it matters.
     known: BTreeMap<usize, OnceLock<bool>>,
@@ -79,16 +156,22 @@ pub struct Pictures {
 
 impl Pictures {
     /// Without its archives, the game has other problems than the words of its pictures.
-    pub fn of(game: &Game) -> Self {
+    pub fn of(game: &Game, edition: Edition) -> Self {
         let (mut archives, mut known) = (BTreeMap::new(), BTreeMap::new());
-        for (number, picture) in TABLE.pictures.iter().enumerate() {
+        let is_its_own = |(number, picture): &(usize, &Picture)| numbered(&picture.name, edition).unwrap().0 == *number;
+        for (number, picture) in TABLE.pictures.iter().enumerate().filter(is_its_own) {
             let open = |name: &&str| official(game, name).and_then(|path| Archive::open(&path));
             let archive = archives.entry(picture.archive()).or_insert_with_key(open);
             if archive.as_ref().is_ok_and(|archive| picture.find_in(archive).is_some()) {
                 known.insert(number, OnceLock::new());
             }
         }
-        Self { game: Some(game.clone()), known }
+        Self { game: Some(game.clone()), edition, known }
+    }
+
+    /// A picture of the table, from its name, and its number there.
+    pub fn numbered(&self, name: &str) -> Option<(usize, &'static Picture)> {
+        numbered(name, self.edition)
     }
 
     pub fn numbers(&self) -> impl Iterator<Item = usize> {
@@ -118,7 +201,18 @@ impl Pictures {
 
 pub static TABLE: LazyLock<Table> = LazyLock::new(|| {
     let read = |text: &str| toml::from_str::<Table>(text).expect("the table of the captions is valid");
-    let table = read(include_str!("captions.toml"));
+    let mut table = read(include_str!("captions.toml"));
+    for (edition, text) in [
+        (Edition::Japanese, include_str!("captions/japanese.toml")),
+        (Edition::SimplifiedChinese, include_str!("captions/simplified-chinese.toml")),
+        (Edition::TraditionalChinese, include_str!("captions/traditional-chinese.toml")),
+    ] {
+        let others: Others = toml::from_str(text).expect("the tables of the captions are valid");
+        let find = |name: &str| table.pictures.iter().find(|picture| picture.name == name).expect("it is known");
+        let own = others.pictures.into_iter().map(|other| (find(&other.name), other));
+        let own: Vec<_> = own.map(|(english, other)| other.like(english, edition)).collect();
+        table.pictures.extend(own);
+    }
     #[cfg(any(test, feature = "testing"))]
     let table = {
         let (mut table, sign) = (table, read(&crate::testing::sign().1));
@@ -196,18 +290,27 @@ impl Picture {
 }
 
 impl Words {
+    /// Whether they are in a part of the picture, wherever the version of the game puts them there.
+    pub fn is_in(&self, part: Area) -> bool {
+        part.holds(self.english.unwrap_or(self.at))
+    }
+
     fn look(&self) -> &'static Look {
         &TABLE.looks[&self.look]
     }
 
     fn place(&self) -> Place {
-        Place { at: self.at, room: self.room, align: self.align }
+        let ink = (!self.are_new).then(|| self.ink.unwrap_or(self.at));
+        Place { at: self.at, ink, room: self.room, align: self.align }
     }
 }
 
-/// A picture of the table, from its name, and its number there.
-pub fn numbered(name: &str) -> Option<(usize, &'static Picture)> {
-    TABLE.pictures.iter().enumerate().find(|(_, picture)| picture.name == name)
+/// A picture of a version of the game, from its name, and its number in the table.
+pub fn numbered(name: &str, edition: Edition) -> Option<(usize, &'static Picture)> {
+    let find = |edition: Edition| {
+        TABLE.pictures.iter().enumerate().find(|(_, picture)| picture.name == name && picture.edition == edition)
+    };
+    find(edition).or_else(|| find(Edition::English))
 }
 
 /// Finds a picture of an archive, from its name without extension.
@@ -302,6 +405,25 @@ mod tests {
                 assert_eq!(tidy(&words.text), words.text, "{name}");
             }
         }
+    }
+
+    #[test]
+    fn each_version_has_its_pictures() {
+        for edition in Edition::ALL.into_iter().filter(|edition| !edition.is_english()) {
+            let (number, own) = numbered("system/CONFIG", edition).unwrap();
+            let (english, theirs) = numbered("system/CONFIG", Edition::English).unwrap();
+            assert!(number != english && own.edition == edition && own.words.len() == theirs.words.len());
+            assert_ne!(own.words[0].text, theirs.words[0].text);
+            // They have most pictures in common.
+            assert_eq!(numbered("system/TITLE_CHIP", edition).unwrap().1.edition, Edition::English);
+        }
+        // The Japanese pictures have nothing to erase where the others explain a title.
+        let titles = numbered("system/CLEARLIST", Edition::Japanese).unwrap().1;
+        assert_eq!(titles.words[1].place().ink, None);
+        assert_eq!(titles.words[1].at, numbered("system/CLEARLIST", Edition::English).unwrap().1.words[1].at);
+        // The parts of a picture are cut where the English words are.
+        let choice = &numbered("system/CONFIG", Edition::Japanese).unwrap().1.words[62];
+        assert!(choice.text == "する" && choice.is_in(Area(1922, 156, 1978, 190)), "{}", choice.text);
     }
 
     #[test]

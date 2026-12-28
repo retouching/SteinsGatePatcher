@@ -114,7 +114,8 @@ fn the_dialog_fits_in_a_small_window() {
 fn a_failure_is_told_in_a_window_without_a_game() {
     let bench = Bench::new();
     let mut app = bench.app(Language::English, vec![]);
-    app.found = Some(Found { game: None, state: State::Original, translations: vec![], seen: HashMap::new() });
+    app.found =
+        Some(Found { game: None, edition: None, state: State::Original, translations: vec![], seen: HashMap::new() });
     app.notice = Some(Notice::NotUpdated(Failure::Offline));
     let mut window = open(app, USUAL, false);
     window.run_steps(3);
@@ -130,7 +131,13 @@ fn a_failure_can_be_tried_again_if_that_helps() {
     let failures = [Failure::Offline, Failure::Damaged, folder(StorageFull), folder(PermissionDenied), Failure::Broken];
     for (failure, helps) in failures.into_iter().zip([true, true, true, false, false]) {
         let mut app = bench.app(Language::English, vec![]);
-        app.found = Some(Found { game: None, state: State::Original, translations: vec![], seen: HashMap::new() });
+        app.found = Some(Found {
+            game: None,
+            edition: None,
+            state: State::Original,
+            translations: vec![],
+            seen: HashMap::new(),
+        });
         app.update = out("99.1.0");
         app.notice = Some(Notice::NotUpdated(failure));
         let mut window = open(app, USUAL, false);

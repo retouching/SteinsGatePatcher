@@ -9,16 +9,19 @@
 | `steam`, `game` | Finds the game in the Steam libraries, or checks a folder chosen by hand |
 | `mpk` | Reads and writes archives, one entry at a time |
 | `sc3` | Splits a script into code and strings, and a string into tokens |
-| `charset` | Characters, widths and alphabets of the font |
+| `edition` | The version of the game: English, Japanese or one of the two Chinese ones |
+| `charset` | Characters, widths and alphabets of the font of each version |
 | `markup` | Turns a string into text with `{tags}`, and back |
 | `catalog` | Lists every text to translate, as files, contexts and notes |
 | `po` | Reads, writes and updates PO files |
 | `translation` | Finds translations in a folder or a file, reads `patch.toml` and the files, makes the `.sgpatch` for the players |
+| `bridge` | The way from the version of the game that a translation was made from to the installed one |
+| `flow` | Adds texts to a scene and takes others away, with the instructions that show them |
 | `texts` | Matches the entries with the game, checks them, writes the new strings |
 | `drawing`, `glyphs` | Draws the missing letters, and chooses the glyphs that hold them |
 | `image`, `format` | Images in memory, and how they are read and written: PNG, and DXT5 textures, a few rows at a time |
 | `pictures` | The PNG files that take the place of pictures, and the versions that they were made for |
-| `captions`, `retouch` | The words drawn in the pictures: `captions.toml` says where they are and what they look like, `retouch` erases them and writes others |
+| `captions`, `retouch` | The words drawn in the pictures: `captions.toml` says where they are and what they look like, `captions/` what changes in the other versions of the game, `retouch` erases them and writes others |
 | `patch` | Everything that a translation changes, archive by archive |
 | `install` | Installs, restores, and says what is installed. Also writes the files of the translations |
 | `snapshot` | Tells from sizes and dates whether files changed |
@@ -34,6 +37,23 @@ An entry of a PO file belongs to a text when the file name, the context and the 
 
 When more than half of at least 100 entries match nothing, the translation is refused as made for another version of the game.
 
+### Languages of the game
+
+A translation is made from one `Edition`. `Catalog::read` finds the one of the game, and `create` writes it in `patch.toml`. The studio refuses another one with `WrongEdition`, before it looks at the texts. Two translations with the same name and the same language are not the same when their editions differ.
+
+`patch.toml` has `format = 1` and no `game_language` for English, as before the other versions were known: the first patchers read it. The others have `format = 2`, which makes the first patchers ask for an update.
+
+A check and an installation take a translation of any version. `Bridge::between` compares the code of the scripts with the hash of the build that its tables know: an unknown build gives `WrongEdition`. Then `Bridge::cross` makes a `Catalog` whose files have the texts of the other version, found by their hashes (`TextFile::push_key`), and whose scripts have a place for each of them. The rest of an installation is the same as for the version of the translation.
+
+- Scenes: `rows` puts the texts of both versions side by side, and `groups` those that are not cut at the same places, with their neighbours. When all the texts of a group are translated, `flow::change` adds the missing ones and hides those that the other version does not have. Otherwise the group stays official. The texts that were there keep their numbers and their save numbers, so a save still opens at its text
+- Glossary: a word gets as many pages as in the other version. The words that this version does not have are not changed
+- Message boards: a message is laid out as in the other version when all its paragraphs are translated. When one is too long, it loses its end, since there is no official text for its place
+- Menus: a message that has other lines is written again on those of this version (`Catalog::joins`)
+- Pictures: the words go by their rank in the table of the captions. A PNG made from another version is left out (`PictureOfAnotherVersion`) when the game takes pieces of this picture
+- Text with a wrong tag: it counts as not translated
+
+[game-formats.md](game-formats.md#from-one-version-to-another) has the format of `bridge/*.txt`.
+
 ### When the game changes
 
 - A text whose original is not the same any more: its entry matches nothing, and the official text stays. In a `Project`, the translation goes to the text that has the same context, as a draft with its former original.
@@ -42,7 +62,7 @@ When more than half of at least 100 entries match nothing, the translation is re
 
 ### Letters
 
-`Composer` draws the accents on the letters of the game. The others come from the fonts of the translation (`Fonts`), each from the first one that has it. The Greek letters, `Å` and `Д` of the game are symbols, as wide as a Japanese character (`is_a_symbol`): they only stand in a word when nothing else draws them. New letters take the place of glyphs that the English version does not use.
+`Composer` draws the accents on the letters of the game. The others come from the fonts of the translation (`Fonts`), each from the first one that has it. The Greek letters, `Å` and `Д` of the game are symbols, as wide as a Japanese character (`is_a_symbol`): they only stand in a word when nothing else draws them. New letters take the place of glyphs that no text shows once translated. A Japanese text that is not translated keeps its small kana, which leaves 34 narrow glyphs instead of 77: the letters of a translation that is not finished can be up to 15% too narrow, or as wide as a Japanese character for the rarest ones.
 
 In a picture, all the words of one place have the same font. `retouch` writes them on the line of the official ones: longer words get narrower, then smaller, and an accent or a tail that has no room gets flatter.
 

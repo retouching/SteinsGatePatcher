@@ -134,7 +134,7 @@ impl Preview {
         match &self.content {
             Content::Sheet(sheet) => Some(sheet.size),
             Content::Picture(Shown { focus: Some(_), .. }) => None,
-            Content::Picture(Shown { name, .. }) => captions::numbered(name).map(|(_, table)| table.size),
+            Content::Picture(Shown { name, table, .. }) => table.numbered(name).map(|(_, picture)| picture.size),
         }
     }
 
@@ -162,7 +162,7 @@ pub(crate) struct Shown {
 impl Shown {
     /// Its words. The picture of a translation has its own, and so does that of another version of the game.
     fn known(&self) -> Result<Option<&'static captions::Picture>> {
-        let known = captions::numbered(&self.name).filter(|_| self.own.is_none());
+        let known = self.table.numbered(&self.name).filter(|_| self.own.is_none());
         let is_known = known.map_or(Ok(false), |(number, _)| self.table.is_known(number))?;
         Ok(known.filter(|_| is_known).map(|(_, picture)| picture))
     }
@@ -587,6 +587,7 @@ mod tests {
     use std::io::Cursor;
 
     use super::*;
+    use crate::edition::Edition;
     use crate::testing::{self, Folder};
 
     /// The layout of a character: its parts, then its blocks.
@@ -691,7 +692,7 @@ mod tests {
     fn keeps_what_the_next_drawing_needs() {
         let folder = Folder::temporary();
         let game = testing::game(&folder);
-        let (mut screen, table) = (Screen::new(&game), Arc::new(captions::Pictures::of(&game)));
+        let (mut screen, table) = (Screen::new(&game), Arc::new(captions::Pictures::of(&game, Edition::English)));
         let sign = |words: &str| {
             let (table, words) = (table.clone(), Arc::new([(0, words.to_owned())].into()));
             Preview::of_picture(Shown { table, name: "system/SIGN".into(), words, ..Shown::default() }, Vec::new())

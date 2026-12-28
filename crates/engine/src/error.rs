@@ -3,6 +3,8 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+use crate::edition::Edition;
+
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 #[derive(Debug, thiserror::Error)]
@@ -17,6 +19,9 @@ pub enum Error {
     BadGameFile { file: String, reason: String },
     #[error("the texts do not match this version of the game ({matching} of {total})")]
     WrongGameVersion { matching: usize, total: usize },
+    /// The translation was made for a version of the game, and another one is installed.
+    #[error("made for the version of the game in {}, and the one installed is in {}", wanted.name(), found.name())]
+    WrongEdition { wanted: Edition, found: Edition },
     #[error("{}: no translation found", .0.display())]
     NotATranslation(PathBuf),
     #[error("{}: made for a newer version of the patcher", .0.display())]

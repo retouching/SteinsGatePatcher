@@ -4,7 +4,7 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use sgp_engine::{Error, MenuKind, Mistake, Problem, ProblemKind, Section, is_held};
+use sgp_engine::{Edition, Error, MenuKind, Mistake, Problem, ProblemKind, Section, is_held};
 
 use crate::system::Choice;
 use crate::update::{Failure, Release, Update};
@@ -319,6 +319,43 @@ impl Language {
         match self {
             English => "English",
             French => "Français",
+        }
+    }
+
+    /// The language of a version of the game.
+    pub fn edition(self, edition: Edition) -> &'static str {
+        match (edition, self) {
+            (Edition::English, English) => "English",
+            (Edition::English, French) => "anglais",
+            (Edition::Japanese, English) => "Japanese",
+            (Edition::Japanese, French) => "japonais",
+            (Edition::SimplifiedChinese, English) => "Simplified Chinese",
+            (Edition::SimplifiedChinese, French) => "chinois simplifié",
+            (Edition::TraditionalChinese, English) => "Traditional Chinese",
+            (Edition::TraditionalChinese, French) => "chinois traditionnel",
+        }
+    }
+
+    /// What a translation was made from.
+    pub fn from(self, edition: Edition) -> String {
+        let name = self.edition(edition);
+        match (self, edition) {
+            (English, _) => format!("from {name}"),
+            (French, Edition::English) => format!("depuis l’{name}"),
+            (French, _) => format!("depuis le {name}"),
+        }
+    }
+
+    /// What a new translation is made from.
+    pub fn starts_from(self, edition: Edition) -> String {
+        let from = self.from(edition);
+        match self {
+            English => format!(
+                "You translate {from}, the language of your game. To start from another one, change it in Steam first."
+            ),
+            French => format!(
+                "Vous traduisez {from}, la langue de votre jeu. Pour partir d’une autre, changez-la d’abord dans Steam."
+            ),
         }
     }
 
@@ -948,6 +985,26 @@ impl Language {
                     self.number(*total)
                 ),
             ),
+            (Error::WrongEdition { wanted, found }, English) => {
+                let (title, [wanted, found]) =
+                    (self.from(*wanted), [wanted, found].map(|edition| self.edition(*edition)));
+                texts(
+                    &format!("This translation was made {title}"),
+                    &format!(
+                        "It needs the game in {wanted}, and yours is in {found}. Choose {wanted} in its properties in Steam, wait for the end of the download, then try again."
+                    ),
+                )
+            }
+            (Error::WrongEdition { wanted, found }, French) => {
+                let (title, [wanted, found]) =
+                    (self.from(*wanted), [wanted, found].map(|edition| self.edition(*edition)));
+                texts(
+                    &format!("Cette traduction est faite {title}"),
+                    &format!(
+                        "Il lui faut le jeu en {wanted}, et le vôtre est en {found}. Choisissez {wanted} dans ses propriétés sur Steam, attendez la fin du téléchargement, puis réessayez."
+                    ),
+                )
+            }
             (Error::NotATranslation(path), English) if path.is_dir() => texts(
                 "There is no translation in this folder",
                 &format!("Choose the one that contains patch.toml. It is not in {}.", short(path)),
@@ -1220,6 +1277,16 @@ impl Language {
                     "Le jeu a une autre version de l’image {name}, et la garde. Enregistrez-la en PNG, dessinez la vôtre à partir d’elle, puis remplacez-la."
                 )
             }
+            (ProblemKind::PictureOfAnotherVersion(name), English) => {
+                format!(
+                    "The picture {name} of this translation is for another version of the game. Yours keeps its own, with the translated words of pictures.po."
+                )
+            }
+            (ProblemKind::PictureOfAnotherVersion(name), French) => {
+                format!(
+                    "L’image {name} de cette traduction est faite pour une autre version du jeu. La vôtre garde la sienne, avec les mots traduits de pictures.po."
+                )
+            }
             (ProblemKind::WordsTooLong(percent), English) => {
                 format!("These words are {percent}% too long: the letters get very small.")
             }
@@ -1464,6 +1531,7 @@ mod tests {
             Error::GameRunning,
             Error::BadGameFile { file: "a".into(), reason: "b".into() },
             Error::WrongGameVersion { matching: 1, total: 2 },
+            Error::WrongEdition { wanted: Edition::Japanese, found: Edition::English },
             Error::NotATranslation("a".into()),
             Error::NewerFormat("a".into()),
             Error::BadTranslation { file: "a".into(), reason: "b".into() },
@@ -1491,6 +1559,8 @@ mod tests {
             French.no_picture_in("a"),
             French.note(Section::Tips, "a"),
             French.texts_of("a"),
+            French.starts_from(Edition::English),
+            French.starts_from(Edition::SimplifiedChinese),
         ];
         let said = said.chain(others);
         let texts = TEXTS.iter().map(|[_, french]| (*french).to_owned()).chain(said);

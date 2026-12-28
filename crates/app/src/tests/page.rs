@@ -274,7 +274,8 @@ fn the_empty_pages_wait_too() {
     let without_a_translation = vec!["Choose a .sgpatch file…", "Start a translation…", "Choose a translation folder…"];
     for (game, labels) in [(None, without_a_game), (Some(bench.game.clone()), without_a_translation)] {
         let mut app = bench.app(Language::English, vec![]);
-        app.found = Some(Found { game, state: State::Original, translations: vec![], seen: HashMap::new() });
+        app.found =
+            Some(Found { game, edition: None, state: State::Original, translations: vec![], seen: HashMap::new() });
         app.asked = Some(Job::Restore(bench.game.clone()));
         let mut window = open(app, USUAL, false);
         window.run_steps(3);
@@ -372,5 +373,19 @@ fn a_kept_zoom_fits_a_small_screen() {
             system::need_room(&ctx, Config::default().room());
             assert_eq!((0..6).any(|_| is_maximized(&ctx, screen)), is_small, "{screen:?} at {zoom}");
         }
+    }
+}
+
+/// What a translation starts from depends on the game that is installed.
+#[test]
+fn a_new_translation_says_what_it_starts_from() {
+    let bench = Bench::new();
+    let mut window = open(bench.app(Language::English, vec![]), USUAL, true);
+    settle(&mut window);
+    for edition in Edition::ALL {
+        window.state_mut().found.as_mut().unwrap().edition = Some(edition);
+        window.state_mut().dialog = Some(Dialog::New(Form::blank()));
+        window.run_steps(3);
+        assert_eq!(shows(&window, &Language::English.starts_from(edition)), 1);
     }
 }

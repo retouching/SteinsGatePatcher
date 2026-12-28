@@ -4,9 +4,11 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
 
+use crate::bridge::Bridge;
 use crate::captions::{self, TABLE};
 use crate::catalog::Catalog;
 use crate::drawing::{Fonts, Sheet};
+use crate::edition::Edition;
 use crate::error::{Error, Result};
 use crate::format::{self, encode_with};
 use crate::game::Game;
@@ -40,12 +42,18 @@ impl Patch {
         let files = Files::open(translation)?;
         let mut report = Report::default();
         progress.advance(1)?;
-        let catalog = Catalog::read(game)?;
+        let mut catalog = Catalog::read(game)?;
+        let bridge = Bridge::between(files.info()?.edition, &catalog)?;
+        if let Some(bridge) = &bridge {
+            catalog = bridge.cross(catalog, &files)?;
+        }
         progress.advance(1)?;
-        let mut pictures = pictures::list(game, &files, &mut report)?;
+        let mut pictures = pictures::list(game, &files, bridge.as_ref(), &mut report)?;
         // The words of a picture that turns out to be damaged go on the official one, as the studio shows them.
         let mut damaged = Vec::new();
-        for (at, picture) in pictures.iter().enumerate().filter(|(_, picture)| picture.captions().is_some()) {
+        for (at, picture) in
+            pictures.iter().enumerate().filter(|(_, picture)| picture.captions(catalog.edition).is_some())
+        {
             if let Err(reason) = format::check_png(&files.read(&picture.path)?) {
                 report.add(&picture.path, 0, ProblemKind::BadPicture(reason));
                 damaged.push(at);
@@ -53,11 +61,11 @@ impl Patch {
         }
         damaged.into_iter().rev().for_each(|at| _ = pictures.remove(at));
         report.pictures = pictures.len();
-        let replaced = pictures.iter().filter_map(Picture::captions).collect();
+        let replaced = pictures.iter().filter_map(|picture| picture.captions(catalog.edition)).collect();
 
         let own = pictures.iter().find(|picture| picture.archive == SYSTEM && picture.name == FONTS[0]);
         let own = own.map(|own| Ok::<_, Error>((own.path.as_str(), files.read(&own.path)?))).transpose()?;
-        let sheet = letters_of_the_game(game, own)?;
+        let sheet = letters_of_the_game(game, own, catalog.edition)?;
         progress.advance(1)?;
         let mut fonts = Fonts::default();
         for path in files.list("font", &["ttf", "otf"]) {
@@ -151,16 +159,16 @@ impl Patch {
 
 /// The usual letters of the font, from the sheet that the translation puts in the place of the one of the game or
 /// from this one.
-pub fn letters_of_the_game(game: &Game, own: Option<(&str, Vec<u8>)>) -> Result<Sheet> {
+pub fn letters_of_the_game(game: &Game, own: Option<(&str, Vec<u8>)>, edition: Edition) -> Result<Sheet> {
     if let Some((path, own)) = own {
-        return Sheet::common(FONTS[0], Cursor::new(own)).map_err(|error| match error {
+        return Sheet::common(FONTS[0], Cursor::new(own), edition).map_err(|error| match error {
             Error::BadGameFile { reason, .. } => Error::translation(path, &reason),
             error => error,
         });
     }
     let mut archive = Archive::open(&official(game, SYSTEM)?)?;
     let entry = archive.find_named(FONTS[0])?;
-    Sheet::common(FONTS[0], archive.entry(entry))
+    Sheet::common(FONTS[0], archive.entry(entry), edition)
 }
 
 /// The official picture with translated words.

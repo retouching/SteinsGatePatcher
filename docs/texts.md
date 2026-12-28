@@ -36,7 +36,7 @@ msgid "“What!? {tip}The Organization{/tip} is already on the move!?”"
 msgstr "« Quoi !? {tip}L’Organisation{/tip} est déjà en mouvement !? »"
 ```
 
-Rintaro is speaking, `msgid` is the original and `msgstr` is the translation. Only change `msgstr`. A text marked `#, fuzzy`, “Needs work” in Poedit and “To review” in the studio, stays in English in the game until the mark is gone.
+Rintaro is speaking, `msgid` is the original and `msgstr` is the translation. Only change `msgstr`. When a text is marked `#, fuzzy`, “Needs work” in Poedit and “To review” in the studio, the game keeps the original until the mark is gone.
 
 ## Tags
 
@@ -48,6 +48,7 @@ Some texts have tags between braces. Keep them, and translate what is inside.
 | `{em}…{/em}` | Color of the stressed words |
 | `{color 14}…{/color}` | Another color |
 | `{link}…{/link}` | Words that the player can pick to answer a mail. Keep the same number of them, in the same order |
+| `{ruby …}` | Japanese characters, then their reading, which goes above them in small letters. When you translate into another alphabet, write the word alone |
 | `{center}` `{left 120}` `{top 38}` `{size 120}` | Place and size of a text outside of the dialogue box |
 | `{glyph 268}` `{code 15…}` | A symbol or an effect of the game. Copy it as it is |
 | `{{` | A real `{` |
@@ -57,7 +58,7 @@ Some texts have tags between braces. Keep them, and translate what is inside.
 | Where | Limit |
 |---|---|
 | Dialogue box | 4 lines, about 230 characters |
-| Forums | The number of lines that each text gives. A longer text stays in English |
+| Forums | The number of lines that each text gives. With a longer text, the game keeps the original |
 | Glossary | 494 characters per page |
 | Words in pictures | The letters get smaller when the words are long. Below 70% of their usual size, they are hard to read |
 
@@ -67,7 +68,9 @@ The game breaks the lines at the spaces, and between Chinese or Japanese charact
 
 ## Letters
 
-The game has the letters of English. The program draws the accented ones, from `é` to `ễ`.
+The game has the letters of English. The program draws the accented ones, from `é` to `ễ`. The Japanese and the Chinese versions also have the characters of their own texts.
+
+New letters take the place of characters that no text needs any more. In the Japanese version, some accented letters are a little too narrow or too far apart as long as many texts are still in Japanese.
 
 For Greek, Cyrillic, Japanese, Chinese, Korean and other alphabets, put a `.ttf` or `.otf` font in a folder named `font`, next to `patch.toml`. With several fonts, each letter comes from the first one that has it. Their licenses must allow you to share them. There is room for about 2,500 new characters. The words in pictures use them too, for the letters that their own fonts lack.
 
@@ -75,7 +78,7 @@ Arabic, Hebrew, Hindi and Thai do not work: the game writes the letters one by o
 
 ## Pictures
 
-You translate the words of the menus like any other text. The program erases the English ones on the pictures of the player and writes yours, with the same look.
+You translate the words of the menus like any other text. The program erases the original ones on the pictures of the player and writes yours, with the same look.
 
 For anything else, put a PNG with the same name and the same size in one of these folders:
 
@@ -88,6 +91,8 @@ For anything else, put a PNG with the same name and the same size in one of thes
 | `images/mask` | Transitions |
 
 When you replace a picture in the studio, it remembers which version of the original it was made for, in `images/fingerprints.toml`. If the game changes this picture one day, yours is left out until you make it again from the new one and replace it.
+
+`CLEARLIST`, `CONFIG`, `DATA01`, `FONT`, `FONT2`, `MOVMENU` and `MUSIC`, in `images/system`, are not laid out in the same way in every language of the game. When you replace one of them, only the players whose game has the same one get yours. The others get the words of `pictures.po` on their own picture.
 
 ## patch.toml
 
@@ -103,7 +108,8 @@ description = "The prologue and the first three chapters."
 website = "https://example.org/steins-gate-pt"
 ```
 
-- `format` is always `1`.
+- `format` is `1` for a translation of the English version, and `2` for the others.
+- `game_language` is the version of the game that you translate from: `japanese`, `simplified-chinese` or `traditional-chinese`. The program writes it when it creates the draft. Without it, the version is the English one.
 - `name` and `language` must stay the same from one version to the next: this is how an update is recognized.
 - `language` is a code like `fr`, `pt-BR` or `zh-Hant`.
 - `authors`, `description` and `website` are optional.

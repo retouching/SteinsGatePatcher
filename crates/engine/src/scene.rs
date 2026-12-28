@@ -155,6 +155,14 @@ impl Instruction {
     }
 }
 
+/// The number of the text that the code shows at its start, and the length of the instruction.
+pub fn text_shown(code: &[u8]) -> Option<(usize, usize)> {
+    match Instruction::read(code)? {
+        (Instruction::Say(text), length) => Some((text.into(), length)),
+        _ => None,
+    }
+}
+
 /// Reads an expression, as far as its value can be known, and its length.
 fn expression(code: &[u8]) -> Option<(Value, usize)> {
     let mut at = 0;

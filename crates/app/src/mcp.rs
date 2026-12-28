@@ -32,7 +32,7 @@ const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-
 
 /// What an agent reads before anything else. Some of them cut it after 2,048 bytes.
 const INSTRUCTIONS: &str = "\
-SteinsGatePatcher translates the visual novel STEINS;GATE (the English version on Steam). These tools \
+SteinsGatePatcher translates the visual novel STEINS;GATE (on Steam, in English, Japanese or Chinese). These tools \
 work on the draft of one translation, that the window of the program shows at the same time. \
 `export_translation` makes the .sgpatch file that players open.
 

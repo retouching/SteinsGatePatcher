@@ -149,7 +149,10 @@ fn answers_an_agent() {
         "\r\n\n",
         r#"{"jsonrpc":"2.0","id":"a","method":"tools/call","params":{"name":"status"}}"#
     ));
-    assert!(status.contains(r#""id":"a""#) && status.contains("Translation: Esperanto (fr), version 1"), "{status}");
+    assert!(
+        status.contains(r#""id":"a""#) && status.contains("Translation: Esperanto (fr, from English), version 1"),
+        "{status}"
+    );
     let broken = ask("{ not JSON");
     assert!(broken.contains("-32700"), "{broken}");
     drop(input);

@@ -170,8 +170,8 @@ fn whole(path: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use sgp_engine::State;
     use sgp_engine::testing::{self, Folder};
+    use sgp_engine::{Edition, State};
 
     use super::*;
 
@@ -295,6 +295,24 @@ mod tests {
         let several = bench.install("").unwrap_err();
         assert!(several.contains("- Esperanto (") && several.contains("- Klingon ("), "{several}");
         assert_eq!(bench.state(), State::Original);
+    }
+
+    /// The texts of this small game are not those of any version: nothing says where the ones of another version go.
+    #[test]
+    fn an_unknown_game_only_takes_the_translations_of_its_version() {
+        let mut bench = Bench::new();
+        let info = engine::find_translations(&bench.path("Esperanto")).unwrap().remove(0).1.unwrap();
+        let info = Info { edition: Edition::Japanese, ..info };
+        bench.folder.write("Esperanto/patch.toml", info.to_toml());
+        let reason = bench.install("Esperanto").unwrap_err();
+        assert!(reason.contains("needs the game in Japanese") && reason.contains("yours is in English"), "{reason}");
+        assert_eq!(bench.state(), State::Original);
+        // The players of the other version can have it.
+        let words = bench.pack("Esperanto", "").unwrap();
+        assert!(
+            words.starts_with("steins-gate-fr-from-japanese-1.sgpatch") && words.contains("in Japanese"),
+            "{words}"
+        );
     }
 
     #[test]

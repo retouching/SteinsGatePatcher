@@ -8,7 +8,8 @@ mod glossary;
 mod phone;
 mod system;
 
-use crate::catalog::{BOARDS, MAILS, SYSTEM, Section, TIPS};
+use crate::catalog::{BOARDS, MAILS, MESSAGES, SYSTEM, Section, TIPS};
+use crate::edition::Edition;
 use crate::image::Area;
 use crate::retouch::Align;
 use crate::screen::{HEIGHT, PIXELS, WIDTH};
@@ -130,8 +131,8 @@ const ANSWER: Look = Look::new(0.8, ORANGE).centred();
 
 /// The menus, in the order that the player meets them. The mails, the words of the glossary and the pages of the
 /// message boards are made one by one, from the lists of the game.
-pub fn groups() -> Vec<Group> {
-    [system::groups(), phone::groups(), glossary::groups()].into_iter().flatten().collect()
+pub fn groups(edition: Edition) -> Vec<Group> {
+    [system::groups(edition), phone::groups(edition), glossary::groups(edition)].into_iter().flatten().collect()
 }
 
 impl Layout {
@@ -175,6 +176,12 @@ fn piece(of: &'static str, from: Area, to: (i32, i32)) -> Item {
     Item::Piece { of, from, to }
 }
 
+/// The bar of the keys that work in a menu. Some are wider in the Japanese version, by a number of pixels.
+fn keys(edition: Edition, of: &'static str, from: Area, to: (i32, i32), wider: i32) -> Item {
+    let wider = if edition == Edition::Japanese { wider } else { 0 };
+    piece(of, Area(from.0, from.1, from.2 + wider, from.3), (to.0 - wider, to.1))
+}
+
 /// The part of a picture that fills the screen.
 fn background(of: &'static str) -> Item {
     piece(of, WHOLE, (0, 0))
@@ -187,6 +194,11 @@ fn text(runs: impl IntoIterator<Item = Run>, look: Look, to: (i32, i32)) -> Item
 /// A text broken into lines, whose width is in pixels.
 fn paragraph(run: Run, look: Look, to: (i32, i32), width: u32) -> Item {
     Item::Text { runs: vec![run], look, to, room: look.room(width) }
+}
+
+/// How many words the glossary has.
+fn words_of_the_glossary(edition: Edition) -> Run {
+    plain(if edition.is_english() { "189" } else { "224" })
 }
 
 fn plain(text: impl Into<String>) -> Run {
@@ -223,13 +235,13 @@ mod tests {
 
     #[test]
     fn the_menus_only_name_what_exists() {
-        for group in groups() {
+        for group in Edition::ALL.into_iter().flat_map(groups) {
             assert!(!group.screens.is_empty());
             for layout in &group.screens {
                 let screen = Area(0, 0, layout.size.0 as i32, layout.size.1 as i32);
                 for item in &layout.show {
                     let Item::Piece { of, from, to } = item else { continue };
-                    let is_known = captions::numbered(of).is_some();
+                    let is_known = captions::numbered(of, Edition::English).is_some();
                     assert!(is_known || of.starts_with("system/"), "{:?}: {of}", group.kind);
                     assert!(from.0 < from.2 && from.1 < from.3, "{:?}: {from:?}", group.kind);
                     let place = Area(to.0, to.1, to.0 + from.width() as i32, to.1 + from.height() as i32);

@@ -48,6 +48,9 @@ pub struct Look {
     /// The letters stand on a line of the picture, which stays.
     #[serde(default)]
     pub on_line: bool,
+    /// What is under the letters changes from one row to the next, much more than along a row.
+    #[serde(default)]
+    pub in_rows: bool,
 }
 
 fn natural() -> f32 {
@@ -102,25 +105,46 @@ pub enum Align {
 pub struct Place {
     /// The capitals of the official words. The letters stand on its bottom.
     pub at: Area,
+    /// What to erase: the same, unless the official words are not in the Latin alphabet. There may be nothing.
+    pub ink: Option<Area>,
     /// Where the words can go.
     pub room: Area,
     pub align: Align,
 }
 
+/// Fills each row of an area with what is at its two ends.
+fn erase_rows(picture: &mut Image, area: Area) {
+    /// Width of the ends, in pixels: the letters are a bit further.
+    const END: usize = 4;
+    let (left, length) = (area.0 as usize * 4, area.width() * 4);
+    let ends = END.min(area.width() / 2);
+    for row in picture.pixels.chunks_exact_mut(picture.width * 4).take(area.3 as usize).skip(area.1 as usize) {
+        let row = &mut row[left..left + length];
+        let mean = |pixels: &[u8], channel: usize| {
+            pixels.iter().skip(channel).step_by(4).map(|&value| f32::from(value)).sum::<f32>() / ends as f32
+        };
+        let sides = [&row[..ends * 4], &row[length - ends * 4..]].map(|side| [0, 1, 2, 3].map(|at| mean(side, at)));
+        for (x, pixel) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let share = x as f32 / (area.width() - 1) as f32;
+            *pixel = std::array::from_fn(|at| (sides[0][at] + (sides[1][at] - sides[0][at]) * share).round() as u8);
+        }
+    }
+}
+
 /// Takes the official words away. What was under the letters is worked out from what is around them. The image is a
 /// part of the picture that has all the room of the words, and `corner` is the place of this part.
 pub fn erase(picture: &mut Image, corner: (i32, i32), place: &Place, look: &Look) {
-    let place =
-        Place { at: place.at.moved(-corner.0, -corner.1), room: place.room.moved(-corner.0, -corner.1), ..*place };
+    let Some(old) = place.ink else { return };
+    let [old, room] = [old, place.room].map(|area| area.moved(-corner.0, -corner.1));
     let margin = look.halo.as_ref().map_or(0, Halo::edge) + 2;
-    let mut words = place.at.grown(margin as i32 + 3);
+    let mut words = old.grown(margin as i32 + 3);
     if look.on_line {
-        words.3 = place.at.3;
+        words.3 = old.3;
     } else {
         // The tails of some letters.
-        words.3 += place.at.height() as i32 / 2;
+        words.3 += old.height() as i32 / 2;
     }
-    let area = words.shared(place.room).shared(picture.area());
+    let area = words.shared(room).shared(picture.area());
     let size @ (width, height) = (area.width(), area.height());
     if width < 3 || height < 3 {
         return;
@@ -130,11 +154,15 @@ pub fn erase(picture: &mut Image, corner: (i32, i32), place: &Place, look: &Look
     let on_edge =
         |at: usize| at.is_multiple_of(width) || at % width == width - 1 || at < width || at >= width * (height - 1);
     let edge: Vec<_> = (0..pixels.len()).filter(|&at| on_edge(at)).collect();
+    if look.in_rows {
+        erase_rows(picture, area);
+        return;
+    }
     let is_transparent = edge.iter().filter(|&&at| pixels[at][3] < 8).count() * 10 > edge.len() * 9;
     let erased = if is_transparent {
         vec![0; pixels.len() * 4]
     } else {
-        let letters = ink(pixels, size, look, place.at.moved(-area.0, -area.1));
+        let letters = ink(pixels, size, look, old.moved(-area.0, -area.1));
         // In a small room, the halo leaves nothing to start from: a part of it stays.
         let holes = (0..=margin).rev().map(|margin| spread(&letters, size, margin, f32::max));
         let enough = pixels.len() as f32 * 0.9;
@@ -525,11 +553,20 @@ mod tests {
     fn place(text: &str) -> Place {
         let font = look().face.font();
         let width = Line::new(&font, text, 24.0 / capital_height(&font), 1.0).ink(&font).width;
-        Place { at: Area(20, 30, 21 + width as i32, 54), room: ROOM, align: Align::Left }
+        let at = Area(20, 30, 21 + width as i32, 54);
+        Place { at, ink: Some(at), room: ROOM, align: Align::Left }
     }
 
     fn look() -> Look {
-        Look { face: Face::SansBold, color: [255; 3], bottom: None, halo: None, stretch: 1.0, on_line: false }
+        Look {
+            face: Face::SansBold,
+            color: [255; 3],
+            bottom: None,
+            halo: None,
+            stretch: 1.0,
+            on_line: false,
+            in_rows: false,
+        }
     }
 
     /// A picture whose rows each have their own color.
@@ -580,6 +617,17 @@ mod tests {
         let mut picture = written(&empty, &place, &look, "TITLE");
         erase(&mut picture, (0, 0), &place, &look);
         assert_eq!(difference(&picture, &empty, 20), None);
+    }
+
+    #[test]
+    fn letters_with_several_colors_leave_the_rows_under_them() {
+        let (empty, place) = (striped(), place("TITLE"));
+        let light = written(&empty, &Place { at: place.at.moved(-2, -1), ..place }, &look(), "TITLE");
+        let look = Look { color: [12, 30, 66], in_rows: true, ..look() };
+        let mut picture = written(&light, &place, &look, "TITLE");
+        assert!(difference(&picture, &empty, 20).is_some());
+        erase(&mut picture, (0, 0), &Place { ink: Some(place.at.grown(2)), ..place }, &look);
+        assert_eq!(difference(&picture, &empty, 1), None);
     }
 
     #[test]

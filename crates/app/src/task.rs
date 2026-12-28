@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use eframe::egui::Context;
-use sgp_engine::{self as engine, Error, Game, Info, Location, Progress, Project, Report, Snapshot, State};
+use sgp_engine::{self as engine, Edition, Error, Game, Info, Location, Progress, Project, Report, Snapshot, State};
 
 use crate::config::Config;
 use crate::update::{self, Failure, Release};
@@ -32,6 +32,8 @@ pub enum Job {
 #[derive(Debug)]
 pub struct Found {
     pub game: Option<Game>,
+    /// The language of the game itself, if its files can be read.
+    pub edition: Option<Edition>,
     /// What is installed. It means nothing without a game.
     pub state: State,
     pub translations: Vec<(Location, Result<Info, Error>)>,
@@ -150,13 +152,14 @@ fn run(job: &Job, config: &Config, progress: &Progress) -> Answer {
         Ok(state) => (state, result),
         Err(error) => (State::Incomplete(None), result.and(Err(error))),
     };
+    let edition = game.as_ref().and_then(|game| game.edition().ok());
     let translations = translations(config);
     let look = |game| {
         let locations = translations.iter().filter(|(_, info)| info.is_ok()).map(|(location, _)| location);
         locations.filter_map(|location| Some((location.clone(), Snapshot::of_a_check(game, location).ok()?))).collect()
     };
     let seen = game.as_ref().map_or_default(look);
-    Answer { found: Some(Found { game, state, translations, seen }), ..alone(result) }
+    Answer { found: Some(Found { game, edition, state, translations, seen }), ..alone(result) }
 }
 
 /// Whether the name of a file is that of a translation.

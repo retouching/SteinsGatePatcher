@@ -8,7 +8,9 @@ use std::time::Duration;
 use eframe::egui::text_edit::TextEditState;
 use eframe::egui::util::IdTypeMap;
 use eframe::egui::{Context, Event, Id, Key, Memory, OpenUrl, ViewportCommand};
-use sgp_engine::{Error, Game, Info, Installed, Location, Project, Report, Snapshot, State, find_translations};
+use sgp_engine::{
+    Edition, Error, Game, Info, Installed, Location, Project, Report, Snapshot, State, find_translations,
+};
 
 use crate::config::{Config, USUAL_ZOOM, WindowSize};
 use crate::dialogs::{Dialog, Form};
@@ -201,6 +203,11 @@ impl App {
 
     pub fn game(&self) -> Option<&Game> {
         self.found.as_ref()?.game.as_ref()
+    }
+
+    /// The language of the game itself.
+    pub fn edition(&self) -> Option<Edition> {
+        self.found.as_ref()?.edition
     }
 
     pub fn state(&self) -> &State {
@@ -916,9 +923,10 @@ fn installed(state: &State) -> Option<&Installed> {
     }
 }
 
-/// Whether two translations are two versions of the same one.
+/// Whether two translations are two versions of the same one. The texts of one that starts from another language of the
+/// game are not the same.
 pub fn is_same(a: &Info, b: &Info) -> bool {
-    (&a.name, &a.language) == (&b.name, &b.language)
+    (&a.name, &a.language, a.edition) == (&b.name, &b.language, b.edition)
 }
 
 pub fn is_same_version(a: &Info, b: &Info) -> bool {
@@ -945,5 +953,14 @@ mod tests {
         assert_eq!(compare("0.10", "0.9"), Some(Ordering::Greater));
         assert_eq!(compare("v1.0", "1"), Some(Ordering::Equal));
         assert_eq!(compare("0.7", "1.0-beta"), None);
+    }
+
+    #[test]
+    fn a_translation_starts_from_one_version_of_the_game() {
+        let info = Info { name: "Esperanto".into(), language: "eo".into(), version: "1".into(), ..Info::default() };
+        let next = Info { version: "2".into(), ..info.clone() };
+        assert!(is_same(&info, &next) && !is_same_version(&info, &next));
+        let japanese = Info { edition: Edition::Japanese, ..info.clone() };
+        assert!(!is_same(&info, &japanese));
     }
 }

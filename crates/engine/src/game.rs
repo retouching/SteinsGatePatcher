@@ -2,8 +2,13 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::catalog::SYSTEM;
+use crate::edition::Edition;
 use crate::error::{Error, Result};
+use crate::install::official;
 use crate::mpk::Archive;
+use crate::patch::SCRIPTS;
+use crate::sc3::Script;
 use crate::steam;
 
 /// A scene that only this game of the series has.
@@ -38,6 +43,14 @@ impl Game {
     /// Path of an archive, from its name without extension.
     pub(crate) fn archive(&self, name: &str) -> PathBuf {
         self.root.join("USRDIR").join(format!("{name}.mpk"))
+    }
+
+    /// Which version of the game Steam installed. A translation that took its place does not change the answer.
+    pub fn edition(&self) -> Result<Edition> {
+        let mut scripts = Archive::open(&official(self, SCRIPTS)?)?;
+        let name = format!("{SYSTEM}.SCX");
+        let Some(entry) = scripts.find(&name) else { return Ok(Edition::default()) };
+        Ok(Edition::of(&[Script::parse(&name, scripts.read(entry)?)?]))
     }
 
     /// Whether the game is open: its files must not change under it.

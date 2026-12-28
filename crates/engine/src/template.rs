@@ -14,10 +14,11 @@ const GITIGNORE: &str = "# Pictures of the game, for reference. They must not be
 /// The most that a file for the players can write in a folder.
 const MOST: u64 = 4 << 30;
 
-/// Writes the texts of the game as files to translate. The folder must be empty, or not exist.
+/// Writes the texts of the game as files to translate, and says in `patch.toml` which version of it they come from. The folder must be empty, or not exist.
 pub fn create(game: &Game, folder: &Path, info: &Info) -> Result<()> {
     check_empty(folder)?;
     let catalog = Catalog::read(game)?;
+    let info = Info { edition: catalog.edition, ..info.clone() };
     fill(folder, || {
         write(folder, MANIFEST, info.to_toml())?;
         let mut files = catalog.files.iter();

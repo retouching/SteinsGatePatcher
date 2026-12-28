@@ -1,12 +1,17 @@
 //! Characters of the game font. A string is a list of glyph numbers, and each font sheet holds
 //! 64 glyphs per row in that order.
+//!
+//! The versions of the game have the same first glyphs, then the Chinese characters that their texts need. Those of
+//! the English version are never shown: they have no character here.
 
 use std::collections::BTreeMap;
 use std::num::NonZeroU16;
 use std::sync::LazyLock;
 
-/// Glyphs of a font sheet.
-pub const GLYPHS: u16 = 64 * 46;
+use crate::edition::Edition;
+
+/// Glyphs on a row of a font sheet.
+pub const COLUMNS: u16 = 64;
 
 /// The font has two alphabets. A string uses one of them from start to end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -15,6 +20,13 @@ pub enum Style {
     Proportional,
     /// Mails and message boards: every letter has the same width.
     Fixed,
+}
+
+/// One of the alphabets of the font of a version of the game.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Alphabet {
+    pub edition: Edition,
+    pub style: Style,
 }
 
 /// Marks a glyph without a character of its own.
@@ -43,6 +55,22 @@ const RUNS: [(u16, &str); 5] = [
         ),
     ),
 ];
+
+/// The glyphs that only the other versions of the game show, on as many lines as they have rows in the font sheet.
+const JAPANESE: &str = include_str!("charset/japanese.txt");
+const SIMPLIFIED_CHINESE: &str = include_str!("charset/simplified-chinese.txt");
+const TRADITIONAL_CHINESE: &str = include_str!("charset/traditional-chinese.txt");
+/// The first glyph of these lines. Those before 663 are in the runs too.
+const LINES: u16 = 10 * COLUMNS;
+
+/// The comma of the mails of the English version: it stands for a comma and the space after it.
+pub const WIDE_COMMA: u16 = 192;
+/// The ellipsis that goes with Chinese characters. The other one is as low as a full stop. Two English texts have it:
+/// it is `{glyph 227}` there, as in the translations made from them.
+pub const WIDE_ELLIPSIS: u16 = 227;
+
+/// The syllable of the Japanese words that have it.
+const WIDE_NO: u16 = 589;
 
 /// Letters and digits of the proportional alphabet start here, in the order of the fixed one.
 const PROPORTIONAL: u16 = 128;
@@ -90,12 +118,44 @@ pub const FULL_WIDTH: u32 = 32;
 /// Width of every letter of the fixed alphabet.
 pub const FIXED_WIDTH: u32 = 17;
 
-/// Advance width of a glyph, in 1/32 of the font size.
-pub fn width(glyph: u16) -> u32 {
-    match glyph {
-        0 => FULL_WIDTH,
-        1..PROPORTIONAL => FIXED_WIDTH,
-        _ => WIDTHS.get(usize::from(glyph - PROPORTIONAL)).map_or(FULL_WIDTH, |&width| width.into()),
+impl Edition {
+    /// Glyphs of a font sheet.
+    pub fn glyphs(self) -> u16 {
+        COLUMNS
+            * match self {
+                Self::English | Self::Japanese => 46,
+                Self::SimplifiedChinese | Self::TraditionalChinese => 72,
+            }
+    }
+
+    /// Advance width of a glyph, in 1/32 of the font size.
+    pub fn width(self, glyph: u16) -> u32 {
+        match glyph {
+            0 => FULL_WIDTH,
+            1..PROPORTIONAL => FIXED_WIDTH,
+            // The comma and the full stop are in the middle of their square.
+            190..=193 if self == Self::TraditionalChinese => FULL_WIDTH,
+            _ => WIDTHS.get(usize::from(glyph - PROPORTIONAL)).map_or(FULL_WIDTH, |&width| width.into()),
+        }
+    }
+
+    /// The lines of its own glyphs.
+    fn lines(self) -> &'static str {
+        match self {
+            Self::English => "",
+            Self::Japanese => JAPANESE,
+            Self::SimplifiedChinese => SIMPLIFIED_CHINESE,
+            Self::TraditionalChinese => TRADITIONAL_CHINESE,
+        }
+    }
+
+    /// Its glyphs that have a character. Some characters are there twice.
+    fn known(self) -> impl Iterator<Item = (u16, char)> {
+        let runs = RUNS.iter().flat_map(|&(first, run)| (first..).zip(run.chars()));
+        let lines = (LINES..).step_by(COLUMNS.into()).zip(self.lines().lines());
+        let lines = lines.flat_map(|(first, line)| (first..).zip(line.chars()));
+        let ellipsis = (!self.is_english()).then_some((WIDE_ELLIPSIS, '…'));
+        runs.chain(lines).chain(ellipsis).filter(|&(_, c)| c != NONE)
     }
 }
 
@@ -113,9 +173,14 @@ pub fn is_japanese(glyph: u16) -> bool {
     matches!(glyph, 477..=624 | 663..)
 }
 
-/// Letters that the font only has as symbols, as wide as a Japanese character. A word needs others.
+/// Letters that a font only has as symbols, as wide as a Japanese character. A word needs others.
 pub fn is_a_symbol(c: char) -> bool {
-    matches!(c, 'Å' | 'Α'..='ω' | 'Д')
+    is_a_foreign_symbol(c) || matches!(c, 'Å' | 'à' | 'æ' | 'é' | 'ë' | 'í' | 'ö')
+}
+
+/// The same, for the letters that nothing can be drawn from.
+pub fn is_a_foreign_symbol(c: char) -> bool {
+    matches!(c, 'Α'..='ω' | 'Д' | 'Я')
 }
 
 /// The glyphs of some characters. The characters are in pages of 256: a text only uses a few of them.
@@ -133,45 +198,77 @@ impl Table {
     }
 }
 
-/// The characters of the glyphs, for each style.
-static CHARACTERS: LazyLock<[Vec<Option<char>>; 2]> = LazyLock::new(|| {
+/// What a font has.
+struct Characters {
+    /// The characters of the glyphs, for each style.
+    of_glyphs: [Vec<Option<char>>; 2],
+    /// The glyphs of the characters, for each style.
+    glyphs: [Table; 2],
+}
+
+impl Characters {
+    fn new(edition: Edition) -> Self {
+        Self { of_glyphs: characters(edition), glyphs: glyphs(edition) }
+    }
+
+    fn of(edition: Edition) -> &'static Self {
+        static ENGLISH: LazyLock<Characters> = LazyLock::new(|| Characters::new(Edition::English));
+        static JAPANESE: LazyLock<Characters> = LazyLock::new(|| Characters::new(Edition::Japanese));
+        static SIMPLIFIED: LazyLock<Characters> = LazyLock::new(|| Characters::new(Edition::SimplifiedChinese));
+        static TRADITIONAL: LazyLock<Characters> = LazyLock::new(|| Characters::new(Edition::TraditionalChinese));
+        match edition {
+            Edition::English => &ENGLISH,
+            Edition::Japanese => &JAPANESE,
+            Edition::SimplifiedChinese => &SIMPLIFIED,
+            Edition::TraditionalChinese => &TRADITIONAL,
+        }
+    }
+}
+
+fn characters(edition: Edition) -> [Vec<Option<char>>; 2] {
     let mut fixed = Vec::new();
     let mut put = |glyph: u16, c| {
         fixed.resize(fixed.len().max(usize::from(glyph) + 1), None);
         fixed[usize::from(glyph)] = Some(c);
     };
-    runs().for_each(|(glyph, c)| put(glyph, c));
+    edition.known().for_each(|(glyph, c)| put(glyph, c));
     (0..ALPHANUMERICS).for_each(|n| put(PROPORTIONAL + n, alphanumeric(n as u8)));
     let mut proportional = fixed.clone();
-    PROPORTIONAL_PUNCTUATION.iter().for_each(|&(c, glyph)| proportional[usize::from(glyph)] = Some(c));
+    // The other versions have the wide punctuation of their language: it is shown as it is.
+    if edition.is_english() {
+        PROPORTIONAL_PUNCTUATION.iter().for_each(|&(c, glyph)| proportional[usize::from(glyph)] = Some(c));
+    }
     [proportional, fixed]
-});
+}
 
-/// The glyphs of the characters, for each style.
-static GLYPH_NUMBERS: LazyLock<[Table; 2]> = LazyLock::new(|| {
-    /// Characters that the font does not have, and those that it has for them.
+fn glyphs(edition: Edition) -> [Table; 2] {
+    /// Characters that a font may not have, and those that it has for them.
     const SAME: [(char, char); 7] =
         [('—', '―'), ('•', '・'), ('−', '－'), ('¥', '￥'), ('£', '￡'), ('¢', '￠'), ('¬', '￢')];
     let mut fixed = Table::default();
-    for (glyph, c) in runs() {
-        if fixed.get(c).is_none() {
-            fixed.insert(c, glyph);
+    let put_new = |table: &mut Table, c, glyph| {
+        if table.get(c).is_none() {
+            table.insert(c, glyph);
         }
-    }
-    let put_same = |table: &mut Table, c, known| {
-        let glyph = table.get(known).expect("the font has it");
-        table.insert(c, glyph);
     };
-    SAME.into_iter().for_each(|(c, known)| put_same(&mut fixed, c, known));
+    edition.known().for_each(|(glyph, c)| put_new(&mut fixed, c, glyph));
+    // The first glyph for it is as narrow as a letter: it is only right in the drawings that English texts have.
+    if !edition.is_english() {
+        fixed.insert('ノ', WIDE_NO);
+    }
+    let of = |table: &Table, known| table.get(known).expect("the font has it");
+    SAME.into_iter().for_each(|(c, known)| {
+        let glyph = of(&fixed, known);
+        put_new(&mut fixed, c, glyph);
+    });
     let mut proportional = fixed.clone();
-    put_same(&mut proportional, '\'', '’');
+    proportional.insert('\'', of(&fixed, '’'));
     (0..ALPHANUMERICS).for_each(|n| proportional.insert(alphanumeric(n as u8), PROPORTIONAL + n));
-    PROPORTIONAL_PUNCTUATION.iter().for_each(|&(c, glyph)| proportional.insert(c, glyph));
+    // A comma in the middle of a square is no comma for a Latin alphabet.
+    let is_right = |glyph| edition.width(glyph) == Edition::English.width(glyph);
+    let punctuation = PROPORTIONAL_PUNCTUATION.iter().filter(|&&(_, glyph)| is_right(glyph));
+    punctuation.for_each(|&(c, glyph)| proportional.insert(c, glyph));
     [proportional, fixed]
-});
-
-fn runs() -> impl Iterator<Item = (u16, char)> {
-    RUNS.iter().flat_map(|&(first, run)| (first..).zip(run.chars())).filter(|&(_, c)| c != NONE)
 }
 
 fn alphanumeric(n: u8) -> char {
@@ -182,19 +279,27 @@ fn alphanumeric(n: u8) -> char {
     })
 }
 
-/// The character a translator sees for a glyph.
-pub fn character(glyph: u16, style: Style) -> Option<char> {
-    *CHARACTERS[style as usize].get(usize::from(glyph))?
-}
+impl Alphabet {
+    /// The character a translator sees for a glyph.
+    pub fn character(self, glyph: u16) -> Option<char> {
+        *Characters::of(self.edition).of_glyphs[self.style as usize].get(usize::from(glyph))?
+    }
 
-/// The glyph of the official font for a character.
-pub fn glyph(c: char, style: Style) -> Option<u16> {
-    GLYPH_NUMBERS[style as usize].get(c)
+    /// The glyph of the official font for a character.
+    pub fn glyph(self, c: char) -> Option<u16> {
+        Characters::of(self.edition).glyphs[self.style as usize].get(c)
+    }
+
+    /// Whether its commas have the space after them: those of the mails of the English version.
+    pub fn has_wide_commas(self) -> bool {
+        self.edition.is_english() && self.style == Style::Fixed
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::{F, P};
 
     #[test]
     fn runs_stay_aligned_with_the_font() {
@@ -232,27 +337,60 @@ mod tests {
             (662, '⊿'),
         ];
         for (glyph, c) in expected {
-            assert_eq!(character(glyph, Style::Fixed), Some(c), "glyph {glyph}");
+            assert_eq!(F.character(glyph), Some(c), "glyph {glyph}");
         }
     }
 
     #[test]
     fn each_alphabet_uses_its_own_glyphs() {
-        assert_eq!(glyph('A', Style::Fixed), Some(11));
-        assert_eq!(glyph('A', Style::Proportional), Some(138));
-        assert_eq!(glyph('.', Style::Fixed), Some(71));
-        assert_eq!(glyph('.', Style::Proportional), Some(193));
-        assert_eq!(glyph('-', Style::Proportional), Some(66));
-        assert_eq!(glyph('\'', Style::Proportional), Some(201));
-        assert_eq!(character(201, Style::Proportional), Some('’'));
-        assert_eq!(glyph('é', Style::Proportional), None);
+        assert_eq!(F.glyph('A'), Some(11));
+        assert_eq!(P.glyph('A'), Some(138));
+        assert_eq!(F.glyph('.'), Some(71));
+        assert_eq!(P.glyph('.'), Some(193));
+        assert_eq!(P.glyph('-'), Some(66));
+        assert_eq!(P.glyph('\''), Some(201));
+        assert_eq!(P.character(201), Some('’'));
+        assert_eq!(P.glyph('é'), None);
     }
 
     #[test]
     fn widths_follow_the_game_table() {
         let widths =
-            |text: &str| -> Vec<_> { text.chars().map(|c| width(glyph(c, Style::Proportional).unwrap())).collect() };
+            |text: &str| -> Vec<_> { text.chars().map(|c| Edition::English.width(P.glyph(c).unwrap())).collect() };
         assert_eq!(widths("Wil."), [32, 8, 8, 20]);
-        assert_eq!([width(0), width(50), width(273), width(274), width(700)], [32, 17, 17, 32, 32]);
+        assert_eq!([0, 50, 273, 274, 700].map(|glyph| Edition::English.width(glyph)), [32, 17, 17, 32, 32]);
+    }
+
+    /// Each line of a table is a row of the font sheet: a missing character would move all the next ones.
+    #[test]
+    fn the_other_fonts_stay_aligned() {
+        for edition in Edition::ALL {
+            let (lines, alphabet) = (edition.lines(), edition.alphabet(Style::Fixed));
+            assert!(lines.lines().all(|line| line.chars().count() == usize::from(COLUMNS)), "{edition:?}");
+            assert!(lines.lines().count() <= usize::from((edition.glyphs() - LINES) / COLUMNS), "{edition:?}");
+            // The first line has the end of the glyphs that all the versions share.
+            let is_same = |glyph| alphabet.character(glyph) == F.character(glyph) || glyph == WIDE_ELLIPSIS;
+            assert!((0..663).all(is_same), "{edition:?}");
+            let own: Vec<_> = (663..edition.glyphs()).filter_map(|glyph| alphabet.character(glyph)).collect();
+            let unique: std::collections::HashSet<_> = own.iter().collect();
+            assert_eq!(own.len(), unique.len(), "{edition:?}");
+        }
+        let japanese = Edition::Japanese.alphabet(Style::Proportional);
+        assert_eq!([WIDE_NO, WIDE_ELLIPSIS].map(|glyph| japanese.character(glyph)), [Some('ノ'), Some('…')]);
+        assert_eq!((japanese.glyph('ノ'), P.character(WIDE_ELLIPSIS)), (Some(WIDE_NO), None));
+        let glyph = japanese.glyph('未').unwrap();
+        assert_eq!((japanese.character(glyph), P.character(glyph), P.glyph('未')), (Some('未'), None, None));
+    }
+
+    /// The other versions show their wide punctuation as it is, and take that of a Latin alphabet too.
+    #[test]
+    fn the_punctuation_follows_the_version() {
+        let [japanese, chinese] =
+            [Edition::Japanese, Edition::TraditionalChinese].map(|edition| edition.alphabet(Style::Proportional));
+        assert_eq!((P.character(196), japanese.character(196)), (Some('?'), Some('？')));
+        assert_eq!(['?', '？'].map(|c| japanese.glyph(c)), [Some(196); 2]);
+        assert_eq!([P, japanese].map(|alphabet| alphabet.glyph(',')), [Some(192); 2]);
+        assert_eq!((chinese.glyph(','), chinese.glyph('，')), (F.glyph(','), Some(192)));
+        assert!(P.glyph('—') == P.glyph('―') && chinese.glyph('—') != chinese.glyph('―'));
     }
 }

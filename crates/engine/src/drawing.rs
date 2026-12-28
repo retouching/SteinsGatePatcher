@@ -9,7 +9,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use ab_glyph::{Font, FontArc, PxScale, ScaleFont, point};
 use unicode_normalization::char::decompose_canonical;
 
-use crate::charset::{self, Style};
+use crate::charset::{self, Alphabet, Style};
+use crate::edition::Edition;
 use crate::error::{Error, Result};
 use crate::format::{Source, encode_png};
 use crate::image::{Area, Pixel};
@@ -17,13 +18,12 @@ use crate::image::{Area, Pixel};
 /// Side of a glyph on the font sheet, in pixels.
 pub const CELL: usize = 48;
 /// Glyphs per row of a font sheet.
-const COLUMNS: usize = 64;
-/// Size of a font sheet, in pixels.
+const COLUMNS: usize = charset::COLUMNS as usize;
+/// Width of a font sheet, in pixels.
 const WIDTH: usize = COLUMNS * CELL;
-const HEIGHT: usize = charset::GLYPHS as usize / COLUMNS * CELL;
 /// The first glyphs: nearly all that the English version writes, and the letters that the drawn ones are made of.
 const COMMON: usize = 704;
-/// Pixels per unit of `charset::width`.
+/// Pixels per unit of `Edition::width`.
 pub const UNIT: f32 = CELL as f32 / charset::FULL_WIDTH as f32;
 
 /// Bottom of the letters.
@@ -45,24 +45,28 @@ pub struct Sheet {
 
 impl Sheet {
     /// Reads the glyphs that the texts use the most. `cells` reads the others.
-    pub fn common(name: &str, png: impl Read + Seek) -> Result<Self> {
-        Self::read(name, png, COMMON / COLUMNS)
+    pub fn common(name: &str, png: impl Read + Seek, edition: Edition) -> Result<Self> {
+        // The texts of the other versions have glyphs from all the sheet.
+        Self::read(name, png, if edition.is_english() { COMMON / COLUMNS } else { usize::MAX })
     }
 
     /// Reads the whole sheet, to change it.
     pub fn whole(name: &str, png: impl Read + Seek) -> Result<Self> {
-        Self::read(name, png, HEIGHT / CELL)
+        Self::read(name, png, usize::MAX)
     }
 
+    /// Reads the first rows of glyphs, or as many as there are.
     fn read(name: &str, png: impl Read + Seek, rows: usize) -> Result<Self> {
-        let mut alpha = Vec::with_capacity(rows * CELL * WIDTH);
+        let mut alpha = Vec::new();
         read_rows(name, png, rows, |row| alpha.extend(row.iter().map(|pixel| pixel[3])))?;
+        alpha.shrink_to_fit();
         Ok(Self { alpha, number: next_number() })
     }
 
     #[cfg(test)]
     pub fn blank() -> Self {
-        Self { alpha: vec![0; WIDTH * HEIGHT], number: next_number() }
+        let height = usize::from(Edition::English.glyphs()) / COLUMNS * CELL;
+        Self { alpha: vec![0; WIDTH * height], number: next_number() }
     }
 
     pub fn encode(&self) -> Vec<u8> {
@@ -74,7 +78,7 @@ impl Sheet {
             }
             Ok::<_, Infallible>(())
         };
-        let Ok(png) = encode_png(WIDTH, HEIGHT, rows);
+        let Ok(png) = encode_png(WIDTH, self.alpha.len() / WIDTH, rows);
         png
     }
 
@@ -126,10 +130,12 @@ pub fn cells(name: &str, png: impl Read + Seek, glyphs: &[u16]) -> Result<HashMa
 fn read_rows(name: &str, png: impl Read + Seek, rows: usize, take: impl FnMut(&[Pixel])) -> Result<()> {
     let bad = |reason: String| Error::game_file(name, reason);
     let mut source = Source::new(png).map_err(bad)?;
-    if (source.width, source.height) != (WIDTH, HEIGHT) {
+    let known = Edition::ALL.map(|edition| usize::from(edition.glyphs()) / COLUMNS);
+    let all = source.height / CELL;
+    if source.width != WIDTH || source.height % CELL != 0 || !known.contains(&all) {
         return Err(bad("unexpected font size".into()));
     }
-    source.rows(Area(0, 0, WIDTH as i32, (rows * CELL) as i32), take).map_err(bad)
+    source.rows(Area(0, 0, WIDTH as i32, (rows.min(all) * CELL) as i32), take).map_err(bad)
 }
 
 /// Position of a row of a glyph in the sheet.
@@ -297,7 +303,7 @@ pub struct Drawn {
 }
 
 impl Drawn {
-    /// Wanted width, in the units of `charset::width`.
+    /// Wanted width, in the units of `Edition::width`.
     pub fn width(&self) -> f32 {
         self.advance / UNIT
     }
@@ -307,9 +313,9 @@ impl Drawn {
         self.cell.clone()
     }
 
-    /// The glyph adjusted to a slot of the font: narrowed if it is too wide, centred otherwise.
-    pub fn fitted(&self, slot: u16) -> Cell {
-        let room = charset::width(slot) as f32 * UNIT;
+    /// The glyph adjusted to the width of a slot of the font: narrowed if it is too wide, centred otherwise.
+    pub fn fitted(&self, width: u32) -> Cell {
+        let room = width as f32 * UNIT;
         if self.advance > room {
             self.cell.scaled_x(room / self.advance)
         } else {
@@ -330,18 +336,20 @@ impl Drawn {
     }
 }
 
-/// `FONT2.PNG` holds the same glyphs as `FONT.PNG`, but centred in their cell from glyph 128 on.
-pub fn centred(cell: &Cell, slot: u16) -> Cell {
-    if slot < 128 {
-        return cell.clone();
-    }
-    cell.moved(((CELL as f32 - charset::width(slot) as f32 * UNIT) / 2.0).round(), 0.0)
+/// `FONT2.PNG` holds the same glyphs as `FONT.PNG`, but these ones are in the middle of their cell.
+pub fn is_centred(slot: u16) -> bool {
+    slot >= 128
+}
+
+/// A glyph of some width in the middle of its cell.
+pub fn centred(cell: &Cell, width: u32) -> Cell {
+    cell.moved(((CELL as f32 - width as f32 * UNIT) / 2.0).round(), 0.0)
 }
 
 /// Builds missing characters from the letters of the game.
 pub struct Composer<'a> {
     pub sheet: &'a Sheet,
-    pub style: Style,
+    pub alphabet: Alphabet,
 }
 
 impl Composer<'_> {
@@ -368,8 +376,8 @@ impl Composer<'_> {
     }
 
     fn letter(&self, c: char) -> Option<Drawn> {
-        let glyph = charset::glyph(c, self.style)?;
-        Some(Drawn { cell: self.sheet.cell(glyph), advance: charset::width(glyph) as f32 * UNIT })
+        let glyph = self.alphabet.glyph(c)?;
+        Some(Drawn { cell: self.sheet.cell(glyph), advance: self.alphabet.edition.width(glyph) as f32 * UNIT })
     }
 
     fn add_marks(&self, cell: &mut Cell, base: char, marks: &[Mark]) {
@@ -430,7 +438,8 @@ impl Composer<'_> {
         let paths = |advance: f32, thickness: f32, curves: &[Path]| {
             let mut cell = Cell::empty();
             curves.iter().for_each(|path| cell.stroke(&path.points(), thickness));
-            let fixed = if self.style == Style::Fixed { charset::FIXED_WIDTH as f32 * UNIT / advance } else { 1.0 };
+            let fixed =
+                if self.alphabet.style == Style::Fixed { charset::FIXED_WIDTH as f32 * UNIT / advance } else { 1.0 };
             Some(Drawn { cell: cell.scaled_x(fixed.min(1.0)), advance: advance * fixed.min(1.0) })
         };
         let slash = |ink: &Bounds| [(ink.left - 0.5, ink.bottom + 1.0), (ink.right + 0.5, ink.top - 1.0)];
@@ -809,14 +818,15 @@ pub fn is_wide(c: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::P;
 
     /// A sheet where every glyph is a plain block, as tall as a letter.
     fn sheet() -> Sheet {
         let mut sheet = Sheet::blank();
         for c in ('a'..='z').chain('A'..='Z') {
-            let glyph = charset::glyph(c, Style::Proportional).unwrap();
+            let glyph = P.glyph(c).unwrap();
             let top = if c.is_uppercase() || "bdfhklt".contains(c) { 5.0 } else { 15.0 };
-            let right = charset::width(glyph) as f32 * UNIT - 2.0;
+            let right = P.edition.width(glyph) as f32 * UNIT - 2.0;
             let mut cell = Cell::empty();
             cell.stroke(&[(2.0, (top + 42.0) / 2.0), (right, (top + 42.0) / 2.0)], 42.0 - top);
             if matches!(c, 'i' | 'j') {
@@ -828,7 +838,7 @@ mod tests {
     }
 
     fn draw(c: char) -> Drawn {
-        Composer { sheet: &sheet(), style: Style::Proportional }.draw(c).unwrap_or_else(|| panic!("{c} not drawn"))
+        Composer { sheet: &sheet(), alphabet: P }.draw(c).unwrap_or_else(|| panic!("{c} not drawn"))
     }
 
     /// Whether a blank row separates the accent from the letter.
@@ -849,8 +859,7 @@ mod tests {
 
     #[test]
     fn accents_sit_above_the_letter() {
-        let (plain, accented) =
-            (Composer { sheet: &sheet(), style: Style::Proportional }.letter('e').unwrap(), draw('é'));
+        let (plain, accented) = (Composer { sheet: &sheet(), alphabet: P }.letter('e').unwrap(), draw('é'));
         let (before, after) = (plain.cell.bounds().unwrap(), accented.cell.bounds().unwrap());
         assert!(after.top < before.top - 6.0 && after.bottom == before.bottom);
         assert_eq!(accented.width(), 20.0);
@@ -868,14 +877,12 @@ mod tests {
     #[test]
     fn glyphs_fit_their_slot() {
         let drawn = draw('é');
-        for (slot, room) in [(190, 30.0), (100, 25.5), (280, 48.0)] {
-            let ink = drawn.fitted(slot).bounds().unwrap();
-            assert!(ink.right <= room, "slot {slot}: {ink:?}");
+        for (width, room) in [(20, 30.0), (17, 25.5), (32, 48.0)] {
+            let ink = drawn.fitted(width).bounds().unwrap();
+            assert!(ink.right <= room, "{width}: {ink:?}");
         }
-        assert_eq!(centred(&drawn.fitted(100), 100).bounds(), drawn.fitted(100).bounds());
-        assert_eq!(
-            centred(&drawn.fitted(190), 190).bounds().unwrap().left,
-            drawn.fitted(190).bounds().unwrap().left + 9.0
-        );
+        assert!(is_centred(190) && !is_centred(100));
+        let cell = drawn.fitted(20);
+        assert_eq!(centred(&cell, 20).bounds().unwrap().left, cell.bounds().unwrap().left + 9.0);
     }
 }

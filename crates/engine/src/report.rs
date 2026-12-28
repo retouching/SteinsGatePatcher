@@ -101,6 +101,8 @@ pub enum ProblemKind {
     BadPicture(String),
     /// This version of the game has another picture in the place of the one that was translated.
     PictureChanged(String),
+    /// The translation was made from another version of the game, where the pieces of this picture have other places.
+    PictureOfAnotherVersion(String),
     /// The translated words only fit in the picture with letters too small to read. They are too long
     /// by this percentage.
     WordsTooLong(u32),
