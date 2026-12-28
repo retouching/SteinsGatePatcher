@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.1.1 (2026-12-28)
+
+<p align="center"><img src="docs/images/1.1.1/version.webp" width="830" alt="Five Nixie tubes that show 1.1.1."></p>
+
+The list now tells you which language your game should have, before you install a translation.
+
+### For players
+
+- When a translation was made from another language than the one of your game, the list has a warning under it, for example **Better with the game in Japanese**. You see it as soon as the program opens.
+- You can still install the translation. The program asks you to confirm when you click **Install**.
+
+The [guide for players](docs/playing.md#the-language-of-the-game) explains how to change the language of your game.
+
 ## 1.1.0 (2026-12-28)
 
 <p align="center"><img src="docs/images/1.1.0/version.webp" width="830" alt="Five Nixie tubes that show 1.1.0."></p>
