@@ -389,3 +389,34 @@ fn a_new_translation_says_what_it_starts_from() {
         assert_eq!(shows(&window, &Language::English.starts_from(edition)), 1);
     }
 }
+
+/// The files are those of the game in English, and the window is told that it is in another language.
+#[test]
+fn a_translation_made_from_another_language_asks_before_the_installation() {
+    let bench = Bench::new();
+    let translation = testing::translation(&bench.folder, "Esperanto", SCENE);
+    let mut window = open(bench.app(Language::English, vec![translation.path]), USUAL, true);
+    settle(&mut window);
+    let has_another_language =
+        |window: &mut Harness<'_, App>| window.state_mut().found.as_mut().unwrap().edition = Some(Edition::Japanese);
+    assert_eq!(shows(&window, "Français · version\u{a0}1 · from English"), 1);
+
+    has_another_language(&mut window);
+    click(&mut window, "Install");
+    assert_eq!(shows(&window, &Language::English.other_language_help(Edition::English, Edition::Japanese)), 1);
+    click(&mut window, "Cancel");
+    settle(&mut window);
+    assert!(window.state().dialog.is_none() && matches!(window.state().state(), State::Original));
+
+    click(&mut window, "Install");
+    click(&mut window, "Continue");
+    settle(&mut window);
+    assert!(window.state().dialog.is_none() && matches!(window.state().state(), State::Translated(_)));
+
+    // The next versions of the same translation do not ask again.
+    has_another_language(&mut window);
+    let ctx = window.ctx.clone();
+    window.state_mut().act(&ctx, Action::Install);
+    assert!(window.state().dialog.is_none() && window.state().work().is_some());
+    settle(&mut window);
+}

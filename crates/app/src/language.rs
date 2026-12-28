@@ -145,6 +145,8 @@ texts! {
     copy_list: "Copy the list", "Copier la liste";
     list_copied: "List copied", "Liste copiée";
     edit: "Edit the texts", "Modifier les textes";
+    other_language: "Your game is in another language", "Votre jeu est dans une autre langue";
+    go_on: "Continue", "Continuer";
     other_draft: "You already have a draft", "Vous avez déjà un brouillon";
     open_draft: "Open my draft", "Ouvrir mon brouillon";
     start_from_file: "Start from the file", "Partir du fichier";
@@ -343,6 +345,19 @@ impl Language {
             (English, _) => format!("from {name}"),
             (French, Edition::English) => format!("depuis l’{name}"),
             (French, _) => format!("depuis le {name}"),
+        }
+    }
+
+    /// Warns that a translation was made from another version of the game than the installed one.
+    pub fn other_language_help(self, wanted: Edition, found: Edition) -> String {
+        let (from, [wanted, found]) = (self.from(wanted), [wanted, found].map(|edition| self.edition(edition)));
+        match self {
+            English => format!(
+                "This translation was made {from}, and your game is in {found}. It works, but a few texts may stay in {found}. To have them all, first choose {wanted} in the properties of the game in Steam."
+            ),
+            French => format!(
+                "Cette traduction est faite {from}, et votre jeu est en {found}. Elle fonctionne, mais quelques textes peuvent rester en {found}. Pour les avoir tous, choisissez d’abord {wanted} dans les propriétés du jeu sur Steam."
+            ),
         }
     }
 
@@ -1559,6 +1574,7 @@ mod tests {
             French.no_picture_in("a"),
             French.note(Section::Tips, "a"),
             French.texts_of("a"),
+            French.other_language_help(Edition::Japanese, Edition::English),
             French.starts_from(Edition::English),
             French.starts_from(Edition::SimplifiedChinese),
         ];

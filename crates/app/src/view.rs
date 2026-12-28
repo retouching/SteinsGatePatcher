@@ -12,7 +12,7 @@ use eframe::egui::{
     RectAlign, Response, RichText, Role, ScrollArea, Sense, Stroke, StrokeKind, TextStyle, TextWrapMode, Ui, UiBuilder,
     Vec2, WidgetText, lerp, pos2, vec2,
 };
-use sgp_engine::{Edition, Error, Info, Location, Problem, Report, State};
+use sgp_engine::{Error, Info, Location, Problem, Report, State};
 
 use crate::app::{self, Action, App, Notice, compare, is_same, is_same_version};
 use crate::button::{self, Button};
@@ -541,9 +541,8 @@ impl View<'_> {
         ui.spacing_mut().item_spacing.y = 5.0;
         let problems =
             self.app.report(location).and_then(|report| report.as_ref().ok()).map(|report| &report.problems[..]);
-        let mut facts = vec![language::own_name(&info.language).to_owned(), t.version(&info.version)];
-        // Nearly all of them come from English.
-        facts.extend((info.edition != Edition::English).then(|| t.from(info.edition)));
+        let mut facts =
+            vec![language::own_name(&info.language).to_owned(), t.version(&info.version), t.from(info.edition)];
         facts.extend((!info.authors.is_empty()).then(|| t.by(&info.authors)));
         let mut room = ui.available_width();
         if let Some(problems) = problems.filter(|problems| !problems.is_empty()) {

@@ -27,6 +27,8 @@ use crate::update::{self, Failure, Update};
 pub enum Action {
     Select(Location),
     Install,
+    /// Installs a translation that was made from another language than the one of the game.
+    InstallAnyway(Location, Info),
     Restore,
     /// Stops the work in progress.
     Cancel,
@@ -637,6 +639,12 @@ impl App {
         !is_waiting && !self.stale && self.to_check().is_none()
     }
 
+    fn install(&mut self, translation: Location, info: Info) {
+        if let Some(game) = self.game().cloned() {
+            self.ask(Job::Install(game, translation, info));
+        }
+    }
+
     pub fn act(&mut self, ctx: &Context, action: Action) {
         match action {
             Action::Select(translation) => {
@@ -649,10 +657,18 @@ impl App {
             }
             Action::Install => {
                 let selection = self.selection().map(|(location, info)| (location.clone(), info.clone()));
-                if let (Some(game), Some((translation, info))) = (self.game().cloned(), selection) {
-                    self.ask(Job::Install(game, translation, info));
+                let Some((translation, info)) = selection else { return };
+                // Whoever has this translation in the game has already answered.
+                let is_known =
+                    matches!(self.state(), State::Translated(installed) if is_same(&info, &installed.translation));
+                match self.edition().filter(|&game| !is_known && game != info.edition) {
+                    Some(game) => {
+                        self.open_dialog(ctx, Dialog::OtherLanguage { translation: (translation, info), game });
+                    }
+                    None => self.install(translation, info),
                 }
             }
+            Action::InstallAnyway(translation, info) => self.install(translation, info),
             Action::Restore => {
                 if let Some(game) = self.game().cloned() {
                     self.ask(Job::Restore(game));

@@ -106,6 +106,10 @@ impl Terminal {
         if let Some(reason) = why_nothing(t, &report) {
             return Err(reason.to_owned());
         }
+        let found = game.edition().map_err(|error| self.error(&location, &error))?;
+        if found != info.edition {
+            self.console.warn(&t.other_language_help(info.edition, found));
+        }
         self.console.step(t.installing_in_the_game());
         let config = &self.config;
         let end = self.console.follow(|progress| {
@@ -133,7 +137,8 @@ impl Terminal {
         }
         let (location, info) = found.remove(0);
         let info = info.map_err(|error| self.error(&location, &error))?;
-        self.console.done(&format!("{}, {}", info.name, self.t.version(&info.version)));
+        let (version, from) = (self.t.version(&info.version), self.t.from(info.edition));
+        self.console.done(&format!("{}, {version}, {from}", info.name));
         Ok((location, info))
     }
 

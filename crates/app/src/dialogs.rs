@@ -32,6 +32,8 @@ pub enum Dialog {
     New(Form),
     /// Someone wants to change the texts of a file, and has a draft that comes from another version.
     OtherDraft { draft: (Location, Info), file: (Location, Info) },
+    /// A translation to install, which was made from another language than the one of the game.
+    OtherLanguage { translation: (Location, Info), game: Edition },
     /// What `patch.toml` says about the translation of the studio.
     Details(Form),
     /// What the translators write for themselves. The studio has it.
@@ -191,6 +193,7 @@ pub fn show(
             show_form(ui, t, form, None, actions)
         }
         (Dialog::OtherDraft { draft, file }, _) => show_other_draft(ui, t, draft, file, actions),
+        (Dialog::OtherLanguage { translation, game }, _) => show_other_language(ui, t, translation, *game, actions),
         (Dialog::Details(form), Some(studio)) => show_form(ui, t, form, Some(studio), actions),
         (Dialog::Notes, Some(studio)) => show_notes(ui, t, studio),
         (Dialog::Agent, Some(studio)) => show_agent(ui, t, studio.folder()),
@@ -437,6 +440,27 @@ fn show_other_draft(
         actions.push(Action::Unpack(file.clone(), info.clone()));
     }
     answer.is_none() && !opens_the_draft
+}
+
+/// Whether to install a translation in a game that has another language than the one that it was made from.
+fn show_other_language(
+    ui: &Ui,
+    t: Language,
+    (location, info): &(Location, Info),
+    game: Edition,
+    actions: &mut Vec<Action>,
+) -> bool {
+    let content = |ui: &mut Ui| {
+        ui.set_width(ui.available_width());
+        ui.add(Label::new(theme::body(t.other_language_help(info.edition, game))).wrap());
+        None
+    };
+    let answers = (Button::new(t.cancel()), Some(Button::main(t.go_on())));
+    let answer = dialog(ui, ("other language", t.other_language()), NARROW, content, |_| {}, answers);
+    if answer == Some(Answer::Main) {
+        actions.push(Action::InstallAnyway(location.clone(), info.clone()));
+    }
+    answer.is_none()
 }
 
 /// What to do when the window closes with texts that cannot be saved.
