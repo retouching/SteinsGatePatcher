@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.1.0 (2026-12-28)
+
+<p align="center"><img src="docs/images/1.1.0/version.webp" width="830" alt="Five Nixie tubes that show 1.1.0."></p>
+
+The game can now be in English, Japanese, Simplified Chinese or Traditional Chinese. A translation made from one of these languages installs on all of them.
+
+### For players
+
+- Keep your game in the language that you like. What is not translated stays in this language.
+- The program shows the language that a translation was made from. When your game is in another one, it warns you, and you choose **Continue** or **Cancel**.
+- The translations that you already have still work, and they now install on the other languages too.
+
+### For translators
+
+- You can start from the Japanese or the Chinese texts. Choose this language in Steam, then create your draft.
+- A draft keeps its language: the studio opens it only with this version of the game. Your players can have any of them.
+- The versions do not always cut the dialogues in the same way. When two of your texts are a single one in another version, its players get your sentence once both are translated.
+- Seven pictures of the game are not laid out in the same way in every language. If you replaced one of them, some players get the usual picture with your words. The [page about the texts](docs/texts.md) names them.
+
+### Good to know
+
+- Up to 52 words of the glossary stay in the language of the game, when the version that the translation was made from does not have them.
+- Version 1.0 of the program cannot install a translation made from Japanese or Chinese. It asks for an update.
+
+The [guide for players](docs/playing.md#the-language-of-the-game) and the [guide for translators](docs/translating.md#choose-the-language-that-you-start-from) have the details.
+
 ## 1.0.1 (2026-12-26)
 
 <p align="center"><img src="docs/images/1.0.1/version.webp" width="830" alt="Five Nixie tubes that show 1.0.1."></p>
