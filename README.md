@@ -25,11 +25,11 @@ You need a translation. It is a `.sgpatch` file, and this project does not inclu
 1. Click **Choose a .sgpatch file…** and open it. For the next ones, use **Add**.
 2. Click **Install**, then start the game.
 
-<p align="center"><img src="docs/images/window.webp" width="830" alt="The window of SteinsGatePatcher before an installation. A French translation is selected. 1 marks the Add button, 2 marks the Install button."></p>
+<p align="center"><img src="docs/images/window.webp" width="830" alt="The window of SteinsGatePatcher before an installation. A French translation is selected. Under it, a Brazilian one has a warning: Better with the game in Japanese. 1 marks the Add button, 2 marks the Install button."></p>
 
 The program finds the game in your Steam libraries. After the installation, the tubes show how much of the game is translated. `0.571046` means 57%, and the rest stays in the language of the game.
 
-A translation works with the game in any of its languages, whichever one it was made from.
+A translation works with the game in any of its languages. When it was made from another language than the one of your game, the list warns you, like **Better with the game in Japanese** in the picture: a few texts may stay in the language of your game. You can install it anyway, the program only asks you to confirm. The guide explains [how to change the language of the game](docs/playing.md#the-language-of-the-game).
 
 **Restore the original** puts the game back exactly as it was. The program never touches your saves.
 

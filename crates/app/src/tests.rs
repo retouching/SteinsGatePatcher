@@ -1136,6 +1136,7 @@ fn pictures() -> Vec<Picture> {
         still("readme-window", English, USUAL, |app| {
             let found = app.found.as_mut().unwrap();
             found.translations.truncate(2);
+            found.translations[1].1.as_mut().unwrap().edition = Edition::Japanese;
             found.state = State::Original;
         }),
         still("original-en", English, USUAL, |app| app.found.as_mut().unwrap().state = State::Original),
