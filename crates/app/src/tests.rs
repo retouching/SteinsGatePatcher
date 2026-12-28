@@ -1163,6 +1163,14 @@ fn pictures() -> Vec<Picture> {
             app.selected = Some(file.0.clone());
             app.dialog = Some(Dialog::OtherDraft { draft, file });
         }),
+        still("warnings-fr", French, USUAL, |app| {
+            let found = app.found.as_mut().unwrap();
+            found.state = State::Original;
+            let editions = [Edition::Japanese, Edition::TraditionalChinese];
+            for ((_, info), edition) in found.translations.iter_mut().zip(editions) {
+                info.as_mut().unwrap().edition = edition;
+            }
+        }),
         still("other-language-fr", French, USUAL, |app| {
             let info = Info { edition: Edition::Japanese, ..sample("STEINS;GATE en français", "fr", "0.7") };
             let found = app.found.as_mut().unwrap();

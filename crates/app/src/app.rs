@@ -212,6 +212,13 @@ impl App {
         self.found.as_ref()?.edition
     }
 
+    /// The language of the game, when a translation was made from another one. Whoever has this translation in the game
+    /// knows it already.
+    pub fn other_language(&self, info: &Info) -> Option<Edition> {
+        let is_known = matches!(self.state(), State::Translated(installed) if is_same(info, &installed.translation));
+        self.edition().filter(|&game| !is_known && game != info.edition)
+    }
+
     pub fn state(&self) -> &State {
         self.found.as_ref().map_or(&State::Original, |found| &found.state)
     }
@@ -658,10 +665,7 @@ impl App {
             Action::Install => {
                 let selection = self.selection().map(|(location, info)| (location.clone(), info.clone()));
                 let Some((translation, info)) = selection else { return };
-                // Whoever has this translation in the game has already answered.
-                let is_known =
-                    matches!(self.state(), State::Translated(installed) if is_same(&info, &installed.translation));
-                match self.edition().filter(|&game| !is_known && game != info.edition) {
+                match self.other_language(&info) {
                     Some(game) => {
                         self.open_dialog(ctx, Dialog::OtherLanguage { translation: (translation, info), game });
                     }

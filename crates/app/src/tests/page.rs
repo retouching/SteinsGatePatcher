@@ -400,8 +400,15 @@ fn a_translation_made_from_another_language_asks_before_the_installation() {
     let has_another_language =
         |window: &mut Harness<'_, App>| window.state_mut().found.as_mut().unwrap().edition = Some(Edition::Japanese);
     assert_eq!(shows(&window, "Français · version\u{a0}1 · from English"), 1);
+    // The list says it before anyone clicks on something.
+    let warns = |window: &Harness<'_, App>| {
+        window.query_by_label_contains(&Language::English.better_in(Edition::English)).is_some()
+    };
+    assert!(!warns(&window));
 
     has_another_language(&mut window);
+    window.run_steps(2);
+    assert!(warns(&window) && window.state().dialog.is_none());
     click(&mut window, "Install");
     assert_eq!(shows(&window, &Language::English.other_language_help(Edition::English, Edition::Japanese)), 1);
     click(&mut window, "Cancel");
@@ -415,6 +422,8 @@ fn a_translation_made_from_another_language_asks_before_the_installation() {
 
     // The next versions of the same translation do not ask again.
     has_another_language(&mut window);
+    window.run_steps(2);
+    assert!(!warns(&window));
     let ctx = window.ctx.clone();
     window.state_mut().act(&ctx, Action::Install);
     assert!(window.state().dialog.is_none() && window.state().work().is_some());

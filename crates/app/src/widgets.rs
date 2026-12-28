@@ -709,6 +709,8 @@ pub enum Icon {
     Out,
     /// Opens what had no room.
     More,
+    /// Something to know before going on.
+    Warning,
     /// The parts of the studio.
     Talk,
     Menus,
@@ -799,6 +801,11 @@ impl Icon {
             Self::Out => {
                 line(&[(-3.5, 3.5), (3.5, -3.5)]);
                 line(&[(-2.0, -3.5), (3.5, -3.5), (3.5, 2.0)]);
+            }
+            Self::Warning => {
+                line(&[(0.0, -5.5), (6.0, 5.0), (-6.0, 5.0), (0.0, -5.5), (6.0, 5.0)]);
+                line(&[(0.0, -1.8), (0.0, 1.4)]);
+                painter.circle_filled(at(0.0, 3.2), 0.9, color);
             }
             Self::More => {
                 for x in [-6.0, 0.0, 6.0] {

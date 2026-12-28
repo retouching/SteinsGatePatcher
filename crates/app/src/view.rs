@@ -40,6 +40,8 @@ const SHARE: f32 = 0.375;
 const HEADER: f32 = 56.0;
 const ROW: f32 = 54.0;
 const ROW_GAP: f32 = 2.0;
+/// What a warning adds to a line of the list.
+const WARNING: f32 = 20.0;
 /// Height of a line of the title of a translation.
 const TITLE: f32 = 23.0;
 /// Room for the button that closes a message, after its title.
@@ -164,7 +166,11 @@ impl App {
 
     /// Height of what is under the tubes, if the window has it.
     fn height_of_the_case(&self, area: Rect) -> f32 {
-        let list = HEADER + self.translations().len() as f32 * (ROW + ROW_GAP) + 8.0;
+        let height = |(_, info): &(Location, Result<Info, Error>)| {
+            let has_a_warning = info.as_ref().is_ok_and(|info| self.other_language(info).is_some());
+            ROW + ROW_GAP + if has_a_warning { WARNING } else { 0.0 }
+        };
+        let list = HEADER + self.translations().iter().map(height).sum::<f32>() + 8.0;
         Status::of(area).height + list.max(ENOUGH).max(area.height() * 0.45) + FOOTER
     }
 
@@ -474,14 +480,17 @@ impl View<'_> {
     /// What the list says of a translation.
     fn line_about(&self, location: &Location, info: &Result<Info, Error>) -> Line {
         let (app, t) = (self.app, self.t);
-        let about = |info: &Info| format!("{} · {}", language::own_name(&info.language), info.version);
         let line = |text: &str, color, lamp| {
             let mut words = vec![text.to_owned()];
             words.extend(location.is_folder().then(|| t.a_draft().to_owned()));
             let mut others = app.translations().iter().filter_map(|(place, info)| Some((place, info.as_ref().ok()?)));
             let has_a_twin = |info| others.any(|other| are_twins((location, info), other));
             words.extend(info.as_ref().ok().is_some_and(has_a_twin).then(|| location.name()));
-            Line { text: words.join(" · "), color, lamp }
+            Line { text: words.join(" · "), warning: None, color, lamp }
+        };
+        let about = |info: &Info| Line {
+            warning: app.other_language(info).map(|_| t.better_in(info.edition)),
+            ..line(&format!("{} · {}", language::own_name(&info.language), info.version), theme::FAINT, None)
         };
         let info = match info {
             Ok(info) => info,
@@ -494,13 +503,13 @@ impl View<'_> {
                 line(t.is_installing(), theme::FAINT, Some(false))
             }
             // Nothing is whole in the game while it changes.
-            (Some((Job::Install(..) | Job::Restore(_), _)), _) => line(&about(info), theme::FAINT, None),
+            (Some((Job::Install(..) | Job::Restore(_), _)), _) => about(info),
             // Another version of the same translation is not in the game, nor what was written since.
             _ if app.is_in_the_game(location, info) => line(t.installed(), theme::FAINT, Some(true)),
             (_, State::Incomplete(Some(installed))) if is_same_version(info, &installed.translation) => {
                 line(t.is_incomplete(), theme::BAD, Some(false))
             }
-            _ => line(&about(info), theme::FAINT, None),
+            _ => about(info),
         }
     }
 
@@ -799,14 +808,18 @@ fn readable(ui: &mut Ui, text: RichText) {
 /// What the list says of a translation under its name, and its lamp if it has one.
 struct Line {
     text: String,
+    /// What to know before an installation, on a line of its own.
+    warning: Option<String>,
     color: Color32,
     lamp: Option<bool>,
 }
 
 /// One line of the list of translations, and all its words if some of them are cut.
 fn row(ui: &mut Ui, name: &str, line: &Line, is_selected: bool) -> (Response, Option<String>) {
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::CLICK);
-    let words = format!("{name}, {}", line.text);
+    let height = ROW + line.warning.as_ref().map_or(0.0, |_| WARNING);
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::CLICK);
+    let lines = || [name, &line.text].into_iter().chain(line.warning.as_deref()).collect::<Vec<_>>();
+    let words = lines().join(", ");
     widgets::is_an_option(&response, Role::ListBoxOption, &words, is_selected);
     widgets::line_back(ui, &response, is_selected);
     let mut room = rect.width() - 24.0;
@@ -815,12 +828,18 @@ fn row(ui: &mut Ui, name: &str, line: &Line, is_selected: bool) -> (Response, Op
         lamp(ui.painter(), pos2(rect.right() - 20.0, rect.center().y), is_on);
     }
     let mut is_cut = false;
-    for (text, y) in [(theme::strong(name), 18.0), (theme::small(&line.text).color(line.color), 37.0)] {
-        let text = WidgetText::from(text).into_galley(ui, Some(TextWrapMode::Truncate), room, TextStyle::Body);
+    let mut write = |text: RichText, x: f32, y: f32| {
+        let text = WidgetText::from(text).into_galley(ui, Some(TextWrapMode::Truncate), room - x, TextStyle::Body);
         is_cut |= text.elided;
-        ui.painter().galley(rect.min + vec2(12.0, y - text.size().y / 2.0), text, theme::TEXT);
+        ui.painter().galley(rect.min + vec2(12.0 + x, y - text.size().y / 2.0), text, theme::TEXT);
+    };
+    write(theme::strong(name), 0.0, 18.0);
+    write(theme::small(&line.text).color(line.color), 0.0, 37.0);
+    if let Some(warning) = &line.warning {
+        write(theme::small(warning).color(theme::CORE), 20.0, 57.0);
+        Icon::Warning.paint(ui.painter(), rect.min + vec2(19.0, 57.0), theme::HOT);
     }
-    let whole = is_cut.then(|| format!("{name}\n{}", line.text));
+    let whole = is_cut.then(|| lines().join("\n"));
     let response = match &whole {
         Some(words) => response.on_hover_ui(|ui| _ = ui.label(words)),
         None => response,

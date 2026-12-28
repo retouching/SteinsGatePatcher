@@ -39,7 +39,7 @@ If you have several translations, you can put them in a folder named `translatio
 
 ## The language of the game
 
-Steam has STEINS;GATE in English, Japanese, Simplified Chinese and Traditional Chinese. A translator starts from one of them, and you can install the translation on any of them. The program shows which one it was made from. When your game is in another language, it warns you, and you choose **Continue** or **Cancel**. What is not translated stays in the language of your game. So do the words of the glossary that the version of the translator does not have, 52 at most.
+Steam has STEINS;GATE in English, Japanese, Simplified Chinese and Traditional Chinese. A translator starts from one of them, and you can install the translation on any of them. The program shows which one it was made from. When your game is in another language, the list warns you, for example with **Better with the game in Japanese**. You can install the translation anyway: click **Install**, then **Continue**. What is not translated stays in the language of your game. So do the words of the glossary that the version of the translator does not have, 52 at most.
 
 To change the language of your game:
 

@@ -348,6 +348,15 @@ impl Language {
         }
     }
 
+    /// The language that the game should have for a translation, when it has another one.
+    pub fn better_in(self, wanted: Edition) -> String {
+        let wanted = self.edition(wanted);
+        match self {
+            English => format!("Better with the game in {wanted}"),
+            French => format!("Mieux avec le jeu en {wanted}"),
+        }
+    }
+
     /// Warns that a translation was made from another version of the game than the installed one.
     pub fn other_language_help(self, wanted: Edition, found: Edition) -> String {
         let (from, [wanted, found]) = (self.from(wanted), [wanted, found].map(|edition| self.edition(edition)));
@@ -1574,6 +1583,7 @@ mod tests {
             French.no_picture_in("a"),
             French.note(Section::Tips, "a"),
             French.texts_of("a"),
+            French.better_in(Edition::Japanese),
             French.other_language_help(Edition::Japanese, Edition::English),
             French.starts_from(Edition::English),
             French.starts_from(Edition::SimplifiedChinese),
