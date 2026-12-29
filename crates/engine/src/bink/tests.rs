@@ -1,10 +1,11 @@
 use std::fs;
 
 use super::decoder::Decoder;
-use super::maker::{Recipe, brightness};
+use super::maker::{self, Recipe, brightness};
 use super::picture::{Layout, Picture, chroma};
 use super::*;
 use crate::testing::Folder;
+use crate::videos::{Images, Span, follow_surface};
 
 /// Numbers that look random and are always the same.
 struct Dice(u64);
@@ -16,7 +17,8 @@ impl Dice {
     }
 }
 
-const RECIPE: Recipe = Recipe { size: (192, 136), count: 130, keys: &[40, 90], tint: (10, -10), sound: None };
+const RECIPE: Recipe =
+    Recipe { size: (192, 136), count: 130, keys: &[40, 90], tint: (10, -10), has_squares: false, sound: None };
 
 fn heard(at: std::time::Duration) -> bool {
     at.as_millis() % 1000 < 500
@@ -79,6 +81,64 @@ fn goes_to_any_picture() {
     assert_eq!(film.approach(60, Some(&kept)), 21);
     film.go_to(70).unwrap();
     assert_eq!(film.approach(70, None), 0);
+}
+
+#[test]
+fn keeps_pictures_to_go_back() {
+    let folder = Folder::temporary();
+    folder.write("a.bk2", Recipe { count: 2300, keys: &[], ..RECIPE }.make());
+    let path = folder.path.join("a.bk2");
+    let mut film = Film::open(&path).unwrap();
+    // As a search does: the start, what comes after, then groups that go back.
+    let mut look = |number: usize| {
+        let gray = film.gray(number as u32).unwrap();
+        assert_eq!((gray.width, gray.height, gray.pitch), (192, 136, 192));
+        assert_eq!(gray.pixels[136 * 192 - 1], brightness(number), "{number}");
+        film.kept.iter().map(|kept| kept.number().unwrap()).collect::<Vec<_>>()
+    };
+    let kept = look(200);
+    assert_eq!(kept, [0, 64, 128, 192]);
+    (201..210).chain(150..190).chain([64, 60]).for_each(|number| assert_eq!(look(number), kept));
+    // Those that were drawn last stay.
+    let kept = look(2299);
+    assert_eq!((kept.len(), kept[0], kept[31]), (32, 256, 2240));
+    assert_eq!(look(2200), kept);
+    assert_eq!(look(70)[30..], [0, 64]);
+    assert!(film.gray(2300).is_err());
+}
+
+#[test]
+fn the_squares_go_to_the_left() {
+    let folder = Folder::temporary();
+    folder.write("a.bk2", Recipe { count: 45, keys: &[], has_squares: true, ..RECIPE }.make());
+    let mut film = Film::open(&folder.path.join("a.bk2")).unwrap();
+    let mut level = |number: u32, x: usize, y: usize| {
+        let gray = film.gray(number).unwrap();
+        i32::from(gray.pixels[y * gray.pitch + x]) - i32::from(brightness(number as usize))
+    };
+    for (x, y) in [(64, 0), (71, 64), (100, 120), (120, 63)] {
+        let first = level(0, x, y);
+        assert_eq!(first, maker::square(x / 8, y / 8), "{x} {y}");
+        assert_eq!([level(2, x, y), level(3, x - 1, y), level(44, x - 14, y)], [first; 3], "{x} {y}");
+    }
+}
+
+#[test]
+fn what_is_on_a_video_can_be_followed() {
+    let folder = Folder::temporary();
+    let game = crate::testing::game_with_videos(&folder);
+    crate::testing::put_squares_in_a_video(&folder);
+    let movie = crate::Movie::all(&game).into_iter().find(|movie| movie.name == "imv005").unwrap();
+    let mut film = movie.film(crate::Quality::Standard).unwrap();
+    let corners = [[900.0, 300.0], [1500.0, 300.0], [1500.0, 750.0], [900.0, 750.0]];
+    let span = Span { start: 20, first: 0, last: 44, rate: 30.0 };
+    let found = follow_surface(&mut film, span, corners, &crate::Progress::default()).unwrap();
+    assert_eq!((found.first, found.last), (0, 44));
+    for (row, moves) in [(found.path[0], 6.0), (*found.path.last().unwrap(), -8.0)] {
+        for (value, corner) in row.values.iter().zip(corners.as_flattened()).step_by(2) {
+            assert!((value - corner - 15.0 * moves).abs() < 1.0, "{row:?}");
+        }
+    }
 }
 
 #[test]
@@ -234,7 +294,7 @@ fn draws_what_the_rules_say() {
 fn a_damaged_file_never_stops_the_program() {
     let folder = Folder::temporary();
     let path = folder.path.join("a.bk2");
-    let video = Recipe { size: (64, 136), count: 12, keys: &[6], tint: (3, 4), sound: Some(heard) }.make();
+    let video = Recipe { size: (64, 136), count: 12, keys: &[6], tint: (3, 4), sound: Some(heard), ..RECIPE }.make();
     let mut dice = Dice(2);
     let mut opened = 0;
     for _ in 0..300 {

@@ -278,19 +278,30 @@ fn common_script() -> Vec<u8> {
     script(&[(0, words(&[&STOP_THE_VIDEO, &reset]))], &[vec![0xFF]])
 }
 
+const SIZES_OF_THE_VIDEOS: [(&str, (u32, u32)); 2] = [("1280x720", (128, 72)), ("1920x1080", (192, 108))];
+
 /// The same game, with two of its videos in both sizes, much smaller than the real ones. `imv005` has 45 pictures and no
 /// sound, `prologue01` has 90 and a tone that is heard half of the time. See [`brightness_of_a_picture`].
 pub fn game_with_videos(folder: &Folder) -> crate::Game {
     let game = make(folder, "I open the door.", &playing(), &[("MACROSYS.SCX", common_script())]);
-    for (quality, size) in [("1280x720", (128, 72)), ("1920x1080", (192, 108))] {
-        let silent = Recipe { size, count: 45, keys: &[], tint: (0, 0), sound: None };
-        let heard =
-            Recipe { size, count: 90, keys: &[60], tint: (10, -10), sound: Some(|at| at.as_millis() % 1000 < 500) };
+    for (quality, size) in SIZES_OF_THE_VIDEOS {
+        let silent = Recipe { size, count: 45, keys: &[], tint: (0, 0), has_squares: false, sound: None };
+        let is_heard = |at: std::time::Duration| at.as_millis() % 1000 < 500;
+        let heard = Recipe { count: 90, keys: &[60], tint: (10, -10), sound: Some(is_heard), ..silent };
         for (name, video) in [("imv005", silent), ("prologue01", heard)] {
             folder.write(&format!("STEINS;GATE/USRDIR/movie/{quality}/{name}.bk2"), video.make());
         }
     }
     game
+}
+
+/// Puts squares in `imv005`, for what follows something. They go to the left by 15 pixels of the screen every three
+/// pictures.
+pub fn put_squares_in_a_video(folder: &Folder) {
+    for (quality, size) in SIZES_OF_THE_VIDEOS {
+        let video = Recipe { size, count: 45, keys: &[], tint: (0, 0), has_squares: true, sound: None };
+        folder.write(&format!("STEINS;GATE/USRDIR/movie/{quality}/imv005.bk2"), video.make());
+    }
 }
 
 /// The level of light of a picture in the videos of the small game. It tells its number.

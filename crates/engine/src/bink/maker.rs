@@ -1,5 +1,6 @@
 //! Makes small videos for the tests, in the format of those of the game. Each picture is brighter than the one before
-//! and made from it, so its brightness tells its number. The sound is a tone that comes and goes.
+//! and made from it, so its brightness tells its number. It can have squares that go to the left, for what follows them.
+//! The sound is a tone that comes and goes.
 
 use std::ops::Range;
 use std::time::Duration;
@@ -13,6 +14,8 @@ const BLOCK: u32 = 1920;
 /// Brightness of the first picture, and of the last one before it starts again.
 const DARKEST: i32 = 16;
 const STEPS: usize = 100;
+/// Pictures between two moves of the squares.
+const PAUSE: usize = 3;
 
 /// What the video is like.
 pub(crate) struct Recipe<'a> {
@@ -22,6 +25,8 @@ pub(crate) struct Recipe<'a> {
     pub keys: &'a [usize],
     /// The levels of blue and of red of the pictures, from -64 to 63.
     pub tint: (i32, i32),
+    /// Squares of eight pixels, which go one pixel to the left every `PAUSE` pictures.
+    pub has_squares: bool,
     /// Whether something is heard at some time, if there is a sound.
     pub sound: Option<fn(Duration) -> bool>,
 }
@@ -29,6 +34,12 @@ pub(crate) struct Recipe<'a> {
 /// Brightness of a picture of these videos.
 pub(crate) fn brightness(number: usize) -> u8 {
     (DARKEST + 2 * (number % STEPS) as i32) as u8
+}
+
+/// How much brighter a square is than the darkest ones.
+pub(super) fn square(column: usize, row: usize) -> i32 {
+    // Not the same thing twice in what someone follows.
+    2 * ((column * 37 + row * 91 + column * column * row * 13) % 47) as i32
 }
 
 /// Writes bits, the first one lowest.
@@ -49,22 +60,28 @@ impl Bits {
         }
     }
 
-    /// The average of the first block of a plane, compared with what is expected there. The others are the same.
+    /// The averages of the blocks of a plane, compared with what is expected there.
+    fn averages(&mut self, steps: &[i32]) {
+        let is_sent = steps.iter().any(|&step| step != 0);
+        self.put(is_sent.into(), 1);
+        for &step in steps.iter().take(if is_sent { steps.len() } else { 0 }) {
+            let size = step.unsigned_abs();
+            if size <= 3 {
+                self.put((1 << size) - 1, size as usize + 1);
+            } else {
+                let more = (size - 2).ilog2() as usize;
+                self.put((1 << (more + 3)) - 1, more + 4);
+                self.put(size - 2 - (1 << more), more);
+            }
+            if size > 0 {
+                self.put(u32::from(step < 0), 1);
+            }
+        }
+    }
+
+    /// The same thing when all the blocks have the average of the first one.
     fn average(&mut self, step: i32, blocks: usize) {
-        self.put(u32::from(step != 0), 1);
-        if step == 0 {
-            return;
-        }
-        let size = step.unsigned_abs();
-        if size <= 3 {
-            self.put((1 << size) - 1, size as usize + 1);
-        } else {
-            let more = (size - 2).ilog2() as usize;
-            self.put((1 << (more + 3)) - 1, more + 4);
-            self.put(size - 2 - (1 << more), more);
-        }
-        self.put(u32::from(step < 0), 1);
-        self.put(0, blocks - 1);
+        self.averages(&[&[step][..], &vec![0; blocks - 1]].concat());
     }
 
     fn align(&mut self) {
@@ -119,16 +136,26 @@ impl Recipe<'_> {
         // Four rows or more make two slices.
         let slices = if rows < 4 { vec![rows] } else { vec![rows.div_ceil(2), rows / 2] };
         let level = |number: usize| i32::from(brightness(number));
+        let mut first = 0;
         let strings = slices.into_iter().map(|rows| {
             let mut bits = Bits::default();
+            let top = first;
+            first += rows;
             for place in 0..rows * columns {
                 let is_first = place == 0;
                 if self.is_key(number) {
                     // The usual quantiser, then the averages of the three planes. Gray is expected at the start.
                     bits.put(1, 1);
-                    for (step, blocks) in [((level(number) - 128) / 2, 16), (self.tint.1, 4), (self.tint.0, 4)] {
+                    bits.put(1, 1);
+                    if self.has_squares {
+                        let (column, row) = (place % columns, place / columns);
+                        bits.averages(&squares(level(number), (column as usize, row as usize), top as usize));
+                    } else {
+                        bits.average(if is_first { (level(number) - 128) / 2 } else { 0 }, 16);
+                    }
+                    for step in [self.tint.1, self.tint.0] {
                         bits.put(1, 1);
-                        bits.average(if is_first { step } else { 0 }, blocks);
+                        bits.average(if is_first { step } else { 0 }, 4);
                     }
                 } else {
                     // What it is: the second choice at the start of a row, then the last one again.
@@ -137,8 +164,12 @@ impl Recipe<'_> {
                     } else {
                         bits.put(1, 1);
                     }
-                    // One movement, of nothing across and down, then the usual quantiser.
-                    bits.put(0b1111, 4);
+                    // One movement across, the same everywhere, and nothing down. Then the usual quantiser.
+                    bits.put(1, 1);
+                    let moves = self.has_squares && number.is_multiple_of(PAUSE) && is_first;
+                    let (movement, length) = if moves { (0x0c, 5) } else { (1, 1) };
+                    bits.put(movement, length);
+                    bits.put(0b11, 2);
                     bits.put(1, 1);
                     bits.average((level(number) - level(number - 1)) / 2, 16);
                     // Nothing for the colors.
@@ -152,6 +183,32 @@ impl Recipe<'_> {
         let second = if strings.len() > 1 { 8 + strings[0].len() as u32 } else { 0 };
         [&FLAGS.to_le_bytes()[..], &second.to_le_bytes(), &strings.concat()].concat()
     }
+}
+
+/// What the averages of a part of a picture with squares add to what is expected, in the order of the file.
+fn squares(level: i32, (column, row): (usize, usize), top: usize) -> [i32; 16] {
+    let value = |x: usize, y: usize| (level + square(x, 4 * top + y)) / 2;
+    std::array::from_fn(|block| {
+        let (x, y) = (4 * column + block / 4 % 2 * 2 + block % 2, 4 * row + block / 8 * 2 + block / 2 % 2);
+        let limited = |value: i32, by: &[i32]| value.clamp(*by.iter().min().unwrap(), *by.iter().max().unwrap());
+        let expected = match (x > 0, y > 0) {
+            (true, true) => {
+                let (above, left, corner) = (value(x, y - 1), value(x - 1, y), value(x - 1, y - 1));
+                limited(above + left - corner, &[above, left, corner])
+            }
+            (false, true) => {
+                let (above, next) = (value(x, y - 1), value(x + 1, y - 1));
+                limited(2 * above - next, &[above, next])
+            }
+            (true, false) if x % 2 == 0 => {
+                let (left, below) = (value(x - 1, y), value(x - 1, y + 1));
+                limited(2 * left - below, &[left, below])
+            }
+            (true, false) => value(x - 1, y),
+            (false, false) => 64,
+        };
+        value(x, y) - expected
+    })
 }
 
 /// Blocks of sound that come before a picture.

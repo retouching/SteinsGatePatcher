@@ -1,6 +1,7 @@
 //! The pictures of a video, one after the other or one alone. Each one is made from the one before, except the key
 //! pictures. These can be minutes apart: whoever jumps a lot keeps some pictures on the way, to start from them.
 
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
 use super::decoder::Decoder;
@@ -9,12 +10,16 @@ use super::{Fault, Header, Video, open, pixels};
 use crate::canvas::Canvas;
 use crate::error::Result;
 use crate::image::{Area, Image};
+use crate::videos::{Gray, Images};
 
 /// Where a thumbnail is looked for: one picture out of `STEP`, among the first ones.
 const STEP: usize = 15;
 const FIRST_ONES: usize = 600;
 /// How far the levels of a picture are from their average, when there is something to see. Most often: 40 to 80.
 const CONTRAST: f64 = 40.0;
+/// One picture out of `GAP` is kept when they are asked in any order, and no more than `MOST_KEPT`.
+const GAP: usize = 64;
+const MOST_KEPT: usize = 32;
 
 /// A video that is open to draw its pictures.
 pub struct Film {
@@ -25,6 +30,8 @@ pub struct Film {
     data: Vec<u8>,
     still: Still,
     next: Picture,
+    /// Pictures to start from when someone goes back, the last ones that were drawn at the end.
+    pub(super) kept: VecDeque<Still>,
 }
 
 /// A picture as the next one needs it.
@@ -57,7 +64,8 @@ impl Film {
         let video = open(path)?;
         let decoder = Decoder::new(video.header.setup);
         let still = Still { number: None, picture: decoder.blank(), is_damaged: false };
-        Ok(Self { path: path.to_owned(), next: decoder.blank(), data: Vec::new(), video, decoder, still })
+        let (next, data, kept) = (decoder.blank(), Vec::new(), VecDeque::new());
+        Ok(Self { path: path.to_owned(), video, decoder, data, still, next, kept })
     }
 
     /// Draws each picture with several threads, for someone who waits for it.
@@ -155,6 +163,31 @@ impl Film {
             canvas.lay(&reducer.finish());
         }
         Ok(canvas.finish())
+    }
+}
+
+/// To follow something, which goes back in the video by groups of pictures.
+impl Images for Film {
+    fn gray(&mut self, number: u32) -> Result<Gray<'_>> {
+        let number = number as usize;
+        if number >= self.header().count() {
+            return Err(Fault::Bad("it has no such picture").of(&self.path));
+        }
+        let mut kept = std::mem::take(&mut self.kept);
+        let closest = kept.iter().filter(|kept| kept.number <= Some(number)).max_by_key(|kept| kept.number);
+        for _ in 0..self.approach(number, closest) {
+            self.advance()?;
+            let here = self.still.number;
+            if here.is_some_and(|here| here.is_multiple_of(GAP)) && kept.iter().all(|kept| kept.number != here) {
+                if kept.len() == MOST_KEPT {
+                    kept.pop_front();
+                }
+                kept.push_back(self.still.clone());
+            }
+        }
+        self.kept = kept;
+        let (width, height, picture) = (self.header().width(), self.header().height(), &self.still.picture);
+        Ok(Gray { width, height, pitch: picture.pitch[0], pixels: &picture.planes[0] })
     }
 }
 
