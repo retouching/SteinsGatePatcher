@@ -240,9 +240,10 @@ impl Window {
         let slow = egui::emath::easing::cubic_out;
         let away = ctx.animate_bool_with_time_and_easing(id.with("away"), is_open, 0.45, slow);
         let seen = ctx.animate_bool_with_time(id.with("seen"), self.textures.has_the_game(), 0.3);
-        let mouse = ui.input(|input| input.pointer.hover_pos());
+        let (mouse, time) = ui.input(|input| (input.pointer.hover_pos(), input.stable_dt));
         let wanted = mouse.map_or(self.lean, |at| (at - stage.at(0.0, 0.0)) / SIZE * 2.0 - Vec2::splat(1.0));
-        self.lean += (wanted - self.lean) * 0.12;
+        // As fast on every screen, whatever its number of images each second.
+        self.lean += (wanted - self.lean) * (1.0 - (-7.7 * time).exp());
         if (wanted - self.lean).length() > 0.004 && !is_open {
             ctx.request_repaint();
         }
