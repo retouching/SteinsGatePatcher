@@ -3,6 +3,7 @@
 mod draw;
 mod follow;
 mod keys;
+mod settings;
 mod sound;
 mod zoom;
 
