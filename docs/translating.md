@@ -75,6 +75,8 @@ To draw a picture yourself, choose it there and click **Save as a PNG**. Draw yo
 
 Click **Images** next to the times to count in images. The end is then the last image where the line shows. In the game, a line can come one image too early or too late.
 
+The wheel goes along the sound, and Ctrl + wheel zooms on it. The **⋯** next to the volume slows the video down, hides the wave, the spectrogram or your texts, and lists every shortcut. These are the ones you need most:
+
 | Key | What it does |
 |---|---|
 | Space, or Ctrl + Space in a text | Plays, or stops |
