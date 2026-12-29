@@ -154,6 +154,7 @@ The game has no text above its videos, but it has backgrounds. `GameLines::read`
 | `pixels` | From the planes to RGBA |
 | `film` | One picture after the other, or one alone, or a thumbnail. Also the `Images` of a search, which goes backward: it keeps a `Still` every 64 pictures |
 | `sound`, `samples` | The packets of the sound, and all of them in memory |
+| `trace` | What a sound looks like: its wave, its spectrum as an `Image`, and where something starts to be heard |
 | `maker` | Small videos for the tests |
 
 `movies` has the list of `Game.exe`, since the scripts call a video by its place in it, from 0. `imv049` is in the list, but no version of the game has its file. Each video has two files, for a screen of 720 or 1080 lines (`Quality`). They can differ by a picture, so what goes with a video is placed by its time, not by the number of a picture. The case of their names changes with the language of the game. When one of the two is missing, the other one is read.
@@ -213,7 +214,7 @@ A file of the game is only replaced by renaming a complete file over it. A file 
 |---|---|
 | `app` | The state of the window. `Action`s are the only way to change it |
 | `view` | Draws the state and returns the actions |
-| `studio` | The state of the studio. Its submodules draw it: `view` (bar, screen), `parts` (Dialogue, Menus…), `sets` (chapters and scenes), `menus` and `pictures` with their `cards`, `texts` |
+| `studio` | The state of the studio. Its submodules draw it: `view` (bar, screen), `parts` (Dialogue, Menus…), `sets` (chapters and scenes), `menus` and `pictures` with their `cards`, `texts`, `videos` |
 | `studio/viewer`, `studio/gallery` | A thread that draws the screen, the cards and the thumbnails, and what is known of each picture |
 | `studio/watch` | A thread that looks at the files of the translation |
 | `dialogs` | What opens in the middle of the window |
@@ -229,7 +230,7 @@ A file of the game is only replaced by renaming a complete file over it. A file 
 | `mcp` | The tools for agents |
 | `cli`, `console` | The commands `pack` and `install`, and the lines that they write |
 | `discord` | What Discord shows of the studio. `studio/activity` says what it is |
-| `player` | Plays a video of the game. No page uses it |
+| `player` | Plays a video of the game, for the studio |
 | `card` | The audio outputs of the computer |
 
 The window does not repaint when nothing moves, and `tests/rest.rs` checks it. The tubes are drawn once by threads, then shown as textures. When the system asks for less motion, `theme::calm` stops the animations.
@@ -255,6 +256,28 @@ A picture with words has the name of its screen, from `SCREENS` in `language.rs`
 In a narrow list, the name and the marks of what is left to look at come before the translated share. A narrow card says its state in fewer words. Words that are cut, or left out, are in a tooltip.
 
 The bright orange belongs to the tubes, the bars, what is translated or installed, and the next thing to click. Red is for problems. Each state also has its own shape. The tubes are weak when the installation is incomplete, and while a dialog is open.
+
+### Videos of the studio
+
+`studio/videos` has a `Reel` for each video of the game: its lines, those that are chosen, what is wrong in them and what can be undone. The video that is open is the `Booth`: its player and all that is drawn from it. It is only there while the page shows it. Leaving the page drops it, so the video stops and the audio output is free.
+
+| Submodule | Role |
+|---|---|
+| `list`, `lines` | The list of the videos, and the lines of one of them |
+| `page`, `line` | The picture and the heights of what is under it, then the line that is open: its times, its text, its buttons |
+| `bar`, `options`, `hearing` | The playback with its keys, what shows and how fast, the volume and the output |
+| `panel`, `style`, `place` | What **Style** and **Place** open |
+| `screen` | The words on the picture, which someone drags and turns |
+| `timeline` | The sound along the lines: moments, images, zoom, and what the mouse holds there |
+| `reel`, `edit` | The changes of the lines |
+| `overlay`, `sound`, `strip`, `scout` | What threads draw or read: the lines over the picture, the sound, the images one by one, the length and the thumbnail of each video |
+| `worker` | A thread that does what it was asked last |
+
+- Every change goes through `Studio::change_lines`, with what it is about: those that follow each other about the same thing are undone together. The ends of a line that someone moves go to the start of an image
+- A line changes its text with `Line::set_look`, `set_pos` and the others, which write the tags. What the page has no control for, such as `track`, `surface`, `keys` or the shapes, shows and stays as it is
+- The sound comes second by second, and only what shows is drawn: `Trace` asks for tiles of ten seconds of the spectrum. In a page that is too low, the sound gives its place to the picture
+- `Strip` draws small images with a film of its own. It starts from the pictures that the player keeps (`Player::shelf`)
+- `Language::shortcuts_of_the_videos` lists the keys by hand: change it with them
 
 ### Controls
 
@@ -311,6 +334,7 @@ Windows gives the TLS, the certificates and the proxy. On Linux they are in the 
 - The output is the clock while it plays: it says when each sample is heard, and the pictures follow. The clock of the computer takes over when the output is lost, or silent for 0.3 seconds, and the next output joins the video where it is. So a video never stops for its sound. When it starts, it waits one second at most for its output
 - An output is opened when the video plays, and let go 3 seconds after a pause. A lost one is opened again at once, then every second
 - `Player::set_output` takes the `Output::id` of `Cards::outputs`, or nothing for the usual output. When the chosen one is not there, the sound goes to the usual one, `is_elsewhere` is true, and the player looks for the chosen one every second
+- `Player::sound` is the whole sound, to draw it. `Player::shelf` lends the pictures that are kept, to someone who draws others with a film of their own
 - `silence` says why nothing is heard. `Language::silence` has the words
 - Each card has a number in its `Plug`: one that was replaced gets no more samples
 - Only `SPEEDS` other than 1 go through the pieces of `voice`. At 1, the samples are those of the video

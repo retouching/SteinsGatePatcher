@@ -25,6 +25,7 @@ The window is tested with egui_kittest: `Bench` opens it on the small game, find
 | `files` | A file, its draft and the game when their texts are not the same |
 | `studio` | The studio when a folder moves, a disk refuses, or someone else writes |
 | `drawings` | The drawings that replace a picture of the game, none of which is ever lost |
+| `videos` | The page of the videos: playback, lines, style, place, what is dragged on the picture, and files that change outside. `videos/sound` drags the lines along the sound |
 | `buttons` | One look for all the buttons, on each page, in each dialog, in both languages and in narrow windows |
 | `sizes` | Words that are whole and that nothing covers, from the smallest window to a large screen |
 | `keyboard` | Tab, the arrows, Escape and the menus, without a mouse |
@@ -34,7 +35,7 @@ The window is tested with egui_kittest: `Bench` opens it on the small game, find
 
 `pictures()` lists the states of the window and `visit_the_studio` goes through those of the studio. `buttons` and `sizes` use both: a new page that is in them is tested too. `settle` waits for the work of the window, `wait_for_the_studio` for its drawings, and `let_it_look` for the next look at the files.
 
-`player/tests.rs` plays the small videos with outputs that are plugged in and taken away, and checks that the clock never stops. `card/pulse/tests.rs` has a sound server that is a thread. No test plays on the outputs of the computer, and none covers `card/windows.rs`: listen to a video on Windows after a change there, and change the usual output while it plays.
+`player/tests.rs` plays the small videos with outputs that are plugged in and taken away, and checks that the clock never stops. `card/pulse/tests.rs` has a sound server that is a thread. `card/desk.rs` is a card of the tests with the outputs that they give it: `Bench` has one. No test plays on the outputs of the computer, and none covers `card/windows.rs`: listen to a video on Windows after a change there, and change the usual output while it plays.
 
 `mcp/tests.rs` is an agent that translates the small game, and `mcp/tests/videos.rs` one that writes lines on its videos. There, `every_setting_goes_through_the_tools` fails when `KEYS` has a setting that its line does not use. `crates/app/tests/program.rs` starts the program itself and talks to it. `crates/app/tests/release.rs` compares the version with the links of the README and with the changelog. `crates/app/tests/licenses.rs` looks for each library in the list of the licenses.
 
