@@ -17,6 +17,7 @@ A draft is a folder with these files:
 | `text/interface.po` | Messages, menus, chapter titles |
 | `text/pictures.po` | Words drawn in the pictures: title screen, options, help |
 | `text/launcher.po` | The launcher: its first page, and the settings of the screen and of the controller |
+| `videos/` | The lines that you add to the videos: one file per video |
 | `images/` | Your pictures, in the place of those of the game |
 | `font/` | Fonts for the letters that the game does not have |
 | `notes.md` | Notes for the translators |
@@ -97,6 +98,59 @@ When you replace a picture in the studio, it remembers which version of the orig
 
 `CLEARLIST`, `CONFIG`, `DATA01`, `FONT`, `FONT2`, `MOVMENU` and `MUSIC`, in `images/system`, are not laid out in the same way in every language of the game. When you replace one of them, only the players whose game has the same one get yours. The others get the words of `pictures.po` on their own picture.
 
+## Videos
+
+The videos of the game never change. A translation adds lines over them, in `videos/<name>.toml`. The same file works with the game in any of its languages. A video without a line has no file.
+
+```toml
+[[line]]
+from = 4.07
+to = 8.15
+text = "The first words"
+
+[[line]]
+from = 10.2
+to = 13.4
+text = "{pos 960 200}{box #000000}At the top, on a black box"
+fade = [0.3, 0.5]
+review = true
+```
+
+Times are in seconds, and places on a screen of 1920 × 1080, whatever the size of the video is. The last lines of the file show above the others.
+
+| Setting | Content |
+|---|---|
+| `from`, `to` | When the line comes, and when it is gone |
+| `text` | Its words, with tags. `\n` starts a new row: the program never breaks a long one |
+| `review` | `true`: the game does not show it until you accept it |
+| `only` | The languages of the game that show it, such as `["english"]` or `["japanese", "simplified-chinese"]`. Without it, all of them |
+| `fade` | Seconds for the words to come, then to go |
+| `fade_box` | `true`: the box and the shapes fade too |
+| `draw` | Shapes under the words |
+| `[line.track]`, `[line.surface]` | What the line follows in the video |
+| `[[line.key]]` | What changes in the line at a precise time |
+
+The studio writes the last three, because they have many numbers.
+
+At the top of the file, `place = [960, 1000]` is where the words without `{pos}` go.
+
+These tags are only for the videos:
+
+| Tag | Meaning |
+|---|---|
+| `{pos 960 200}` | Middle of the bottom of the words |
+| `{rot 12}` `{rot 0 12}` | Turned by 12 degrees, or turning from 0 to 12 |
+| `{box #ffffff}` `{box}` | A box behind the words, of this color or black |
+| `{edge #000000}` `{edge none}` | Edge of the letters |
+| `{size 40}…{/size}` | Size of the letters. The usual one is 54 |
+| `{color #ffd24a}…{/color}` | Color of the letters |
+| `{b}…{/b}` `{i}…{/i}` | Bold, italics |
+| `{{` | A real `{` |
+
+The English and the Chinese versions already have subtitles in some videos, such as the prologue. They are part of the picture. Put your lines somewhere else, or cover them with a `{box}`.
+
+Eight videos can have lines that the game does not show yet: `ar`, `imv001`, `imv036`, `imv043`, `imv050`, `imv051`, `op2` and `title`. The gallery of the game does not show any line.
+
 ## patch.toml
 
 This is what players see in their list:
@@ -111,7 +165,7 @@ description = "The prologue and the first three chapters."
 website = "https://example.org/steins-gate-pt"
 ```
 
-- `format` is `1` for a translation of the English version, and `2` for the others.
+- `format` is `1` for a translation of the English version, and `2` for the others. In the file for the players, it is `3` when some videos have lines, so that the older versions of the program ask for an update.
 - `game_language` is the version of the game that you translate from: `japanese`, `simplified-chinese` or `traditional-chinese`. The program writes it when it creates the draft. Without it, the version is the English one.
 - `name` and `language` must stay the same from one version to the next: this is how an update is recognized.
 - `language` is a code like `fr`, `pt-BR` or `zh-Hant`.
