@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
 
-use super::{Answer, Refusal, Server, pictures, texts, translation};
+use super::{Answer, Refusal, Server, pictures, texts, translation, videos};
 
 pub struct Tool {
     pub name: &'static str,
@@ -55,6 +55,7 @@ const fn optional(name: &'static str, kind: Kind, description: &'static str) -> 
 const FILE: Field =
     needed("file", Kind::Text, "Name of the file, such as names or story/00-prologue/SG00_01. SG00_01 is enough.");
 const PICTURE: Field = needed("name", Kind::Text, "Name of the picture, such as system/CONFIG.");
+
 const LANGUAGE: &str = "Code of its language, such as fr or pt-BR.";
 const AUTHORS: &str = "Names separated by commas.";
 
@@ -208,6 +209,14 @@ pub const TOOLS: &[Tool] = &[
         effect: Effect::Replaces,
         fields: &[PICTURE],
         run: pictures::restore_picture,
+    },
+    Tool {
+        name: "list_videos",
+        title: "List the videos",
+        description: "Lists the videos of the game with their length, and the lines that the translation adds to them. Many have nothing to read: the user decides which ones need lines.",
+        effect: Effect::None,
+        fields: &[],
+        run: videos::list_videos,
     },
     Tool {
         name: "write_notes",

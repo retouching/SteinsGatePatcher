@@ -7,6 +7,7 @@ mod tests;
 mod texts;
 mod tools;
 mod translation;
+mod videos;
 
 use std::io::{BufRead, ErrorKind, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind};

@@ -8,7 +8,7 @@ use sgp_engine::{
 
 use super::texts::{Count, readable};
 use super::tools::Arguments;
-use super::{Answer, ENGLISH, Refusal, Server, full_path, said};
+use super::{Answer, ENGLISH, Refusal, Server, full_path, said, videos};
 use crate::dialogs::Form;
 use crate::launcher::LAUNCHER;
 use crate::task;
@@ -93,6 +93,7 @@ fn write_progress(out: &mut String, project: &Project) {
             let _ = writeln!(out, "`list_files` with the state {state} says where these {count} are.");
         }
     }
+    videos::write_status(out, project);
     for document in project.documents() {
         if let Err(Refusal(reason)) = readable(document) {
             let _ = writeln!(out, "! {reason}");

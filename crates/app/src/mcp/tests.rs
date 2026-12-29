@@ -1,5 +1,7 @@
 //! An agent that translates the small game.
 
+mod videos;
+
 use std::fs;
 
 use serde_json::{Value, json};
