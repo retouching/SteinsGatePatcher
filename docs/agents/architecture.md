@@ -95,7 +95,6 @@ A picture with translated words is the official one with a few parts in the plac
 ### Lines of the videos
 
 A video has one file, `videos/<name>.toml`, for all the versions of the game. The documentation of `videos.rs` has its format. Times are in seconds and places on a screen of 1920 × 1080, because the number of images and their size change from one version to another.
-A video has one file, `videos/<name>.toml`, for all the versions of the game. The documentation of `videos.rs` has its format. Times are in seconds and places on a screen of 1920 × 1080, because the number of images and their size change from one version to another. The agents are the only ones that use this module.
 
 | Submodule | Role |
 |---|---|
