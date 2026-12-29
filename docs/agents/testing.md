@@ -11,7 +11,7 @@
 
 The tests that need the game find it like the program does, or in `$STEINSGATE_DIR`. The game can be in any of its four languages, and each one is worth a run. `docs/example/` is only checked with the English one. `takes_the_translations_of_the_other_versions` gives the installed version all the texts of the three others. When a translation is installed there, they read the official archives that the program kept. They only write in temporary folders, on copies. The tests of the window never look for this game.
 
-`testing.rs` makes a very small game (one scene, one font, a few pictures) for the tests of both crates. `game_with_a_phone` adds mails, words of the glossary, a page of the forums, the messages of the system and an official launcher. It is behind the feature `testing`, which also adds the picture `system/SIGN` to the table of the captions.
+`testing.rs` makes a very small game (one scene, one font, a few pictures) for the tests of both crates. `game_with_a_phone` adds mails, words of the glossary, a page of the forums, the messages of the system and an official launcher. `game_with_videos` adds two videos, one of them with a sound: each picture is brighter than the one before, so `brightness_of_a_picture` tells which one is shown. It is behind the feature `testing`, which also adds the picture `system/SIGN` to the table of the captions.
 
 The window is tested with egui_kittest: `Bench` opens it on the small game, finds the buttons by their accessible name and clicks them. A text that is only painted has no such name.
 

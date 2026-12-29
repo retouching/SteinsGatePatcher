@@ -31,6 +31,7 @@
 | `scene`, `letters`, `screen`, `canvas` | Draws what the game shows for a text or a picture |
 | `menus` | The screens outside of the scenes: which pictures and which texts they show, and where. One submodule for each part of the game |
 | `videos` | The lines that a translation adds to the videos: their files, what is wrong in them, and what shows at each moment |
+| `bink` | Reads a video: its pictures (`Film`), its sound (`Sound`). See [Videos](#videos) |
 | `report`, `progress` | What the window shows after and during the work |
 
 An installation goes through `Patch::prepare` (read the translation, check it, plan the letters), then writes the archives. `check` stops after the first part. `check_whole`, for the agents, also reads the pictures to their end: only their first bytes are known otherwise, except those of the captions.
@@ -116,6 +117,27 @@ A video has one file, `videos/<name>.toml`, for all the versions of the game. Th
 A fade is only for the words, unless the line has `fade_box`: a box that covers something in the video must stay opaque. The words on a surface are drawn flat, blurred, then put on it. Their box stays sharp, and is wider by 1.5 times the blur. Without blur, the outlines go straight to their place on the image.
 
 The four pixels around a drawing have its color without any opacity. The game mixes the pixels when it enlarges an image, and the edges would get gray.
+
+### Videos
+
+`bink` reads the Bink 2 files of the game, revision `KB2j`, and refuses the other revisions: only this one was compared with what the library of the game draws.
+
+| Submodule | Role |
+|---|---|
+| `file` | The header, and the packets of each picture: the sound, then the picture |
+| `decoder` | The planes of a picture, from its packet and the picture before |
+| `plain` | The same rules without any speed. The tests compare `decoder` with it |
+| `pixels` | From the planes to RGBA |
+| `film` | One picture after the other, or one alone, or a thumbnail |
+| `sound`, `samples` | The packets of the sound, and all of them in memory |
+| `maker` | Small videos for the tests |
+
+`decoder`, `picture`, `plain`, `file`, `sound` and `tables` come from binkr, by another author: they keep their notice and the GPL 3, which goes with the AGPL of the program.
+
+- A picture is made from the one before, except the key pictures. In the longest videos, these are minutes apart: going to a picture can mean drawing thousands of others. `Film::approach` takes the shortest way, also from a `Still` that someone kept
+- A picture that cannot be read leaves the one before, and `Still::is_damaged` stays true until the next key picture. A sound that cannot be read is silent where it is. Neither is an error: only a file that cannot be opened or read is
+- `Film::in_a_hurry` draws with several threads, for someone who waits for the picture. Without it, a picture takes one thread, and less work in all
+- `Sound` keeps 16-bit samples, second by second. `Loading::read_on` reads one second more, in the thread of whoever wants it, and the others can listen to the start meanwhile
 
 ### What is read again
 

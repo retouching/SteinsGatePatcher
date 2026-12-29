@@ -4,6 +4,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use crate::bink::maker::{self, Recipe};
 use crate::charset::{Alphabet, Style};
 use crate::edition::Edition;
 use crate::format;
@@ -249,6 +250,26 @@ pub fn says(game: &crate::Game, words: &str) -> bool {
 /// A folder that looks like the game, with one scene, one font and one picture.
 pub fn game(folder: &Folder) -> crate::Game {
     make(folder, "I open the door.", &[])
+}
+
+/// The same game, with two of its videos in both sizes, much smaller than the real ones. `imv005` has 45 pictures and no
+/// sound, `prologue01` has 90 and a tone that is heard half of the time. See [`brightness_of_a_picture`].
+pub fn game_with_videos(folder: &Folder) -> crate::Game {
+    let game = game(folder);
+    for (quality, size) in [("1280x720", (128, 72)), ("1920x1080", (192, 108))] {
+        let silent = Recipe { size, count: 45, keys: &[], tint: (0, 0), sound: None };
+        let heard =
+            Recipe { size, count: 90, keys: &[60], tint: (10, -10), sound: Some(|at| at.as_millis() % 1000 < 500) };
+        for (name, video) in [("imv005", silent), ("prologue01", heard)] {
+            folder.write(&format!("STEINS;GATE/USRDIR/movie/{quality}/{name}.bk2"), video.make());
+        }
+    }
+    game
+}
+
+/// The level of light of a picture in the videos of the small game. It tells its number.
+pub fn brightness_of_a_picture(number: usize) -> u8 {
+    maker::brightness(number)
 }
 
 /// The same game, whose second text is another one.

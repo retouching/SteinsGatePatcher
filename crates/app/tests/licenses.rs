@@ -1,5 +1,6 @@
-//! The program gives the license of each library that is in it.
+//! The program gives the license of each library that is in it, and of the code that comes from others.
 
+use std::fs;
 use std::path::Path;
 use std::process::Command;
 
@@ -28,4 +29,26 @@ fn look_for_the_libraries_of(program: &str) {
     assert!(libraries.len() > 100, "{lines}");
     let missing: Vec<_> = libraries.iter().filter(|library| !listed.contains(&library.as_str())).collect();
     assert!(missing.is_empty(), "run scripts/licenses.py: {missing:?}");
+}
+
+#[test]
+fn the_code_of_others_is_in_the_list() {
+    let list = include_str!("../assets/licenses.txt");
+    let mut folders = vec![Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_owned()];
+    let mut files = 0;
+    while let Some(folder) = folders.pop() {
+        for path in fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().path()) {
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                let code = fs::read_to_string(&path).unwrap();
+                // Only the files that others wrote say whose they are.
+                for notice in code.lines().filter_map(|line| line.strip_prefix("// Copyright ")) {
+                    assert!(list.contains(&format!("\n    Copyright {notice}\n")), "run scripts/licenses.py: {path:?}");
+                    files += 1;
+                }
+            }
+        }
+    }
+    assert!(files > 0);
 }

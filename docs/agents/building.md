@@ -29,6 +29,8 @@ Without `SGP_LAUNCHER`, the program leaves the launcher of the game in its place
 
 The program shows the licenses of its libraries and of those of the launcher, from `crates/app/assets/licenses.txt`. After a change in `Cargo.lock`, a test fails until `scripts/licenses.py` writes this file again. It needs Python 3.
 
+The code of others that is in the repository is in this file too. `COPIED`, in the script, has its name, its license and its folder: the text of the license is there, in `LICENSE`, and each file that comes from someone else starts with their notice. A test looks for these notices.
+
 ## Icon
 
 `crates/app/assets/icon/`: `icon-1024.png` is the master, `icon.png` is the icon of the window, `icon.ico` goes in the Windows program. The sizes up to 32 of `icon.ico` are cropped closer to stay readable. So is `icon.png`, which the desktops show at these sizes.

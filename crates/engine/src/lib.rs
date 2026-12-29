@@ -1,5 +1,6 @@
 //! Reads the STEINS;GATE files, builds and installs translations.
 
+pub mod bink;
 mod bridge;
 mod canvas;
 mod captions;

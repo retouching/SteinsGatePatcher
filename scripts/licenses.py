@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Writes crates/app/assets/licenses.txt: the libraries that the program is made of, and their licenses.
+"""Writes crates/app/assets/licenses.txt: the libraries and the code of others that the program is made of, and their
+licenses.
 
 Run it when a test says that the file is out of date. It needs cargo, which gives the files of the libraries.
 """
@@ -36,6 +37,11 @@ LICENSES = {
         "This is the Community Data License Agreement",
         None,
     ),
+    "GPL-3.0-only": (
+        "GNU General Public License, version 3",
+        "GNU GENERAL PUBLIC LICENSE Version 3, 29 June 2007",
+        "end of terms and conditions",
+    ),
 }
 # What tells apart those that start with the same words.
 MARKS = {
@@ -46,6 +52,9 @@ MARKS = {
 RIVALS = {"MIT": ["BSL-1.0"], "MIT-0": ["MIT", "BSL-1.0"], "BSD-2-Clause": ["BSD-3-Clause"]}
 # A library that says whose work it is at the top of each file of its code, next to these words of the license.
 IN_THE_CODE = {"ring": {"Apache-2.0": "Licensed under the Apache License", "ISC": "Permission to use, copy, modify"}}
+# Code of others that is in this repository, where cargo does not see it: the folder has a file for the license, and each
+# file of code says whose it is.
+COPIED = [("binkr-core 0.5.0, binkr-audio 0.5.0", "GPL-3.0-only", "crates/engine/src/bink")]
 # It is in every program written in Rust, and in no list of libraries.
 STANDARD_LIBRARY = ("the standard library of Rust", ("Copyright (c) The Rust Project Contributors",))
 
@@ -98,6 +107,13 @@ def authors_of_the_code(package, license):
                 years[re.sub(r"[ */]+$", "", author)].update(re.findall(r"\d{4}", start))
     spans = {author: "-".join(sorted({min(found), max(found)})) for author, found in years.items()}
     return "\n".join(f"Copyright {spans[author]} {author}" for author in sorted(spans))
+
+
+def authors_of_the_copy(folder, license):
+    """The notices at the top of the files of a folder that have this license."""
+    texts = [path.read_text(encoding="utf-8") for path in sorted((ROOT / folder).glob("*.rs"))]
+    texts = [text for text in texts if text.startswith(f"// SPDX-License-Identifier: {license}\n")]
+    return tuple(dict.fromkeys(line for text in texts for line in re.findall(r"^// (Copyright .+)", text, re.MULTILINE)))
 
 
 def plain(text):
@@ -161,6 +177,11 @@ def main():
                 works[key][notices(package, [above, *about])].append(name)
             else:
                 alone.append((license, name, notices(package, about)))
+    for name, license, folder in COPIED:
+        words = body(license, (ROOT / folder / "LICENSE").read_text(encoding="utf-8"))
+        key = (license, plain(words))
+        texts.setdefault(key, words)
+        works[key][authors_of_the_copy(folder, license)].append(name)
     name, notice = STANDARD_LIBRARY
     alone.append(("MIT", name, notice))
     for license, name, notice in alone:
