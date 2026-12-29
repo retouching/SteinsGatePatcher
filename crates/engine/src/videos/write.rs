@@ -1,6 +1,6 @@
 //! Writes back only what changed in the file of a video. The regions that nobody changed are copied as they are.
 
-use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table, TableLike, Value};
+use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, RawString, Table, TableLike, Value};
 
 use super::file::{BOM, KEYS, LINE, PLACE, Region, Source};
 use super::line::{Form, Key, Line, Row, Shape, ShapeKey, Surface, Track};
@@ -372,21 +372,26 @@ impl<'l> List<'l> {
     }
 
     fn remove(&mut self, at: usize, left: &mut String) {
-        let above = |decor: &toml_edit::Decor| {
-            decor.prefix().and_then(|prefix| prefix.as_str()).unwrap_or("").trim_end().to_owned()
-        };
+        let words = |text: Option<&RawString>| text.and_then(RawString::as_str).unwrap_or("").to_owned();
+        let above = |decor: &toml_edit::Decor| words(decor.prefix()).trim_end().to_owned();
         match self {
             Self::Tables(tables) => left.push_str(&detached(&above(tables.remove(at).decor()))),
             Self::Values(array) => {
-                let comment = above(array.remove(at).decor());
-                if !comment.contains('#') {
+                let value = array.remove(at);
+                let comments = above(value.decor()) + words(value.decor().suffix()).trim_end();
+                if !comments.contains('#') {
                     return;
                 }
+                // What follows a comment is on another row, or in it.
+                let after = |text: String| {
+                    let is_apart = text.trim_start_matches([' ', '\t']).starts_with(['\r', '\n', '#']);
+                    [&*comments, if is_apart { "" } else { "\n" }, &text].concat()
+                };
                 if let Some(next) = array.get_mut(at) {
-                    let changed = comment + next.decor().prefix().and_then(|prefix| prefix.as_str()).unwrap_or("");
+                    let changed = after(words(next.decor().prefix()));
                     next.decor_mut().set_prefix(changed);
                 } else {
-                    let changed = comment + array.trailing().as_str().unwrap_or("");
+                    let changed = after(words(Some(array.trailing())));
                     array.set_trailing(changed);
                 }
             }
@@ -453,7 +458,9 @@ pub fn write(video: &Video) -> Result<Option<String>> {
     if is_alone && without_place(source).trim().is_empty() {
         return Ok(None);
     }
-    let mut out = Output { text: head(video)?, next: Some(0), newline: newline(&source.text) };
+    let mut out = Output { text: String::new(), next: None, newline: newline(&source.text) };
+    out.push(&head(video)?, None);
+    out.next = Some(0);
     for entry in &video.entries {
         let Some(origin) = &entry.origin else {
             out.push(&entry.line.written(), None);
@@ -875,5 +882,27 @@ mod tests {
         let keys: Vec<_> = video.entries[0].issues.iter().map(|issue| issue.key).collect();
         assert_eq!(keys, ["review"]);
         assert_eq!(written(&video), text.replace("\"end\"", "3").replace("\"#fff\" }", "\"#fff\", turn = 5 }"));
+    }
+
+    #[test]
+    fn a_comment_does_not_hide_the_end_of_a_list() {
+        let text = "[[line]]\nfrom = 1\nto = 2\ntext = \"a\"\ndraw = [\n  \
+                    { shape = \"rect\", at = [1, 2], size = [3, 4], color = \"#fff\" }, # white\n  \
+                    { shape = \"rect\", at = [2, 3], size = [3, 4], color = \"#000\" }\n]\n";
+        let mut video = video(text);
+        assert_eq!(video.accepted(Edition::English).count(), 1);
+        let mut line = video.line(0).clone();
+        line.remove_shape(1);
+        video.set(0, line);
+        let written = written(&video);
+        assert_eq!(self::video(&written).accepted(Edition::English).count(), 1, "{written}");
+    }
+
+    #[test]
+    fn a_new_place_has_the_ends_of_rows_of_the_file() {
+        let mut video = video("[[line]]\r\nfrom = 1\r\nto = 2\r\n");
+        video.set_place([960.0, 900.0]);
+        let text = written(&video);
+        assert!(!text.replace("\r\n", "").contains('\n'), "{text:?}");
     }
 }
