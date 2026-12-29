@@ -170,7 +170,6 @@ pub fn check_png(data: &[u8]) -> Result<(), String> {
 }
 
 /// Reads a whole picture, whatever its format.
-#[cfg(test)]
 pub fn decode(data: &[u8]) -> Result<Image, String> {
     let mut source = Source::new(Cursor::new(data))?;
     source.part(source.area())

@@ -45,6 +45,13 @@ impl Game {
         self.root.join("USRDIR").join(format!("{name}.mpk"))
     }
 
+    /// A file of an archive, as it is in the game now.
+    pub fn file(&self, archive: &str, name: &str) -> Result<Vec<u8>> {
+        let mut archive = Archive::open(&self.archive(archive))?;
+        let entry = archive.find_named(name)?;
+        archive.read(entry)
+    }
+
     /// Which version of the game Steam installed. A translation that took its place does not change the answer.
     pub fn edition(&self) -> Result<Edition> {
         let mut scripts = Archive::open(&official(self, SCRIPTS)?)?;

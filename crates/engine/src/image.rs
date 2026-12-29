@@ -2,7 +2,7 @@
 
 use std::convert::Infallible;
 
-use crate::format::encode_png;
+use crate::format::{self, encode_png};
 
 /// Red, green, blue and opacity.
 pub type Pixel = [u8; 4];
@@ -69,6 +69,11 @@ pub struct Image {
 impl Image {
     pub fn filled(width: usize, height: usize, color: Pixel) -> Self {
         Self { width, height, pixels: color.repeat(width * height) }
+    }
+
+    /// Reads a PNG file, or a texture of the game.
+    pub fn decode(data: &[u8]) -> Result<Self, String> {
+        format::decode(data)
     }
 
     pub fn to_png(&self) -> Vec<u8> {

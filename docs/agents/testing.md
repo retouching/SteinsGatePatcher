@@ -6,6 +6,7 @@
 | `cargo test -p sgp-engine -- --include-ignored` | Also reads the installed game: every script, archive and text goes through a round trip, a full translation is installed on a copy, and `docs/example/` is checked |
 | `cargo test -p steins-gate-patcher pictures_of_the_window -- --ignored` | Draws the window in each of its states, as PNG files to look at |
 | `cargo test -p steins-gate-patcher pictures_of_the_studio -- --ignored` | The same for the studio, with the installed game and a copy of the translation of `$SGP_TRANSLATION` |
+| `cargo test -p sgp-launcher pictures_of_the_launcher -- --ignored` | Draws each page of the launcher in each language, with the pictures of the game of `$STEINSGATE_DIR` |
 
 The tests that need the game find it like the program does, or in `$STEINSGATE_DIR`. The game can be in any of its four languages, and each one is worth a run. `docs/example/` is only checked with the English one. `takes_the_translations_of_the_other_versions` gives the installed version all the texts of the three others. When a translation is installed there, they read the official archives that the program kept. They only write in temporary folders, on copies. The tests of the window never look for this game.
 

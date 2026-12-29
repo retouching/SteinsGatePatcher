@@ -8,6 +8,7 @@ A desktop program for Windows and Linux. It installs a fan translation into STEI
 |---|---|
 | `crates/engine` | `sgp-engine`: game files, translations, installation. No window, no network |
 | `crates/app` | `steins-gate-patcher`, program `SteinsGatePatcher`: the window, made with egui |
+| `crates/launcher` | `sgp-launcher`, program `Launcher`: the one that starts the game, in the language of the translation |
 | `docs/example/` | The translation that translators copy. Tests read it |
 | `README.md`, `docs/*.md` | For players and translators |
 | `scripts/` | What prepares and presents a release |

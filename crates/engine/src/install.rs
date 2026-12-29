@@ -27,7 +27,7 @@ use crate::snapshot::modified;
 use crate::translation::{Info, Location};
 use serde::{Deserialize, Serialize};
 
-const FOLDER: &str = "SteinsGatePatcher";
+pub(crate) const FOLDER: &str = "SteinsGatePatcher";
 const ORIGINAL: &str = "original";
 const NEW: &str = "new";
 const RECORD: &str = "installed.toml";

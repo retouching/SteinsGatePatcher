@@ -180,6 +180,33 @@ There are two alphabets, and a string of the English version uses only one:
 | Glossary page | 8586 units in all, the longest official one |
 | Message board | 938 or 1346 units, depending on the page |
 
+## Settings
+
+`Launcher.exe` writes them and `Game.exe` reads them when it starts. Numbers are little-endian, on 4 bytes.
+
+`config.dat` has 108 bytes:
+
+| Offset | Content |
+|---|---|
+| 0 | 4 bytes, always 0 |
+| 4 | Number of the controller, as `{B7ADDFE0-25D6-11F0-8001-444553540000}`, or zeros in this form |
+| 44, 48 | Width and height of the window: 1024 × 576, 1280 × 720 or 1920 × 1080 |
+| 52 | 1 for the full screen, 0 for the window |
+| 56 | Rank of the size: 0, 1 or 2 |
+| 60, 64 | Place of the window. The game writes it |
+| 68 | 1 for the videos in standard quality, 0 for the high one |
+| 72 | Unknown |
+
+The buttons of a controller are in a file of 40 bytes that has its number for name:
+
+| Offset | Content |
+|---|---|
+| 4 | 1 for the set XINPUT of the official launcher, 0 for buttons that the player chose |
+| 8 | One byte for each action: the number of its button, or 255 |
+| 19 | Unknown |
+
+The actions are, in this order: confirm, cancel, auto, skip, menu, TIPS, skip all, backlog, quick save, zoom out, zoom in. The buttons 0 to 11 are A, B, X, Y, LB, RB, BACK, START, LS, RS, LT and RT.
+
 ## Volume
 
 About 317,000 words: 30,742 texts in 175 scenes, 68 names, 990 texts of mails, 533 of message boards, 455 of the glossary, 214 of the interface.

@@ -25,6 +25,7 @@
 | `patch` | Everything that a translation changes, archive by archive |
 | `install` | Installs, restores, and says what is installed. Also writes the files of the translations |
 | `snapshot` | Tells from sizes and dates whether files changed |
+| `launcher` | The texts of the launcher, in each language of the game and in the one of the translation |
 | `template` | Writes a new folder, from the texts of the game or from a `.sgpatch` |
 | `project` | A translation open in the studio: reads, checks, writes, searches |
 | `scene`, `letters`, `screen`, `canvas` | Draws what the game shows for a text or a picture |
@@ -227,6 +228,30 @@ While the studio is in front, `Presence` tells the Discord of the computer what 
 - The conversation goes through a local socket, or a named pipe on Windows. The program sends nothing on the network, and Discord loads the picture from the repository, at the tag of this version
 - One thread talks, from the opening of the studio until it leaves. It says a change after 4 seconds at least, because Discord takes five of them in 20 seconds. It says the same thing again every 30 seconds, which finds a Discord that was closed or opened meanwhile
 - Discord forgets the activity when the conversation ends, even if the program crashes
+
+## Launcher
+
+`crates/launcher` is a program for Windows, under the name of the one that Steam starts: `Launcher.exe`. It starts `Game.exe mages_sgate`, waits for its end so that Steam counts the time, and changes the settings of the game. It has no text of its own: they are in the engine, in each language of the game, and `SteinsGatePatcher/launcher.toml` has those of the translation, with its name and its authors. `SteinsGatePatcher/launcher-font` is a font for the alphabets that it does not have.
+
+| Module | Role |
+|---|---|
+| `window` | The state of the window, and what the player does |
+| `pages`, `stage` | The three pages at their places, on 1040 × 620 points, and what they are drawn with |
+| `fonts` | A word never has two fonts: when the old ones miss a letter of the translation, the others write everything |
+| `pictures` | The logo, and what comes from the archives of the player: the blueprint and the title of the first screen, and Kurisu |
+| `texts` | The texts of the translation, and those of the game where it has none |
+| `settings` | `config.dat`: the screen, the videos and the number of the controller |
+| `controller` | The buttons, and the controllers that are connected |
+| `game` | Starts the game, follows it, and writes `SteinsGatePatcher/launcher.log`, new each time |
+| `preview` | The window as a picture, for the studio |
+
+- `config.dat` and the files of the buttons are in `My Games/mages_steam/STEINS;GATE/<eng, jpn, zhc or zht>`, next to the saves, which are never read. [game-formats.md](game-formats.md#settings) has their format. What nobody understands in them stays as it is
+- Nothing stops the game from starting: without a picture, a text or a setting, the window goes on, and the log says why
+- Windows can take a second to list what is connected: a thread does it
+- The game knows a controller by the number that DirectInput gave it. It is in the registry, and `hidapi` tells which ones are connected
+- Outside of Windows, it only runs to be tried: `SGP_LAUNCHER_GAME` is the folder of the game, and `SGP_LAUNCHER_SETTINGS` the one of the settings
+
+`crates/launcher/assets/fonts` has two old fonts for Western Europe, and pieces of others. `scripts/launcher-fonts.py` makes these with the letters of the Japanese and Chinese texts: run it when they change.
 
 ## Command line
 
