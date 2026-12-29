@@ -24,6 +24,7 @@ const INSIDE: u8 = 7;
 impl View<'_> {
     pub(in crate::studio) fn video_page(&mut self, ui: &mut Ui, area: Rect) {
         self.studio.videos.open(ui.ctx());
+        self.studio.videos.check_the_mode();
         let note = self.note();
         widgets::announce(ui, "about the video", note.unwrap_or_default(), false);
         let is_large = self.studio.is_large;
@@ -52,7 +53,8 @@ impl View<'_> {
         if !is_large {
             self.menu_of_the_lines(ui);
             let lines = page.with_min_y(sound.bottom() + GAP);
-            within(ui, lines, |ui| self.line_page(ui, lines));
+            let has_tools = self.studio.videos.mode.is_some();
+            within(ui, lines, |ui| if has_tools { self.tools(ui, lines) } else { self.line_page(ui, lines) });
         }
         self.messages(ui, screen.shrink(BEZEL + GAP));
     }
@@ -126,6 +128,6 @@ impl View<'_> {
         if booth.player.is_playing() {
             ctx.request_repaint();
         }
-        self.words_of_the_screen(ui, inner);
+        self.over_the_picture(ui, inner);
     }
 }

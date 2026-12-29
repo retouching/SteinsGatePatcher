@@ -1,14 +1,15 @@
 //! Where the words of a line are on the screen, and how they lean.
 
 use eframe::egui::{
-    Align, Color32, Id, Layout, Rect, RectAlign, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, vec2,
+    Align, Color32, Id, Layout, Rect, RectAlign, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, WidgetInfo, vec2,
 };
 use sgp_engine::Project;
-use sgp_engine::videos::{Line, SCREEN, Spot, Time, Video, What};
+use sgp_engine::videos::{Key, Line, SCREEN, Setting, Spot, Time, Video, What};
 
 use super::Told;
 use super::bar::{Row, at};
-use super::panel::{Asked, apart, value};
+use super::keys::MARKS;
+use super::panel::apart;
 use super::reel::About;
 use crate::button::{self, Button};
 use crate::studio::view::View;
@@ -22,8 +23,9 @@ const TOP: f64 = 80.0;
 /// Where the words end at the bottom of the screen.
 const BOTTOM: f64 = 1000.0;
 /// Width of the panel, and of the small screen where the places are.
-const WIDTH: f32 = 240.0;
-const ANGLE: f32 = 74.0;
+const WIDTH: f32 = 284.0;
+const GRID: f32 = 240.0;
+const FIELD: f32 = 74.0;
 const ARROW: f32 = 16.0;
 /// The words go around this many degrees at most.
 const MOST: f64 = 3600.0;
@@ -32,23 +34,42 @@ pub(super) type Point = [f64; 2];
 
 impl View<'_> {
     pub(super) fn place(&mut self, ui: &mut Ui) {
-        let t = self.t;
+        /// What a high panel leaves of the window.
+        const AROUND: f32 = 40.0;
         self.change_keys(ui);
         ui.spacing_mut().item_spacing.y = 6.0;
         ui.set_width(WIDTH.min(ui.available_width()));
-        let reel = self.studio.videos.current();
-        let Some(line) = reel.current_line().cloned() else { return };
-        let usual = reel.video.place();
-        let place = line.pos().unwrap_or(usual);
-        let before = reel.next(false).map(|line| reel.video.line(line).pos().unwrap_or(usual));
+        ui.set_max_height(ui.ctx().content_rect().height() - AROUND);
+        ScrollArea::vertical().show(ui, |ui| self.places_and_angles(ui));
+    }
+
+    fn places_and_angles(&mut self, ui: &mut Ui) {
+        let t = self.t;
+        let videos = &mut self.studio.videos;
+        let Some((number, line)) = videos.current().current().zip(videos.current().current_line().cloned()) else {
+            return;
+        };
+        let place = videos.place_of(number);
+        let before = videos.current().next(false).map(|before| videos.place_of(before));
 
         let around = around(&line, &self.studio.project);
         let current = (0..9).find(|&cell| is_near(place, place_of(cell, around)));
         if let Some(cell) = self.grid(ui, current) {
             self.put(|line, project| place_of(cell, self::around(line, project)));
         }
-        let words = t.place_or_drag(&t.coordinates(place));
-        ui.label(theme::small_figures(ui, &words, theme::FAINT));
+        let (fields, marks) = self.fields(ui, t.coordinates_of_the_text());
+        for (axis, name) in ["X", "Y"].into_iter().enumerate() {
+            let id = Id::unique(("place of a line", axis));
+            if let Some((at, about)) =
+                self.number(ui, fields[2 * axis], (id, name, t.number_help()), (Some(place[axis]), ""))
+            {
+                let mut place = place;
+                place[axis] = at.clamp(0.0, SCREEN[axis]);
+                self.studio.give(about, |_, _| Key { pos: Some(place), ..Key::default() });
+            }
+        }
+        self.marks(ui, marks, t.place(), &[Setting::Place]);
+        ui.label(theme::small(t.or_drag_the_text()).color(theme::FAINT));
 
         let why = match before {
             None => Some(t.first_line()),
@@ -70,24 +91,43 @@ impl View<'_> {
         }
 
         ui.separator();
-        let (_, row) = ui.allocate_space(vec2(ui.available_width(), button::HEIGHT));
-        widgets::line_of(ui, theme::small(t.angle()), row.left_center(), row.width() - 2.0 * ANGLE - ARROW - 24.0);
-        let mut fields = Row(row.with_min_x(row.right() - 2.0 * ANGLE - ARROW - 12.0));
-        let [first, arrow, last] = [ANGLE, ARROW, ANGLE].map(|width| fields.take(width));
-        Icon::To.paint(ui.painter(), arrow.center(), theme::FAINT);
-        let turn = line.turn();
-        let names = [[t.first_angle(), t.first_angle_help()], [t.last_angle(), t.last_angle_help()]];
-        for (side, (area, words)) in [first, last].into_iter().zip(names).enumerate() {
+        self.angles(ui, number, &line);
+        self.way_through_the_keys(ui, &[Setting::Place, Setting::Angle]);
+    }
+
+    /// How the words lean at the first image and at the last one, or at this image when they have keys.
+    fn angles(&mut self, ui: &mut Ui, number: usize, line: &Line) {
+        let t = self.t;
+        let (fields, marks) = self.fields(ui, t.angle());
+        let turn = self.studio.videos.turn_of(number);
+        let names = if line.keys_of(Setting::Angle).next().is_some() {
+            &[[t.angle(), t.number_help()]][..]
+        } else {
+            Icon::To.paint(ui.painter(), fields[1].center(), theme::FAINT);
+            &[[t.first_angle(), t.first_angle_help()], [t.last_angle(), t.last_angle_help()]]
+        };
+        for (side, &[name, help]) in names.iter().enumerate() {
             let id = Id::unique(("angle of a line", side));
-            let (_, asked) = value(ui, area, id, words, &t.degrees(turn[side]));
-            let (angle, about) = match asked {
-                Some(Asked::Moved(by)) => (Some(turn[side] + f64::from(by)), About::Typing("angle")),
-                Some(Asked::Written(text)) => (t.read_number(text.trim().trim_end_matches('°')), About::Alone),
-                None => continue,
-            };
-            let Some(angle) = angle.map(|angle| angle.clamp(-MOST, MOST)) else { continue };
-            self.studio.change_lines(about, |reel| reel.each(|line| lean(line, side, angle)));
+            if let Some((angle, about)) = self.number(ui, fields[2 * side], (id, name, help), (Some(turn[side]), "°"))
+            {
+                let angle = angle.clamp(-MOST, MOST);
+                let chosen = self.studio.videos.current().chosen().clone();
+                let angles = chosen.into_iter();
+                let angles = angles.map(|line| (line, turned(self.studio.videos.turn_of(line), side, angle))).collect();
+                self.studio.turn_each(about, angles);
+            }
         }
+        self.marks(ui, marks, t.angle(), &[Setting::Angle]);
+    }
+
+    /// The places of two fields after their name, of what is between them, and of the marks of a setting.
+    fn fields(&self, ui: &mut Ui, name: &str) -> ([Rect; 3], Rect) {
+        let (_, row) = ui.allocate_space(vec2(ui.available_width(), button::HEIGHT));
+        let (row, marks) = row.split_left_right_at_x(row.right() - MARKS);
+        let start = (row.right() - 2.0 * FIELD - ARROW - 18.0).max(row.left());
+        widgets::line_of(ui, theme::small(name), row.left_center(), start - row.left());
+        let mut fields = Row(row.with_min_x(start));
+        ([FIELD, ARROW, FIELD].map(|width| fields.take(width)), marks)
     }
 
     /// Puts each of the chosen lines somewhere.
@@ -102,7 +142,9 @@ impl View<'_> {
     /// Nine places on a small screen. Returns the one that someone chooses.
     fn grid(&self, ui: &mut Ui, current: Option<usize>) -> Option<usize> {
         const MARK: [f32; 2] = [22.0, 4.0];
-        let (_, screen) = ui.allocate_space(vec2(ui.available_width(), ui.available_width() * 9.0 / 16.0));
+        let width = ui.available_width().min(GRID);
+        let (_, room) = ui.allocate_space(vec2(ui.available_width(), width * 9.0 / 16.0));
+        let screen = Rect::from_center_size(room.center(), vec2(width, room.height()));
         let edge = Stroke::new(1.0, theme::CASE_EDGE);
         ui.painter().rect(screen, theme::INSIDE, Color32::BLACK, edge, StrokeKind::Outside);
         let id = Id::unique("places of a line");
@@ -144,15 +186,15 @@ impl View<'_> {
         self.keys_of_the_playback(ui);
     }
 
-    /// A button that opens a panel on the line.
+    /// A button that opens a panel on the line. Its `id` does not change with the language of the window.
     pub(super) fn opens(
         &mut self,
         ui: &mut Ui,
         area: Rect,
-        (name, button): (&str, Button<'_>),
+        (id, name, button): (&str, &str, Button<'_>),
         content: impl FnOnce(&mut Self, &mut Ui),
     ) {
-        let button = at(ui, area, name, |ui| ui.add(button));
+        let button = at(ui, area, id, |ui| ui.add(button));
         widgets::panel(&button, name, RectAlign::TOP_START, |ui| {
             // A menu makes everything as wide as it is.
             ui.with_layout(Layout::top_down(Align::Min), |ui| content(self, ui));
@@ -160,14 +202,13 @@ impl View<'_> {
     }
 }
 
-/// Leans the words when the line starts, or when it ends. Words that do not turn still do not.
-fn lean(line: &mut Line, side: usize, angle: f64) {
-    let mut turn = line.turn();
+/// Two angles once the first or the last one is another one. Words that do not turn still do not.
+fn turned(mut turn: [f64; 2], side: usize, angle: f64) -> [f64; 2] {
     if side == 0 && turn[0] == turn[1] {
         turn = [angle; 2];
     }
     turn[side] = angle;
-    line.set_turn(turn);
+    turn
 }
 
 fn is_near(a: Point, b: Point) -> bool {

@@ -10,8 +10,9 @@ use eframe::egui::{
 use sgp_engine::videos::{Line, Time};
 
 use super::Unit;
+use super::keys::{self, diamond};
 use super::lines::what_it_says;
-use super::reel::{About, Reel, Side, moved};
+use super::reel::{About, Reel, Side};
 use super::scout::Facts;
 use crate::card::Silence;
 use crate::studio::Studio;
@@ -45,6 +46,8 @@ const CLOSE: f64 = 64.0;
 const CLOSEST: f64 = 110.0;
 /// How far the mouse is from what it catches, and how far it goes before it moves something.
 const CATCH: f32 = 6.0;
+/// How high the keys of a line are over its bottom.
+const FOOT: f32 = 5.0;
 const STILL: f32 = 3.0;
 /// How far a moment attracts the end of a line, in points.
 const PULL: f64 = 8.0;
@@ -84,6 +87,8 @@ enum Grip {
     Side(Side),
     /// All the lines that are chosen.
     Lines,
+    /// What the line that is open does from one of its images.
+    Key(Time),
 }
 
 /// What the mouse holds.
@@ -103,6 +108,7 @@ enum Under {
     Time,
     Side(usize, Side),
     Line(usize),
+    Key(usize, Time),
 }
 
 /// The parts of the page that it takes.
@@ -325,7 +331,8 @@ impl View<'_> {
         painter.rect_filled(area, theme::INSIDE, BACK);
         self.paint_the_sound(ui, &painter, &parts, scale, &seen);
         self.paint_the_moments(ui, &painter, &parts, scale, (&seen, image));
-        self.paint_the_lines(ui, &painter, &parts, scale, &rows);
+        let on_the_screen = [image, image + 1].map(|image| Time::of_image(image, facts.rate).seconds());
+        self.paint_the_lines(ui, &painter, &parts, (scale, &(on_the_screen[0]..on_the_screen[1])), &rows);
 
         let videos = &self.studio.videos;
         if let Some(from) = videos.marked {
@@ -388,8 +395,8 @@ impl View<'_> {
         let held = timeline.pulled.as_ref().map(|pulled| pulled.grip);
         let cursor = match (held, hovered) {
             (Some(Grip::Side(_)), _) | (None, Some(Under::Side(..))) => Some(CursorIcon::ResizeHorizontal),
-            (Some(Grip::Lines), _) => Some(CursorIcon::Grabbing),
-            (None, Some(Under::Line(_))) => Some(CursorIcon::Grab),
+            (Some(Grip::Lines | Grip::Key(_)), _) => Some(CursorIcon::Grabbing),
+            (None, Some(Under::Line(_) | Under::Key(..))) => Some(CursorIcon::Grab),
             _ => None,
         };
         if let Some(cursor) = cursor {
@@ -403,7 +410,7 @@ impl View<'_> {
             _ => self.studio.leave_the_sound(),
         }
         match hovered {
-            Some(Under::Line(line) | Under::Side(line, _)) if response.secondary_clicked() => {
+            Some(Under::Line(line) | Under::Side(line, _) | Under::Key(line, _)) if response.secondary_clicked() => {
                 self.click_a_line(ui, line, true);
             }
             Some(Under::Time) if response.double_clicked() => {
@@ -534,7 +541,14 @@ impl View<'_> {
         }
     }
 
-    fn paint_the_lines(&self, ui: &Ui, painter: &Painter, parts: &Parts, scale: Scale, rows: &[(usize, usize)]) {
+    fn paint_the_lines(
+        &self,
+        ui: &Ui,
+        painter: &Painter,
+        parts: &Parts,
+        (scale, now): (Scale, &Range<f64>),
+        rows: &[(usize, usize)],
+    ) {
         let (t, reel, area) = (self.t, self.studio.videos.current(), parts.area);
         if let Some(line) = reel.current_line() {
             let [start, end] = [line.from, line.to].map(|at| scale.place(at.seconds()));
@@ -576,6 +590,9 @@ impl View<'_> {
                 let words = theme::small(what_it_says(line, t.only_a_drawing())).color(color);
                 widgets::line_of(ui, words, pos2(left, place.center().y), room);
             }
+            if is_current {
+                paint_the_keys(painter, place, line, scale, now);
+            }
         }
     }
 }
@@ -591,6 +608,10 @@ impl Studio {
             }
             Under::Line(line) => (line, Grip::Lines),
             Under::Side(line, side) => (line, Grip::Side(side)),
+            Under::Key(line, at) => {
+                videos.seek(at.seconds());
+                (line, Grip::Key(at))
+            }
         };
         let reel = &mut videos.reels[videos.current];
         if !matches!(grip, Grip::Place(_)) {
@@ -639,11 +660,16 @@ impl Studio {
                         Side::Start => (attract(line.from).min(reel.on_an_image(shift(line.to, -image))), line.to),
                         Side::End => (line.from, attract(line.to).max(reel.on_an_image(shift(line.from, image)))),
                     };
-                    self.change_lines(about, |reel| {
-                        let mut line = reel.video.line(number).clone();
-                        (line.from, line.to) = (from, to);
-                        reel.video.set(number, line);
-                    });
+                    let mut line = line.clone();
+                    keys::set_times(&mut line, from, to);
+                    self.change_lines(about, |reel| reel.video.set(number, line));
+                }
+                Grip::Key(was) => {
+                    let last = reel.start_of_the_image(Time::new(line.to.seconds() - 0.0015).unwrap_or(line.from));
+                    let at = reel.start_of_the_image(shift(was, by)).clamp(line.from, last.max(line.from));
+                    let line = keys::with_the_key_at(line.clone(), was, at);
+                    videos.seek(at.seconds());
+                    self.change_lines(about, |reel| reel.video.set(number, line));
                 }
                 _ => {
                     let mut start = attract(line.from).seconds();
@@ -659,7 +685,7 @@ impl Studio {
                         for (number, line) in &pulled.lines {
                             let from = reel.on_an_image(shift(line.from, by));
                             let to = reel.on_an_image(shift(line.to, by)).max(shift(from, image));
-                            reel.video.set(*number, moved(line.clone(), from, to));
+                            reel.video.set(*number, reel.moved(line.clone(), from, to));
                         }
                     });
                 }
@@ -676,7 +702,7 @@ impl Studio {
         videos.reels[videos.current].settle();
         match pulled.grip {
             Grip::Place(true) => videos.play_or_pause(),
-            Grip::Place(false) => {}
+            Grip::Place(false) | Grip::Key(_) => {}
             // A click that moves nothing shows the line.
             _ => videos.comes |= !pulled.has_moved,
         }
@@ -704,14 +730,37 @@ fn under(reel: &Reel, parts: &Parts, scale: Scale, rows: &[(usize, usize)], mous
         let [start, end] = ends(number);
         (top..top + LINE).contains(&mouse.y) && (start - CATCH..end + CATCH).contains(&mouse.x)
     };
+    let key = |number: usize, row: usize| {
+        let is_low = mouse.y >= parts.lines + row as f32 * (LINE + GAP) + LINE - 2.0 * FOOT;
+        let away = |at: Time| (scale.place(at.seconds()) - mouse.x).abs();
+        let keys = reel.video.line(number).keys.iter().map(|key| key.at);
+        let near = keys.filter(|&at| is_low && away(at) <= FOOT).min_by(|&a, &b| away(a).total_cmp(&away(b)));
+        near.filter(|_| reel.current() == Some(number)).map(|at| Under::Key(number, at))
+    };
     let current = rows.iter().filter(|(number, _)| Some(*number) == reel.current());
-    let mut found = current.chain(rows).filter(is_there).filter_map(|&(number, _)| {
+    let mut found = current.chain(rows).filter(is_there).filter_map(|&(number, row)| {
         let [start, end] = ends(number);
         // A short line can still be caught by its middle.
         let side = near(number, CATCH.min((end - start) / 4.0) + 1.0);
+        let side = side.or_else(|| key(number, row));
         side.or_else(|| (start..end).contains(&mouse.x).then_some(Under::Line(number)))
     });
     found.next().unwrap_or(Under::Time)
+}
+
+/// Where the line starts to do something else. A value that is held has a square.
+fn paint_the_keys(painter: &Painter, place: Rect, line: &Line, scale: Scale, now: &Range<f64>) {
+    for key in &line.keys {
+        let x = scale.place(key.at.seconds());
+        let area = Rect::from_center_size(pos2(x, place.bottom() - FOOT), vec2(0.0, 0.0));
+        let is_here = now.contains(&key.at.seconds());
+        let color = if is_here { WHITE } else { theme::HOT };
+        if key.hold {
+            painter.rect_filled(area.expand(3.0), 1, color);
+        } else {
+            diamond(painter, area.center(), 4.0, color, true);
+        }
+    }
 }
 
 /// The corners that a fade cuts.

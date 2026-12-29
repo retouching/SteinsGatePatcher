@@ -855,6 +855,18 @@ pub enum Icon {
     Letters,
     /// Goes anywhere.
     Move,
+    /// Draws on the video.
+    Pencil,
+    /// What it draws, and what chooses it.
+    Pointer,
+    Rect,
+    Oval,
+    Pen,
+    Polygon,
+    /// Takes a color.
+    Dropper,
+    /// A value that stays until the next one.
+    Hold,
 }
 
 impl Icon {
@@ -1005,6 +1017,51 @@ impl Icon {
                     let side = |by: f32| (4.4 * x - by * y, 4.4 * y + by * x);
                     line(&[side(-2.2), (6.8 * x, 6.8 * y), side(2.2)]);
                 }
+            }
+            Self::Pencil => {
+                line(&[(-6.0, 6.0), (-5.0, 2.0), (2.8, -5.8), (5.8, -2.8), (-2.0, 5.0), (-6.0, 6.0), (-5.0, 2.0)]);
+                line(&[(0.8, -3.8), (3.8, -0.8)]);
+            }
+            Self::Pointer => line(&[
+                (-4.0, -6.0),
+                (-4.0, 5.0),
+                (-1.2, 2.4),
+                (0.8, 6.4),
+                (2.8, 5.4),
+                (0.9, 1.6),
+                (4.6, 1.4),
+                (-4.0, -6.0),
+                (-4.0, 5.0),
+            ]),
+            Self::Rect => {
+                painter.rect_stroke(Rect::from_center_size(centre, vec2(12.0, 9.0)), 1, stroke, StrokeKind::Middle);
+            }
+            Self::Oval => _ = painter.circle_stroke(centre, 5.6, stroke),
+            Self::Pen => line(&[
+                (-6.5, 3.0),
+                (-5.2, -0.6),
+                (-3.4, -2.4),
+                (-1.6, -1.6),
+                (-0.4, 1.2),
+                (1.2, 2.8),
+                (3.2, 1.6),
+                (4.8, -1.4),
+                (6.5, -3.4),
+            ]),
+            Self::Polygon => {
+                let points = [(-5.5, -2.5), (1.0, -5.5), (6.0, 0.5), (1.5, 5.5), (-4.0, 4.0)];
+                line(&[&points[..], &points[..2]].concat());
+                for (x, y) in points {
+                    painter.circle_filled(at(x, y), 1.6, color);
+                }
+            }
+            Self::Dropper => {
+                line(&[(1.0, -2.8), (-5.0, 3.2), (-6.0, 6.0), (-3.2, 5.0), (2.8, -1.0)]);
+                line(&[(-0.6, -4.4), (4.4, 0.6)]);
+                painter.add(Shape::line(vec![at(2.2, -2.2), at(4.8, -4.8)], Stroke::new(4.0, color)));
+            }
+            Self::Hold => {
+                line(&[(-6.0, 3.5), (0.5, 3.5), (0.5, -3.5), (6.0, -3.5)]);
             }
             Self::Enlarge => {
                 for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {

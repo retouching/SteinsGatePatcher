@@ -1,10 +1,12 @@
 //! The words of the lines on the picture of the video: the mouse and the keyboard move them and turn them there.
 
 use eframe::egui::{
-    CursorIcon, EventFilter, Id, Key, Modifiers, Pos2, Rect, Response, Role, Sense, Shape, Stroke, Ui, WidgetInfo, vec2,
+    CursorIcon, EventFilter, Id, Key, Modifiers, Popup, Pos2, Rect, Response, Role, Sense, Stroke, Ui, WidgetInfo,
 };
-use sgp_engine::videos::{Line, SCREEN, Show, Spot, Time, What};
+use sgp_engine::videos::{self, Line, SCREEN, Show, Spot, Time, What};
 
+use super::Mode;
+use super::frame::{Frame, Outline, angle_from, distance_to, half, straightened, stretches, turned};
 use super::place::Point;
 use super::reel::About;
 use crate::studio::Studio;
@@ -15,23 +17,42 @@ use crate::theme;
 const LEAST: f32 = 4.0;
 /// How far a place attracts the words, across and down, in pixels of the screen of the game.
 const PULL: [f64; 2] = [16.0, 14.0];
-/// The handle that turns the words, and how far it is from them.
-const HANDLE: f32 = 6.5;
-const STEM: f32 = 24.0;
 /// Around the words, inside of their outline.
 const AROUND: [f32; 2] = [7.0, 3.0];
+/// How close the mouse is to an edge of the box when it catches it.
+const NEAR: f32 = 5.0;
+/// The smallest side of a box.
+const SMALLEST: f64 = 4.0;
 
 /// The words of a line, with their box, as they are on the window.
 struct Words {
     line: usize,
-    /// Top left, top right, bottom right and bottom left, before they turned.
-    corners: [Pos2; 4],
+    outline: Outline,
+    /// The box behind them, if there is one.
+    back: Option<Outline>,
+}
+
+impl Words {
+    /// The edge of the box that is under the mouse: left, top, right or bottom.
+    fn edge(&self, mouse: Pos2) -> Option<usize> {
+        let sides = sides(&self.back?).map(|side| distance_to(mouse, side));
+        let side = (0..4).min_by(|&a, &b| sides[a].total_cmp(&sides[b]))?;
+        (sides[side] <= NEAR).then_some(side)
+    }
+}
+
+/// The two ends of the edges of a box.
+fn sides(back: &Outline) -> [[Pos2; 2]; 4] {
+    let [a, b, c, d] = back.0;
+    [[d, a], [a, b], [b, c], [c, d]]
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Grip {
     Words,
     Handle,
+    /// One of the edges of the box behind the words.
+    Edge(usize),
     /// A shape only opens its line.
     Shape,
 }
@@ -47,52 +68,53 @@ pub(super) struct Held {
     middle: Point,
     /// The lines that go together, with their places and their angles before.
     lines: Vec<(usize, Point, [f64; 2])>,
+    /// The words of the line as they were.
+    state: videos::Key,
+    /// Where the words of the line before are.
+    before: Option<Point>,
     has_moved: bool,
     /// Which places attract the words now, across and down.
     guides: [Option<f64>; 2],
 }
 
-/// From the picture of the window to the screen of the game.
-#[derive(Clone, Copy)]
-struct Frame(Rect);
-
-impl Frame {
-    fn scale(self) -> f64 {
-        f64::from(self.0.width()) / SCREEN[0]
-    }
-
-    fn on_the_window(self, [x, y]: Point) -> Pos2 {
-        self.0.min + vec2((x * self.scale()) as f32, (y * self.scale()) as f32)
-    }
-
-    fn on_the_screen(self, place: Pos2) -> Point {
-        let from = place - self.0.min;
-        [f64::from(from.x) / self.scale(), f64::from(from.y) / self.scale()]
-    }
-}
-
 impl View<'_> {
-    pub(super) fn words_of_the_screen(&mut self, ui: &mut Ui, picture: Rect) {
+    /// What the mouse and the keyboard do on the picture.
+    pub(super) fn over_the_picture(&mut self, ui: &mut Ui, picture: Rect) {
         let t = self.t;
         let videos = &mut self.studio.videos;
-        let has_texts = videos.has_texts;
+        let (has_texts, has_tools) = (videos.has_texts, videos.mode.is_some());
         let Some((_, at)) = videos.here() else { return };
         let is_ready = has_texts && videos.current().current().is_some();
         // Nothing can be moved with the keyboard without a line.
         let sense = if is_ready { Sense::click_and_drag() } else { Sense::CLICK | Sense::DRAG };
         let response = ui.interact(picture, screen_id(), sense);
-        let place = videos.current().current_line().map(|line| line.pos().unwrap_or(videos.current().video.place()));
-        response.widget_info(|| WidgetInfo::labeled(Role::GraphicsObject, is_ready, t.words_on_the_screen()));
+        let place = videos.current().current().map(|line| videos.place_of(line));
+        let name = if has_tools { t.drawing_on_the_screen() } else { t.words_on_the_screen() };
+        response.widget_info(|| WidgetInfo::labeled(Role::GraphicsObject, is_ready, name));
         ui.ctx().accesskit_node_builder(response.id, |node| {
             node.set_description(t.words_on_the_screen_help());
-            node.set_value(place.map_or_default(|place| t.coordinates(place)));
+            node.set_value(place.filter(|_| !has_tools).map_or_default(|place| t.coordinates(place)));
         });
-        if !has_texts {
-            videos.held = None;
-            return;
+        // While someone uses the tools, the picture has the keyboard when nothing else does.
+        let is_free = !self.is_behind && !Popup::is_any_open(ui.ctx());
+        if has_tools && is_free && ui.memory(|memory| memory.focused().is_none()) {
+            response.request_focus();
         }
-        self.keys_of_the_words(ui, &response);
         let frame = Frame(picture);
+        if let Some(what) = self.studio.videos.picking {
+            self.studio.let_go();
+            return self.pick(ui, &response, frame, what);
+        }
+        match &self.studio.videos.mode {
+            Some(Mode::Drawing(_)) => self.draw(ui, &response, frame, at),
+            None if has_texts => self.words_of_the_screen(ui, &response, frame, at),
+            None => self.studio.videos.held = None,
+        }
+    }
+
+    fn words_of_the_screen(&mut self, ui: &Ui, response: &Response, frame: Frame, at: Time) {
+        let picture = frame.0;
+        self.keys_of_the_words(ui, response);
         let mouse = ui.input(|input| input.pointer.latest_pos());
         let is_down = ui.input(|input| input.pointer.primary_down());
         if let (Some(mouse), true, Some(_)) = (mouse, is_down, &self.studio.videos.held) {
@@ -101,7 +123,7 @@ impl View<'_> {
         } else {
             self.studio.let_go();
         }
-        let is_shown = response.hovered() || theme::has_keyboard(&response) || self.studio.videos.held.is_some();
+        let is_shown = response.hovered() || theme::has_keyboard(response) || self.studio.videos.held.is_some();
         if !is_shown {
             return;
         }
@@ -119,6 +141,15 @@ impl View<'_> {
             self.studio.take(&show, at, (line, grip), (frame, mouse), ui.input(|input| input.modifiers));
         }
 
+        if response.double_clicked()
+            && let Some((line, Grip::Shape)) = over
+            && let Some(mouse) = response.interact_pointer_pos()
+            && let Some(What::Shape(shape)) = highest(&spots, frame.on_the_screen(mouse), line)
+        {
+            self.studio.start_drawing(Some(shape));
+            return;
+        }
+
         let videos = &self.studio.videos;
         let reel = videos.current();
         let held = videos.held.as_ref();
@@ -127,10 +158,17 @@ impl View<'_> {
             (None, Some((_, Grip::Words | Grip::Handle))) => Some(CursorIcon::Grab),
             _ => None,
         };
+        let edge = held.map_or(over, |held| Some((held.line, held.grip)));
+        let edge = edge.and_then(|(line, grip)| if let Grip::Edge(side) = grip { Some((line, side)) } else { None });
+        let edge = edge.and_then(|(line, side)| {
+            let back = words.iter().find(|words| words.line == line)?.back?;
+            Some((side, sides(&back)[side]))
+        });
+        let cursor = edge.map(|(_, [start, end])| stretches((end - start).rot90())).or(cursor);
         if let Some(cursor) = cursor {
             ui.ctx().set_cursor_icon(cursor);
         }
-        let has_keyboard = theme::has_keyboard(&response);
+        let has_keyboard = theme::has_keyboard(response);
         for words in &words {
             let is_current = reel.current() == Some(words.line);
             let is_over = held.map_or(over.map(|(line, _)| line), |held| Some(held.line)) == Some(words.line);
@@ -139,24 +177,28 @@ impl View<'_> {
                 continue;
             }
             let color = if is_current || is_moving { theme::HOT } else { theme::CORE.gamma_multiply(0.5) };
-            words.outline(ui, color);
+            words.outline.draw(ui, color);
             if is_current && !held.is_some_and(|held| held.has_moved && held.grip == Grip::Words) {
-                words.handle(ui, picture);
+                words.outline.draw_the_handle(ui, picture);
             }
-            let place = reel.video.line(words.line).pos().unwrap_or(reel.video.place());
-            if is_current && let Some(place) = show.on_screen(words.line, at, place) {
+            if is_current && let Some(back) = &words.back {
+                for (number, [start, end]) in sides(back).into_iter().enumerate() {
+                    draw_an_edge(ui, [start, end], edge.is_some_and(|(side, _)| side == number));
+                }
+            }
+            let place = show.state(words.line, at).and_then(|state| state.pos);
+            if is_current && let Some(place) = place.and_then(|place| show.on_screen(words.line, at, place)) {
                 ui.painter().circle_filled(frame.on_the_window(place), 3.5, theme::HOT);
             }
         }
-        theme::focus_ring_inside(ui, &response, 7);
+        theme::focus_ring_inside(ui, response, 7);
         self.guides(ui, frame);
     }
 
     /// What attracts the words that move, and where they are.
-    fn guides(&self, ui: &Ui, frame: Frame) {
-        let videos = &self.studio.videos;
-        let Some(held) = videos.held.as_ref().filter(|held| held.has_moved) else { return };
-        let Some(line) = videos.current().current_line() else { return };
+    fn guides(&mut self, ui: &Ui, frame: Frame) {
+        let shown = self.studio.shown();
+        let Some(held) = self.studio.videos.held.as_ref().filter(|held| held.has_moved) else { return };
         let stroke = Stroke::new(1.0, theme::HOT.gamma_multiply(0.85));
         let picture = frame.0;
         if let Some(x) = held.guides[0] {
@@ -166,55 +208,38 @@ impl View<'_> {
             ui.painter().hline(picture.x_range(), frame.on_the_window([0.0, y]).y, stroke);
         }
         let words = match held.grip {
-            Grip::Handle => self.t.degrees(line.turn()[0]),
-            _ => self.t.coordinates(line.pos().unwrap_or(videos.current().video.place())),
+            Grip::Handle => self.t.degrees(half(shown.turn.unwrap_or_default().round())),
+            Grip::Edge(side) => {
+                let at = shown.bounds.unwrap_or_default()[side];
+                format!("{} {at:.0}", self.t.each_side_of_the_box()[side])
+            }
+            _ => self.t.coordinates(shown.pos.unwrap_or_default()),
         };
-        let words = ui.painter().layout_job(theme::small_figures(ui, &words, theme::CORE));
-        let place = Rect::from_min_size(picture.min + vec2(8.0, 8.0), words.size() + vec2(16.0, 6.0));
-        ui.painter().rect_filled(place, 6, theme::SHADE);
-        ui.painter().galley(place.min + vec2(8.0, 3.0), words, theme::CORE);
+        frame.tell(ui, &words);
     }
 
     /// The arrows move the words by one pixel, or by ten with Shift.
     fn keys_of_the_words(&mut self, ui: &Ui, response: &Response) {
-        if !response.has_focus() {
-            return;
-        }
-        let filter = EventFilter { horizontal_arrows: true, vertical_arrows: true, ..EventFilter::default() };
-        ui.memory_mut(|memory| memory.set_focus_lock_filter(response.id, filter));
-        let by = |back, forward| {
-            let pressed = |modifiers, key| ui.input_mut(|input| input.count_and_consume_key(modifiers, key)) as f64;
-            // With Shift first: the other one takes them too.
-            let far = pressed(Modifiers::SHIFT, forward) - pressed(Modifiers::SHIFT, back);
-            10.0 * far + pressed(Modifiers::NONE, forward) - pressed(Modifiers::NONE, back)
-        };
-        let [x, y] = [by(Key::ArrowLeft, Key::ArrowRight), by(Key::ArrowUp, Key::ArrowDown)];
+        let [x, y] = arrows(ui, response);
         if [x, y] != [0.0; 2] {
-            let reel = self.studio.videos.current();
-            let place = |line: usize| reel.video.line(line).pos().unwrap_or(reel.video.place());
-            let moved = |&line: &usize| (line, [place(line)[0] + x, place(line)[1] + y]);
-            let places: Vec<_> = reel.chosen().iter().map(moved).collect();
+            let videos = &mut self.studio.videos;
+            let places = videos.current().chosen().clone().into_iter().map(|line| (line, videos.place_of(line)));
+            let places: Vec<_> = places.map(|(line, place)| (line, [place[0] + x, place[1] + y])).collect();
             self.studio.put_lines(About::Typing("place"), &places);
         }
     }
 }
 
 impl Studio {
-    /// Puts lines somewhere on the screen. One that is at the usual place of the video needs no tag.
+    /// Puts lines somewhere on the screen.
     pub(super) fn put_lines(&mut self, about: About, places: &[(usize, Point)]) {
-        self.change_lines(about, |reel| {
-            let usual = reel.video.place();
-            for &(number, [x, y]) in places {
-                let place = [x.round().clamp(0.0, SCREEN[0]), y.round().clamp(0.0, SCREEN[1])];
-                let mut line = reel.video.line(number).clone();
-                line.set_pos(Some(place).filter(|place| *place != usual));
-                reel.video.set(number, line);
-            }
-        });
+        let on_the_screen = |[x, y]: Point| [x.round().clamp(0.0, SCREEN[0]), y.round().clamp(0.0, SCREEN[1])];
+        let key = |place| videos::Key { pos: Some(on_the_screen(place)), ..Default::default() };
+        self.give_each(about, places.iter().map(|&(line, place)| (line, key(place))).collect());
     }
 
     /// The lines of the video, as they are drawn.
-    fn show(&mut self) -> std::sync::Arc<Show> {
+    pub(super) fn show(&mut self) -> std::sync::Arc<Show> {
         let videos = &mut self.videos;
         let reel = &videos.reels[videos.current];
         match &mut videos.booth {
@@ -236,33 +261,36 @@ impl Studio {
             booth.player.pause();
         }
         let is_chosen = self.videos.current().chosen().contains(&line);
-        if modifiers.shift && grip != Grip::Handle {
+        let is_all_of_it = matches!(grip, Grip::Words | Grip::Shape);
+        if modifiers.shift && is_all_of_it {
             self.choose_line(|reel| reel.choose_up_to(line));
-        } else if modifiers.command && grip != Grip::Handle {
+        } else if modifiers.command && is_all_of_it {
             self.choose_line(|reel| reel.choose_too(line));
         } else if !is_chosen {
             self.choose_line(|reel| reel.choose(Some(line)));
         }
         let videos = &mut self.videos;
-        let reel = &mut videos.reels[videos.current];
-        reel.settle();
+        videos.reels[videos.current].settle();
         let in_line = |point| show.in_line(line, at, point).unwrap_or(point);
         let corners = show.spots(at).into_iter().rfind(|spot| spot.line == line && spot.what == What::Text);
-        let middle = corners.map_or(SCREEN, |spot| {
+        let state = show.state(line, at).unwrap_or_default();
+        // A box without words turns around the place where they would be.
+        let middle = corners.map_or(state.pos.unwrap_or_default(), |spot| {
             let [left, top, right, bottom] = spot.bounds();
-            [(left + right) / 2.0, (top + bottom) / 2.0]
+            in_line([(left + right) / 2.0, (top + bottom) / 2.0])
         });
-        let known = |&number: &usize| {
-            let line = reel.video.line(number);
-            (number, line.pos().unwrap_or(reel.video.place()), line.turn())
-        };
+        let chosen = videos.current().chosen().clone().into_iter();
+        let lines = chosen.map(|number| (number, videos.place_of(number), videos.turn_of(number))).collect();
+        let before = videos.current().before(line).map(|before| videos.place_of(before));
         videos.held = Some(Held {
             line,
             grip,
             from: mouse,
             start: in_line(frame.on_the_screen(mouse)),
-            middle: in_line(middle),
-            lines: reel.chosen().iter().map(known).collect(),
+            middle,
+            lines,
+            state,
+            before,
             has_moved: false,
             guides: [None; 2],
         });
@@ -287,27 +315,34 @@ impl Studio {
         let Some(now) = show.in_line(held.line, at, frame.on_the_screen(mouse)) else { return };
         let Some(&(_, place, turn)) = held.lines.iter().find(|(line, ..)| *line == held.line) else { return };
         if held.grip == Grip::Handle {
-            let angle = |[x, y]: Point| (y - held.middle[1]).atan2(x - held.middle[0]).to_degrees() + 90.0;
             let line = reel.video.line(held.line);
             let share = share_of(line, at, reel.facts.map_or(0.0, |facts| 1.0 / facts.rate));
             let before = turn[0] + (turn[1] - turn[0]) * share;
-            let wanted = straightened(before + angle(now) - angle(held.start), modifiers);
+            let wanted =
+                straightened(before + angle_from(held.middle, now) - angle_from(held.middle, held.start), modifiers);
             let by = half(wanted - before);
-            let angles: Vec<_> = held.lines.iter().map(|&(line, _, turn)| (line, turn.map(|turn| turn + by))).collect();
-            self.change_lines(About::Held("angle"), |reel| {
-                for (number, turn) in angles {
-                    let mut line = reel.video.line(number).clone();
-                    line.set_turn(if turn[0] == turn[1] { turn.map(half) } else { turn });
-                    reel.video.set(number, line);
-                }
-            });
-            return;
+            let turned = |[first, last]: [f64; 2]| {
+                let turn = [first + by, last + by];
+                if first == last { turn.map(half) } else { turn }
+            };
+            let angles = held.lines.iter().map(|&(line, _, turn)| (line, turned(turn))).collect();
+            return self.turn_each(About::Held("angle"), angles);
+        }
+        if let Grip::Edge(side) = held.grip {
+            let Some(mut sides) = held.state.bounds else { return };
+            // As it was before the words turned.
+            let straight = |point| turned(point, held.middle, -held.state.turn.unwrap_or_default());
+            let axis = side % 2;
+            let at = (sides[side] + straight(now)[axis] - straight(held.start)[axis]).round();
+            let other = sides[(side + 2) % 4];
+            sides[side] = if side < 2 { at.min(other - SMALLEST) } else { at.max(other + SMALLEST) };
+            return self.put_the_box(About::Held("box"), sides);
         }
         let mut wanted = [place[0] + now[0] - held.start[0], place[1] + now[1] - held.start[1]];
         held.guides = [None; 2];
         if !modifiers.alt {
             let usual = reel.video.place();
-            let before = reel.before(held.line).map(|line| reel.video.line(line).pos().unwrap_or(usual));
+            let before = held.before;
             let known = [&[960.0][..], &[usual[1], 1000.0, 540.0, 120.0]];
             for axis in 0..2 {
                 let mut places = known[axis].iter().copied().chain(before.map(|before| before[axis]));
@@ -327,49 +362,13 @@ impl Studio {
     }
 }
 
-impl Words {
-    /// The same with some room around them.
-    fn around(&self, [across, down]: [f32; 2]) -> [Pos2; 4] {
-        let [a, b, c, d] = self.corners;
-        let along = (b - a).normalized() * across;
-        let side = (d - a).normalized() * down;
-        [a - along - side, b + along - side, c + along + side, d - along + side]
-    }
-
-    fn outline(&self, ui: &Ui, color: eframe::egui::Color32) {
-        let [a, b, c, d] = self.around(AROUND);
-        ui.painter().extend(Shape::dashed_line(&[a, b, c, d, a], Stroke::new(1.0, color), 5.0, 4.0));
-    }
-
-    /// Where the handle is, and where its stem starts. It goes under the words that have no room above.
-    fn end_of_the_handle(&self, picture: Rect) -> [Pos2; 2] {
-        let [a, b, c, d] = self.around(AROUND);
-        let up = (a - d).normalized() * (STEM + HANDLE);
-        let (above, under) = (a.lerp(b, 0.5), d.lerp(c, 0.5));
-        if picture.shrink(HANDLE).contains(above + up) { [above + up, above] } else { [under - up, under] }
-    }
-
-    fn handle(&self, ui: &Ui, picture: Rect) {
-        let [end, start] = self.end_of_the_handle(picture);
-        ui.painter().line_segment([start, end], Stroke::new(1.0, theme::HOT));
-        ui.painter().circle(end, HANDLE, theme::TEXT, Stroke::new(1.5, theme::WALL_TOP));
-    }
-
-    /// Whether a place of the window is on the handle, or between it and the words.
-    fn has_the_handle(&self, picture: Rect, mouse: Pos2) -> [bool; 2] {
-        let [end, start] = self.end_of_the_handle(picture);
-        let along = (end - start).length_sq().max(1.0);
-        let share = ((mouse - start).dot(end - start) / along).clamp(0.0, 1.0);
-        [mouse.distance(end) < 2.0 * HANDLE, mouse.distance(start.lerp(end, share)) < 2.0 * HANDLE]
-    }
-}
-
 fn words(spots: &[Spot], frame: Frame) -> Vec<Words> {
     let mut found: Vec<Words> = Vec::new();
     // The box of a line comes before its words, and is around them.
     for &Spot { line, what, corners } in spots {
         if !matches!(what, What::Shape(_)) && !found.iter().any(|words| words.line == line) {
-            found.push(Words { line, corners: corners.map(|corner| frame.on_the_window(corner)) });
+            let place = Outline(corners.map(|corner| frame.on_the_window(corner)));
+            found.push(Words { line, outline: place.around(AROUND), back: (what == What::Box).then_some(place) });
         }
     }
     found
@@ -383,9 +382,13 @@ fn find(
     current: Option<usize>,
 ) -> Option<(usize, Grip)> {
     let known = words.iter().find(|words| Some(words.line) == current);
-    let [is_on_the_handle, is_on_the_stem] = known.map_or([false; 2], |words| words.has_the_handle(frame.0, mouse));
+    let [is_on_the_handle, is_on_the_stem] =
+        known.map_or([false; 2], |words| words.outline.has_the_handle(frame.0, mouse));
     if let Some(words) = known.filter(|_| is_on_the_handle) {
         return Some((words.line, Grip::Handle));
+    }
+    if let Some((words, side)) = known.and_then(|words| Some((words, words.edge(mouse)?))) {
+        return Some((words.line, Grip::Edge(side)));
     }
     let point = frame.on_the_screen(mouse);
     let is_shape = |spot: &&Spot| matches!(spot.what, What::Shape(_));
@@ -395,52 +398,44 @@ fn find(
     words.or_else(|| over.find(is_shape).map(|spot| (spot.line, Grip::Shape)))
 }
 
+/// The middle of an edge, where the mouse can take it. All of the edge can be taken too.
+fn draw_an_edge(ui: &Ui, [start, end]: [Pos2; 2], is_current: bool) {
+    let along = (end - start).normalized() * 6.0;
+    let middle = start.lerp(end, 0.5);
+    let color = if is_current { theme::HOT } else { theme::TEXT };
+    for (width, color) in [(7.0, theme::WALL_TOP), (4.0, color)] {
+        ui.painter().line_segment([middle - along, middle + along], Stroke::new(width, color));
+    }
+}
+
+/// The highest shape of a line at a place of the screen.
+fn highest(spots: &[Spot], place: Point, line: usize) -> Option<What> {
+    let is_it = |spot: &&Spot| spot.line == line && matches!(spot.what, What::Shape(_)) && spot.holds(place);
+    spots.iter().rev().find(is_it).map(|spot| spot.what)
+}
+
 /// How far a line is between its first image and its last one.
 fn share_of(line: &Line, at: Time, image: f64) -> f64 {
     let length = line.to.seconds() - line.from.seconds() - image;
     if length <= 0.0 { 0.0 } else { ((at.seconds() - line.from.seconds()) / length).clamp(0.0, 1.0) }
 }
 
-/// The same angle between -180 and 180 degrees.
-fn half(angle: f64) -> f64 {
-    let angle = (angle + 180.0).rem_euclid(360.0) - 180.0;
-    if angle == -180.0 { 180.0 } else { angle }
-}
-
-/// A whole number of degrees. Words that are nearly straight become straight, and Shift goes 15 degrees at a time.
-fn straightened(angle: f64, modifiers: Modifiers) -> f64 {
-    const CLOSE: f64 = 2.5;
-    let quarter = (angle / 90.0).round() * 90.0;
-    match modifiers {
-        _ if modifiers.shift => (angle / 15.0).round() * 15.0,
-        _ if !modifiers.alt && (angle - quarter).abs() < CLOSE => quarter,
-        _ => angle.round(),
+/// How far the arrows go on the picture that has the keyboard: by one pixel, or by ten with Shift.
+pub(super) fn arrows(ui: &Ui, response: &Response) -> Point {
+    if !response.has_focus() {
+        return [0.0; 2];
     }
+    let filter = EventFilter { horizontal_arrows: true, vertical_arrows: true, ..EventFilter::default() };
+    ui.memory_mut(|memory| memory.set_focus_lock_filter(response.id, filter));
+    let by = |back, forward| {
+        let pressed = |modifiers, key| ui.input_mut(|input| input.count_and_consume_key(modifiers, key)) as f64;
+        // With Shift first: the other one takes them too.
+        let far = pressed(Modifiers::SHIFT, forward) - pressed(Modifiers::SHIFT, back);
+        10.0 * far + pressed(Modifiers::NONE, forward) - pressed(Modifiers::NONE, back)
+    };
+    [by(Key::ArrowLeft, Key::ArrowRight), by(Key::ArrowUp, Key::ArrowDown)]
 }
 
 pub(super) fn screen_id() -> Id {
     Id::unique("screen of the video")
-}
-
-#[cfg(test)]
-mod tests {
-    use eframe::egui::pos2;
-
-    use super::*;
-
-    #[test]
-    fn angles_become_whole() {
-        let none = Modifiers::NONE;
-        assert_eq!([1.0, 3.4, 88.0, -178.2].map(|angle| straightened(angle, none)), [0.0, 3.0, 90.0, -180.0]);
-        assert_eq!(straightened(1.2, Modifiers::ALT), 1.0);
-        assert_eq!(straightened(20.0, Modifiers::SHIFT), 15.0);
-        assert_eq!([190.0, -180.0, 360.0].map(half), [-170.0, 180.0, 0.0]);
-    }
-
-    #[test]
-    fn the_window_and_the_screen_agree() {
-        let frame = Frame(Rect::from_min_size(pos2(10.0, 20.0), vec2(480.0, 270.0)));
-        assert_eq!(frame.on_the_window([960.0, 540.0]), pos2(250.0, 155.0));
-        assert_eq!(frame.on_the_screen(pos2(250.0, 155.0)), [960.0, 540.0]);
-    }
 }

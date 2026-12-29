@@ -1538,6 +1538,49 @@ fn pictures_of_the_studio() {
             open_a_line(window, 2);
             window.get_by_role_and_label(Role::RadioButton, "Images").click();
         }),
+        scene("videos-style-keys-fr", French, HD, |window| {
+            open_a_line(window, 2);
+            click(window, "Style");
+            window.get_by_role_and_label(Role::RadioGroup, "Fond").get_by_label("Blanc").click();
+            window.run_steps(4);
+            for setting in ["Fond", "Opacité"] {
+                window
+                    .get_by_role_and_label(Role::CheckBox, &format!("{setting}\u{a0}: réglage à cette image"))
+                    .click();
+                window.run_steps(4);
+            }
+        }),
+        scene("videos-place-keys-fr", French, HD, |window| {
+            open_a_line(window, 2);
+            click(window, "Place");
+            window.get_by_role_and_label(Role::CheckBox, "Place\u{a0}: réglage à cette image").click();
+        }),
+        scene("videos-box-fr", French, HD, |window| {
+            open_a_line(window, 2);
+            click(window, "Style");
+            window.get_by_role_and_label(Role::RadioGroup, "Fond").get_by_label("Blanc").click();
+            window.run_steps(4);
+            press(window, &[Key::Escape]);
+            let picture = window.get_by_label("Texte à l’écran").rect();
+            window.hover_at(picture.center_bottom() - vec2(0.0, picture.height() * 0.1));
+        }),
+        scene("videos-draw-fr", French, HD, |window| {
+            open_a_line(window, 2);
+            click(window, "Dessin");
+        }),
+        scene("videos-shape-fr", French, HD, |window| {
+            open_a_line(window, 2);
+            click(window, "Dessin");
+            draw_a_shape(window, ["Trait", "Dessin à l’écran"]);
+            click(window, "Nombres");
+        }),
+        scene("videos-dropper-fr", French, HD, |window| {
+            open_a_line(window, 2);
+            click(window, "Dessin");
+            click(window, "Prendre une couleur dans la vidéo");
+            let picture = window.get_by_label("Dessin à l’écran").rect();
+            window.hover_at(picture.lerp_inside(vec2(0.3, 0.4)));
+        }),
         scene("videos-large-fr", French, HD, |window| {
             open_a_line(window, 2);
             click(window, "Agrandir l’écran");
@@ -1649,6 +1692,23 @@ fn wait_for_the_studio(window: &mut Harness<'_, App>) {
     panic!("the studio never opens");
 }
 
+/// Draws a stroke across the middle of the video.
+fn draw_a_shape(window: &mut Harness<'_, App>, [stroke, picture]: [&str; 2]) {
+    click(window, stroke);
+    let picture = window.get_by_label(picture).rect();
+    let [from, to] = [0.3, 0.7].map(|share| picture.lerp_inside(vec2(share, 0.4)));
+    let button = PointerButton::Primary;
+    let press = |pressed, pos| Event::PointerButton { pos, button, pressed, modifiers: Modifiers::NONE };
+    window.hover_at(from);
+    window.run_steps(2);
+    window.event(press(true, from));
+    window.run_steps(2);
+    window.hover_at(to);
+    window.run_steps(2);
+    window.event(press(false, to));
+    window.run_steps(4);
+}
+
 /// Goes through what the studio shows: its parts, their texts, its messages and its dialogs.
 fn visit_the_studio(window: &mut Harness<'_, App>, look: impl Fn(&mut Harness<'_, App>, &str)) {
     let look = |window: &mut Harness<'_, App>, name: &str| {
@@ -1685,12 +1745,39 @@ fn visit_the_studio(window: &mut Harness<'_, App>, look: impl Fn(&mut Harness<'_
     press(window, &[Key::Escape]);
     click(window, "Style");
     look(window, "the style of a line");
+    window.get_by_role_and_label(Role::RadioGroup, "Background").get_by_label("Blue").click();
+    window.run_steps(4);
+    window.get_by_role_and_label(Role::CheckBox, "Background: key at this image").click();
+    look(window, "the box of a line");
     press(window, &[Key::Escape]);
     click(window, "Place");
     look(window, "the place of a line");
+    for setting in ["Place", "Angle"] {
+        window.get_by_role_and_label(Role::CheckBox, &format!("{setting}: key at this image")).click();
+        window.run_steps(4);
+    }
+    look(window, "the keys of a place");
     press(window, &[Key::Escape]);
     window.get_by_label("Text on the screen").focus();
     look(window, "the text on the screen");
+    click(window, "Draw");
+    look(window, "the tools that draw");
+    draw_a_shape(window, ["Stroke", "Drawing on the screen"]);
+    look(window, "a shape");
+    click(window, "Numbers");
+    look(window, "the numbers of a shape");
+    window.get_by_role_and_label(Role::CheckBox, "Angle: key at this image").click();
+    look(window, "a key of a shape");
+    press(window, &[Key::Escape]);
+    click(window, "More actions on the shape");
+    look(window, "what can be done with a shape");
+    press(window, &[Key::Escape]);
+    click(window, "Take a color in the video");
+    look(window, "a color to take");
+    press(window, &[Key::Escape]);
+    click(window, "Free shape");
+    look(window, "a free shape");
+    click(window, "Done");
     click(window, "To review");
     window.get_by_role(Role::MultilineTextInput).focus();
     window.run_steps(2);

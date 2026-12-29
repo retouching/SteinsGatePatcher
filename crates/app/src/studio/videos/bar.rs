@@ -1,10 +1,10 @@
 //! What plays the video: its buttons, where it is, and how it shows.
 
-use eframe::egui::{EventFilter, Id, Key, Modifiers, Rect, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
+use eframe::egui::{EventFilter, Id, Key, Modifiers, Popup, Rect, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 
-use super::Unit;
 use super::line::text_id;
 use super::reel::Side;
+use super::{Mode, Unit};
 use crate::button::{self, Button};
 use crate::studio::view::View;
 use crate::theme;
@@ -153,12 +153,33 @@ impl View<'_> {
         // A button that the keyboard is on takes the space for itself.
         let on = ui.memory(eframe::egui::Memory::focused).filter(|_| theme::is_the_keyboard_used(ui.ctx()));
         let is_free = !is_writing && on.is_none_or(|on| free_places().contains(&on));
+        self.keys_of_the_tools(ui, is_writing, is_free);
         self.keys_of_the_playback(ui);
         if is_free && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Space)) {
             self.studio.videos.play_or_pause();
         }
         if !self.studio.videos.is_choosing {
             self.line_shortcuts(ui);
+        }
+    }
+
+    /// Those of the tools that are on the picture. Escape leaves a field or a panel first.
+    fn keys_of_the_tools(&mut self, ui: &Ui, is_writing: bool, is_free: bool) {
+        let videos = &mut self.studio.videos;
+        let was_writing = std::mem::replace(&mut videos.was_writing, is_writing);
+        if is_writing || was_writing || Popup::is_any_open(ui.ctx()) || self.studio.is_telling() {
+            return;
+        }
+        let videos = &mut self.studio.videos;
+        if videos.picking.is_some() {
+            if ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape)) {
+                videos.picking = None;
+            }
+            return;
+        }
+        match videos.mode {
+            Some(Mode::Drawing(_)) => self.keys_of_the_drawing(ui, is_free),
+            None => {}
         }
     }
 

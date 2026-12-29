@@ -7,6 +7,7 @@ use eframe::egui::TextureHandle;
 use sgp_engine::videos::{Line, Time, Video};
 use sgp_engine::{Error, Movie, Problem, Project, Result};
 
+use super::keys::set_times;
 use super::scout::Facts;
 use crate::studio::Progress;
 
@@ -312,7 +313,7 @@ impl Reel {
         let from = line.to.seconds().min(end - 0.1).max(0.0);
         let to = (from + line.to.seconds() - line.from.seconds()).min(end);
         let time = |seconds: f64| self.on_an_image(Time::new(seconds).unwrap_or_default());
-        let line = moved(line, time(from), time(to));
+        let line = self.moved(line, time(from), time(to));
         let number = self.video.add(line);
         self.choose(Some(number));
     }
@@ -345,10 +346,29 @@ impl Reel {
         let (at, end) = (self.on_an_image(at.min(self.end())), self.end());
         let near = |by: f64| self.on_an_image(Time::new((at.seconds() + by).max(0.0)).unwrap_or(at).min(end));
         let (before, after) = (near(-1.0), near(1.0));
-        self.edit(|line| match side {
-            Side::Start => (line.from, line.to) = (at, if line.to > at { line.to } else { after }),
-            Side::End => (line.from, line.to) = (if line.from < at { line.from } else { before }, at),
+        self.edit(|line| {
+            let (from, to) = match side {
+                Side::Start => (at, if line.to > at { line.to } else { after }),
+                Side::End => (if line.from < at { line.from } else { before }, at),
+            };
+            set_times(line, from, to);
         });
+    }
+
+    /// A line at another moment, with all that it does. What it follows in the video stays where it is.
+    pub fn moved(&self, mut line: Line, from: Time, to: Time) -> Line {
+        let (start, by) = (line.from, from.seconds() - line.from.seconds());
+        (line.from, line.to) = (from, to);
+        for key in &mut line.keys {
+            let at = Time::new((key.at.seconds() + by).max(0.0)).unwrap_or_default();
+            key.at = match key.at {
+                was if was == start => from,
+                // Rounded, it could be on the image before.
+                was if was == self.start_of_the_image(was) => self.on_an_image(at),
+                _ => at,
+            };
+        }
+        line
     }
 }
 
@@ -357,13 +377,4 @@ impl Reel {
 pub enum Side {
     Start,
     End,
-}
-
-/// A line at another moment, with all that it does.
-pub fn moved(mut line: Line, from: Time, to: Time) -> Line {
-    let by = from.seconds() - line.from.seconds();
-    let shift = |time: &mut Time| *time = Time::new((time.seconds() + by).max(0.0)).unwrap_or_default();
-    (line.from, line.to) = (from, to);
-    line.keys.iter_mut().for_each(|key| shift(&mut key.at));
-    line
 }

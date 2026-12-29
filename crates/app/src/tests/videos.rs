@@ -1,5 +1,7 @@
 //! The page of the videos.
 
+mod draw;
+mod keys;
 mod sound;
 
 use super::*;
@@ -607,7 +609,10 @@ fn the_words_go_to_a_place() {
     let bench = Bench::with_videos();
     let mut window = open_the_lines(&bench, LINES);
     click(&mut window, "Place");
-    assert_eq!(shows(&window, "960, 1000 · or drag the text"), 1);
+    let field = |window: &Harness<'_, App>, name: &str| {
+        window.get_by_role_and_label(Role::TextInput, name).accesskit_node().value().unwrap()
+    };
+    assert_eq!(["X", "Y"].map(|name| field(&window, name)), ["960", "1000"]);
     click(&mut window, "Center");
     let text = texts(&mut window, &bench)[0].clone();
     assert!(text.starts_with("{pos 960 5") && text.ends_with("}One"), "{text}");
@@ -625,6 +630,10 @@ fn the_words_go_to_a_place() {
     press_with(&mut window, Modifiers::COMMAND, Key::Z);
     assert_eq!(texts(&mut window, &bench), [top.as_str(), "Two"]);
 
+    write_in(&mut window, "X", "612,25");
+    assert_eq!(texts(&mut window, &bench)[0], top.replace("960", "612.25"));
+    press_with(&mut window, Modifiers::COMMAND, Key::Z);
+
     write_in(&mut window, "Angle at the start", "12,5°");
     assert_eq!(texts(&mut window, &bench)[0], format!("{{rot 12.5}}{top}"));
     window.get_by_role_and_label(Role::TextInput, "Angle at the end").focus();
@@ -638,9 +647,16 @@ fn the_words_go_to_a_place() {
     assert_eq!(texts(&mut window, &bench)[1], top.replace("One", "Two"));
 }
 
+/// The picture of the video, whatever someone does on it.
+fn picture(window: &Harness<'_, App>) -> Rect {
+    let is_it = |name: Option<String>| name.is_some_and(|name| name.ends_with("on the screen"));
+    let mut parts = window.query_all_by_role(Role::GraphicsObject);
+    parts.find(|part| is_it(part.accesskit_node().label())).expect("a video is open").rect()
+}
+
 /// Where a place of the screen of the game is on the window.
 fn on_the_picture(window: &Harness<'_, App>, x: f32, y: f32) -> Pos2 {
-    let picture = window.get_by_label("Text on the screen").rect();
+    let picture = picture(window);
     picture.min + vec2(x, y) * picture.width() / 1920.0
 }
 

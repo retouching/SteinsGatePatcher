@@ -2,8 +2,11 @@
 
 mod bar;
 mod booth;
+mod draw;
 mod edit;
+mod frame;
 mod hearing;
+mod keys;
 mod line;
 mod lines;
 mod list;
@@ -11,6 +14,7 @@ mod options;
 mod overlay;
 mod page;
 mod panel;
+mod pick;
 mod place;
 mod reel;
 mod scout;
@@ -28,7 +32,9 @@ use sgp_engine::videos::Time;
 use sgp_engine::{Movie, Project, Result};
 
 pub use self::booth::Booth;
+use self::draw::Drawing;
 pub use self::hearing::{Chosen, Hearing};
+use self::pick::Picking;
 use self::reel::Reel;
 use self::scout::{Found, Wanted};
 use self::screen::Held;
@@ -61,6 +67,11 @@ enum Told {
     Place([f64; 2]),
 }
 
+/// What has the place of the line under the video, for the line that is open.
+enum Mode {
+    Drawing(Drawing),
+}
+
 pub struct Videos {
     reels: Vec<Reel>,
     /// What is looked for in their names.
@@ -84,6 +95,12 @@ pub struct Videos {
     told: Option<(Told, f64)>,
     /// What the mouse moves on the picture.
     held: Option<Held>,
+    /// The tools that someone uses on the picture.
+    mode: Option<Mode>,
+    /// The next click on the picture takes a color.
+    picking: Option<Picking>,
+    /// Someone was writing in a field at the last picture of the window.
+    was_writing: bool,
     /// The part of the text of a line that is chosen, with the number of the line.
     words: (usize, Range<usize>),
     /// Nothing until the videos are shown.
@@ -122,6 +139,9 @@ impl Videos {
             marked: None,
             told: None,
             held: None,
+            mode: None,
+            picking: None,
+            was_writing: false,
             words: (0, 0..0),
             scout: None,
             booth: None,
@@ -375,6 +395,21 @@ impl Videos {
             self.list();
         }
         result
+    }
+
+    /// The tools leave with the line that they are for.
+    fn check_the_mode(&mut self) {
+        let line = self.mode.as_ref().map(|Mode::Drawing(drawing)| drawing.line);
+        let is_there = !self.is_choosing && self.booth.is_some() && self.current().current() == line;
+        if line.is_some() && !is_there {
+            (self.mode, self.picking) = (None, None);
+        }
+        let count = self.current().current_line().map_or(0, |line| line.shapes.len());
+        if let Some(Mode::Drawing(drawing)) = &mut self.mode {
+            // It may have left with what was undone.
+            drawing.shape = drawing.shape.filter(|&shape| shape < count);
+        }
+        self.picking = self.picking.filter(|_| self.current().current().is_some());
     }
 
     /// The lines have other numbers: what the mouse holds may be another one.

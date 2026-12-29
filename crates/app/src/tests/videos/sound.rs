@@ -6,7 +6,7 @@ use eframe::egui::{MouseWheelSource, MouseWheelUnit, TouchPhase, pos2};
 use super::*;
 
 /// Where a moment is along the sound of a video of this length, all of which shows. `up` counts from the bottom.
-fn moment(window: &Harness<'_, App>, (at, length): (f32, f32), up: f32) -> Pos2 {
+pub(super) fn moment(window: &Harness<'_, App>, (at, length): (f32, f32), up: f32) -> Pos2 {
     let sound = window.get_by_label("Sound and lines").rect();
     pos2(sound.left() + sound.width() * at / length, sound.bottom() - up)
 }
@@ -18,13 +18,13 @@ const LINE: f32 = 19.0;
 const WAVE: f32 = 70.0;
 
 /// Moves what is at a moment to another one.
-fn pull(window: &mut Harness<'_, App>, from: f32, to: f32, up: f32, modifiers: Modifiers) {
+pub(super) fn pull(window: &mut Harness<'_, App>, from: f32, to: f32, up: f32, modifiers: Modifiers) {
     let [from, to] = [from, to].map(|at| moment(window, (at, LENGTH), up));
     drag_at(window, from, to, modifiers);
 }
 
 /// Both clicks come in one picture of the window: the test goes slower than a hand.
-fn double_click(window: &mut Harness<'_, App>, pos: Pos2) {
+pub(super) fn double_click(window: &mut Harness<'_, App>, pos: Pos2) {
     window.hover_at(pos);
     window.run_steps(2);
     let (button, modifiers) = (PointerButton::Primary, Modifiers::NONE);

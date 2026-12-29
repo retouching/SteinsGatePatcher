@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use eframe::egui::{ColorImage, Context, TextureHandle, TextureId, TextureOptions};
-use sgp_engine::videos::{Line, Time};
+use sgp_engine::videos::{Color, Line, SCREEN, Time};
 use sgp_engine::{Error, Movie, Quality, Result};
 
 use super::overlay::Overlay;
@@ -97,6 +97,22 @@ impl Booth {
             }
         }
         self.picture.as_ref().map(TextureHandle::id)
+    }
+
+    /// The last picture that was on the screen.
+    pub fn texture(&self) -> Option<TextureId> {
+        self.picture.as_ref().map(TextureHandle::id)
+    }
+
+    /// The color of the video at a place of the screen of the game.
+    pub fn color_at(&mut self, place: [f64; 2]) -> Option<Color> {
+        let shown = self.player.picture()?;
+        let header = self.player.header();
+        let size = [header.width(), header.height()];
+        let [column, row] = std::array::from_fn(|axis| {
+            (place[axis] / SCREEN[axis] * size[axis] as f64).clamp(0.0, size[axis] as f64 - 1.0) as usize
+        });
+        shown.pixels.as_chunks().0.get(row * size[0] + column).map(|&pixel| Color(pixel))
     }
 
     /// Reads what the sound looks like between two moments, in seconds.

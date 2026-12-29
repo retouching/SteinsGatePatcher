@@ -339,6 +339,63 @@ texts! {
     last_angle: "Angle at the end", "Angle à la fin";
     last_angle_help: "If it is not the same, the text turns during the line.",
         "S’il est différent, le texte tourne pendant la ligne.";
+    draw: "Draw", "Dessin";
+    draw_help: "Draws on the video, for example to cover a text of the picture.",
+        "Dessine sur la vidéo, par exemple pour couvrir un texte de l’image.";
+    tool: "Tool", "Outil";
+    choose_a_shape: "Choose", "Choisir";
+    choose_a_shape_help: "To move a shape, turn it or change its size.", "Pour déplacer une forme, la tourner ou changer sa taille.";
+    rectangle: "Rectangle", "Rectangle";
+    rectangle_help: "With Shift: a square.", "Avec Maj\u{a0}: un carré.";
+    oval: "Oval", "Rond";
+    oval_help: "With Shift: a circle.", "Avec Maj\u{a0}: un cercle.";
+    pen: "Stroke", "Trait";
+    pen_help: "Freehand. With Shift: a straight line.", "À main levée. Avec Maj\u{a0}: un trait droit.";
+    polygon: "Free shape", "Forme";
+    polygon_help: "One click for each point. Enter or a double-click closes it.",
+        "Un clic par point. Entrée ou un double-clic la ferme.";
+    width_of_the_pen: "Width", "Épaisseur";
+    opacity: "Opacity", "Opacité";
+    dimensions: "Size", "Taille";
+    points: "Points", "Points";
+    numbers: "Numbers", "Nombres";
+    numbers_help: "Place, size and angle of the shape, to the hundredth.\nEach of them can change during the line.",
+        "Place, taille et angle de la forme, au centième.\nChacun peut changer pendant la ligne.";
+    number_help: "↑ ↓: 1\nWith Shift: 10", "↑ ↓\u{a0}: 1\nAvec Maj\u{a0}: 10";
+    written_color: "Written color", "Couleur écrite";
+    written_color_help: "In the form #rrggbb.", "Sous la forme #rrvvbb.";
+    take_a_color: "Take a color in the video", "Prendre une couleur dans la vidéo";
+    take_a_color_help: "Then click it on the picture. Escape cancels.", "Cliquez-la ensuite sur l’image. Échap annule.";
+    take_the_color_of_the_letters: "Take the color of the letters in the video", "Prendre la couleur des lettres dans la vidéo";
+    take_the_color_of_the_background: "Take the color of the background in the video",
+        "Prendre la couleur du fond dans la vidéo";
+    coordinates_of_the_text: "X, Y", "X, Y";
+    or_drag_the_text: "Or drag the text on the video.", "Ou faites glisser le texte sur la vidéo.";
+    sides_of_the_box: "Edges", "Bords";
+    side_of_the_box_help: "↑ ↓: 1\nWith Shift: 10\nEmpty: around the text", "↑ ↓\u{a0}: 1\nAvec Maj\u{a0}: 10\nVide\u{a0}: autour du texte";
+    blur: "Blur", "Flou";
+    blur_across: "Blur across", "Flou horizontal";
+    blur_down: "Blur up and down", "Flou vertical";
+    click_a_color: "Click a color in the video.", "Cliquez une couleur dans la vidéo.";
+    drag_to_draw: "Drag on the video to draw.", "Tirez sur la vidéo pour dessiner.";
+    click_each_point: "Click each point, then Enter.", "Cliquez chaque point, puis Entrée.";
+    click_a_shape: "Click a shape to choose it.", "Cliquez une forme pour la choisir.";
+    not_at_this_image: "The line does not show at this image.", "La ligne ne se voit pas à cette image.";
+    shape_actions: "More actions on the shape", "Autres actions sur la forme";
+    no_shape: "No shape is chosen.", "Aucune forme n’est choisie.";
+    shape_up: "Bring forward", "Mettre devant";
+    shape_down: "Send backward", "Mettre derrière";
+    remove_shape: "Delete", "Supprimer";
+    done: "Done", "Terminé";
+    done_help: "Enter or Escape", "Entrée ou Échap";
+    drawing_on_the_screen: "Drawing on the screen", "Dessin à l’écran";
+    put_a_key: "Click: the value of this image is set here, and goes little by little to the next one.",
+        "Un clic fixe la valeur de cette image. Elle va ensuite peu à peu vers la suivante.";
+    take_the_key: "A key is at this image. Click to take it away.", "Un réglage est à cette image. Un clic l’enlève.";
+    hold_help: "The value does not move until the next key.", "La valeur ne bouge pas jusqu’au réglage suivant.";
+    key_before: "Previous key", "Réglage précédent";
+    key_after: "Next key", "Réglage suivant";
+    no_other_key: "There is none on this side.", "Il n’y en a pas de ce côté.";
     words_on_the_screen: "Text on the screen", "Texte à l’écran";
     words_on_the_screen_help: "Arrows: 1 pixel. With Shift: 10.", "Flèches\u{a0}: 1 pixel. Avec Maj\u{a0}: 10.";
     nothing_replaced: "No picture is replaced yet.", "Aucune image n’est encore remplacée.";
@@ -995,11 +1052,64 @@ impl Language {
         format!("{x:.0}, {y:.0}")
     }
 
-    pub fn place_or_drag(self, place: &str) -> String {
+    /// The mark of a setting that can have a value of its own at an image.
+    pub fn key_of(self, setting: &str) -> String {
         match self {
-            English => format!("{place} · or drag the text"),
-            French => format!("{place} · ou faites glisser le texte"),
+            English => format!("{setting}: key at this image"),
+            French => format!("{setting}\u{a0}: réglage à cette image"),
         }
+    }
+
+    pub fn hold_of(self, setting: &str) -> String {
+        match self {
+            English => format!("{setting}: hold until the next key"),
+            French => format!("{setting}\u{a0}: tenir jusqu’au réglage suivant"),
+        }
+    }
+
+    /// Where someone is among the keys, or how many there are.
+    pub fn keys_of_the_line(self, current: Option<usize>, count: usize) -> String {
+        match (current, self) {
+            (Some(current), English) => format!("Key {} of {count}", current + 1),
+            (Some(current), French) => format!("Réglage {} sur {count}", current + 1),
+            (None, English) if count == 1 => "1 key in the line".into(),
+            (None, English) => format!("{count} keys in the line"),
+            (None, French) if count == 1 => "1 réglage dans la ligne".into(),
+            (None, French) => format!("{count} réglages dans la ligne"),
+        }
+    }
+
+    /// What a field changes in a shape.
+    pub fn number_of_a_shape(self, what: videos::Aspect, side: usize) -> String {
+        let name = match (what, side) {
+            (videos::Aspect::Place, 0) => ["X of the shape", "X de la forme"],
+            (videos::Aspect::Place, _) => ["Y of the shape", "Y de la forme"],
+            (videos::Aspect::Size, 0) => ["Width of the shape", "Largeur de la forme"],
+            (videos::Aspect::Size, _) => ["Height of the shape", "Hauteur de la forme"],
+            (videos::Aspect::Angle, _) => ["Angle of the shape", "Angle de la forme"],
+            (videos::Aspect::Opacity, _) => ["Opacity of the shape", "Opacité de la forme"],
+            (videos::Aspect::Color, _) => ["Color of the shape", "Couleur de la forme"],
+            (videos::Aspect::Points, _) => ["Points of the shape", "Points de la forme"],
+            (videos::Aspect::Width, _) => ["Width of the stroke", "Épaisseur du trait"],
+        };
+        name[usize::from(self == French)].to_owned()
+    }
+
+    pub fn take_the_color_of(self, is_background: bool) -> &'static str {
+        if is_background { self.take_the_color_of_the_background() } else { self.take_the_color_of_the_letters() }
+    }
+
+    /// Left, top, right and bottom.
+    pub fn each_side_of_the_box(self) -> [&'static str; 4] {
+        match self {
+            English => ["Left edge", "Top edge", "Right edge", "Bottom edge"],
+            French => ["Bord gauche", "Bord haut", "Bord droit", "Bord bas"],
+        }
+    }
+
+    /// Width and height.
+    pub fn sides(self, [width, height]: [f64; 2]) -> String {
+        format!("{width:.0} × {height:.0}")
     }
 
     /// The usual place of the lines of a video has changed.

@@ -4,6 +4,8 @@ use eframe::egui::{
     Color32, Id, Key, Modifiers, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, vec2,
 };
 
+use super::reel::About;
+use crate::studio::view::View;
 use crate::theme;
 use crate::view::is_one_click;
 use crate::widgets::{self, Choices, Way};
@@ -45,39 +47,48 @@ impl Settings {
         apart(ui, place, name, |ui| widgets::choice(ui, place, name, current, choices))
     }
 
-    /// One of a few colors, each with its name. The one without a color is none of them.
+    /// One of a few colors, each with its name, and their place. The one without a color is none of them.
     pub fn colors(
         &self,
         ui: &mut Ui,
         name: &str,
         current: Option<usize>,
         colors: &[(Option<Color32>, String)],
-    ) -> Option<usize> {
+    ) -> (Rect, Option<usize>) {
         let place = self.line(ui, name, PLACE * colors.len() as f32);
         // Under the first letters of the words of the other lines.
         let place = place.translate(vec2((SWATCH - PLACE) / 2.0, 0.0));
-        apart(ui, place, name, |ui| {
-            let id = ui.scope_id().with("colors");
-            Choices::show(ui, (id, place), (Role::RadioGroup, name), |ui, group| {
-                let mut chosen = group.moved(ui, current, colors.len(), Way::Across);
-                for (number, (color, name)) in colors.iter().enumerate() {
-                    let left = place.left_top() + vec2(PLACE * number as f32, 0.0);
-                    let area = Rect::from_min_size(left, vec2(PLACE, place.height()));
-                    let swatch = ui.interact(area, id.with(number), Sense::CLICK);
-                    let is_current = current == Some(number);
-                    swatch.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, is_current, name));
-                    paint_a_swatch(ui, &swatch, *color, is_current);
-                    if is_current {
-                        group.mark(ui, &swatch, theme::RADIUS);
-                    } else if is_one_click(&swatch) {
-                        chosen = Some(number);
-                    }
-                    widgets::show_name(swatch, name);
-                }
-                chosen
-            })
-        })
+        (place, apart(ui, place, name, |ui| swatches(ui, place, name, current, colors)))
     }
+}
+
+/// Colors on a line. The one without a color is none of them.
+pub(super) fn swatches(
+    ui: &mut Ui,
+    place: Rect,
+    name: &str,
+    current: Option<usize>,
+    colors: &[(Option<Color32>, String)],
+) -> Option<usize> {
+    let id = ui.scope_id().with("colors");
+    Choices::show(ui, (id, place), (Role::RadioGroup, name), |ui, group| {
+        let mut chosen = group.moved(ui, current, colors.len(), Way::Across);
+        for (number, (color, name)) in colors.iter().enumerate() {
+            let left = place.left_top() + vec2(PLACE * number as f32, 0.0);
+            let area = Rect::from_min_size(left, vec2(PLACE, place.height()));
+            let swatch = ui.interact(area, id.with(number), Sense::CLICK);
+            let is_current = current == Some(number);
+            swatch.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, is_current, name));
+            paint_a_swatch(ui, &swatch, *color, is_current);
+            if is_current {
+                group.mark(ui, &swatch, theme::RADIUS);
+            } else if is_one_click(&swatch) {
+                chosen = Some(number);
+            }
+            widgets::show_name(swatch, name);
+        }
+        chosen
+    })
 }
 
 /// Adds something at a place that has already been taken: the next line does not move.
@@ -147,6 +158,28 @@ pub(super) fn value(
         asked = Some(Asked::Written(text));
     }
     (field.on_hover_text(help), asked)
+}
+
+impl View<'_> {
+    /// A field for a number, to the hundredth. Returns the one that someone asks for. Nothing shows when `now` is
+    /// several of them.
+    pub(super) fn number(
+        &self,
+        ui: &mut Ui,
+        area: Rect,
+        (id, name, help): (Id, &str, &str),
+        (now, unit): (Option<f64>, &str),
+    ) -> Option<(f64, About)> {
+        let t = self.t;
+        let shown = now.map_or_default(|now| t.decimal((now * 100.0).round() / 100.0 + 0.0) + unit);
+        match value(ui, area, id, [name, help], &shown).1? {
+            Asked::Moved(by) => Some((now? + f64::from(by), About::Typing("number"))),
+            Asked::Written(text) => {
+                let number = t.read_number(text.trim().trim_end_matches(['°', '%']))?;
+                Some(((number * 100.0).round() / 100.0, About::Alone))
+            }
+        }
+    }
 }
 
 /// Shows the value again in the place of what was written.

@@ -309,17 +309,25 @@ impl View<'_> {
         let review = widgets::width_of_a_switch(ui, t.to_review());
         let place = Rect::from_min_max(rest.right_top() - vec2(APART + review, 0.0), rest.max - vec2(APART, 0.0));
         // Their words leave when they have no room.
-        let named = [(t.style(), t.style_help(), Icon::Letters), (t.place(), t.place_help(), Icon::Move)];
+        let named = [
+            (t.style(), t.style_help(), Icon::Letters),
+            (t.place(), t.place_help(), Icon::Move),
+            (t.draw(), t.draw_help(), Icon::Pencil),
+        ];
         let long = named.map(|(name, help, icon)| Button::new(name).with(icon).help(help));
         let has_room =
             long.iter().map(|button| button.width(ui) + GAP).sum::<f32>() + APART <= place.left() - rest.left();
         let short = |number: usize| Button::icon(named[number].2, named[number].0).help(named[number].1);
-        let [style, position] = [0, 1].map(|number| if has_room { long[number] } else { short(number) });
+        let [style, position, draw] = [0, 1, 2].map(|number| if has_room { long[number] } else { short(number) });
         let mut left = Row(rest);
         let area = left.take(style.width(ui));
-        self.opens(ui, area, (t.style(), style), Self::style);
+        self.opens(ui, area, ("style", t.style(), style), Self::style);
         let area = left.take(position.width(ui));
-        self.opens(ui, area, (t.place(), position), Self::place);
+        self.opens(ui, area, ("place", t.place(), position), Self::place);
+        let area = left.take(draw.width(ui));
+        if at(ui, area, "draw", |ui| ui.add(draw)).clicked() {
+            self.studio.start_drawing(None);
+        }
         let switch = at(ui, place, "review", |ui| {
             ui.with_layout(eframe::egui::Layout::left_to_right(eframe::egui::Align::Center), |ui| {
                 widgets::switch(ui, true, t.to_review(), is_to_review)
