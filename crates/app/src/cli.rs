@@ -162,7 +162,8 @@ impl Terminal {
             self.console.warn(problem);
         }
         let left = t.left(report.to_review, report.problems.len());
-        let share = format!("{}{left}.", t.translated(report.coverage().share()));
+        let lines = if report.lines > 0 { format!(", {}", t.lines_of_the_videos(report.lines)) } else { String::new() };
+        let share = format!("{}{lines}{left}.", t.translated(report.coverage().share()));
         self.console.done(&share);
         share
     }
@@ -238,6 +239,19 @@ mod tests {
         bench.install("Esperanto").unwrap();
         let State::Translated(installed) = bench.state() else { panic!("not installed") };
         assert_eq!((installed.source, installed.content), (Some(draft), content));
+    }
+
+    /// A translation can have nothing but lines in the videos.
+    #[test]
+    fn installs_the_lines_of_a_video() {
+        let mut bench = Bench::new();
+        testing::game_with_videos(&bench.folder);
+        testing::translation(&bench.folder, "videos", "");
+        bench.folder.write("videos/videos/imv005.toml", "[[line]]\nfrom = 0.5\nto = 1\ntext = \"Jen\"\n");
+        let words = bench.install("videos").unwrap();
+        assert!(words.ends_with("0% translated, 1 line in the videos."), "{words}");
+        let State::Translated(installed) = bench.state() else { panic!("not installed") };
+        assert_eq!(installed.source, Some(bench.path("videos")));
     }
 
     /// The file gets its usual name in a folder, and only takes the place of the same translation.
