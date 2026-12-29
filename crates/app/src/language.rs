@@ -826,8 +826,8 @@ impl Language {
     /// How fast someone has to read a line.
     pub fn letters_per_second(self, letters: usize) -> String {
         match self {
-            English => format!("{letters}\u{a0}letters/s"),
-            French => format!("{letters}\u{a0}signes/s"),
+            English => format!("{letters}\u{a0}{}/s", if letters == 1 { "letter" } else { "letters" }),
+            French => format!("{letters}\u{a0}{}/s", if letters < 2 { "signe" } else { "signes" }),
         }
     }
 

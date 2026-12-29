@@ -35,7 +35,7 @@ const MOST_ROWS: usize = 3;
 /// What is said about a sound that does not show.
 const WORDS: f32 = 26.0;
 /// Under this height, the sound tells nothing.
-const LEAST: f32 = 40.0;
+const LEAST: f32 = 48.0;
 
 /// Points of the window for a second, when a video opens.
 const USUAL: f64 = 80.0;
@@ -264,8 +264,9 @@ fn rows(reel: &Reel) -> (Vec<(usize, usize)>, usize) {
 impl View<'_> {
     /// How much of a height the sound takes. The picture has the rest, and most of it.
     pub(super) fn height_of_the_sound(&self, width: f32, room: f32) -> f32 {
-        /// The picture never gets smaller for it.
+        /// The picture never gets smaller for it, nor smaller than this for the wave and the spectrum.
         const PICTURE: f32 = 150.0;
+        const COMFORT: f32 = 210.0;
         let videos = &self.studio.videos;
         let reel = videos.current();
         if videos.booth.is_none() || reel.facts.is_none() || reel.video.broken().is_some() {
@@ -278,7 +279,11 @@ impl View<'_> {
             _ => ALONE,
         };
         let share = (room / 3.0).max(room - width * 9.0 / 16.0).min(least + whole);
-        let height = if share < least + LEAST { least } else { share.round() };
+        let height = match least + LEAST {
+            enough if share >= enough => share.round(),
+            enough if room - enough >= COMFORT => enough,
+            _ => least,
+        };
         if room - height >= PICTURE { height } else { 0.0 }
     }
 
