@@ -1,8 +1,10 @@
-//! The tools about the videos of the game: the lines that the translation adds to them.
+//! The tools about the videos of the game: the lines that the translation adds to them and how they look.
 
 mod lines;
+mod sheet;
 
 pub use lines::{TIMES, read_lines, write_lines};
+pub use sheet::{LINES, show_video};
 
 use std::collections::BTreeMap;
 use std::fmt::{self, Display, Write};
@@ -40,6 +42,11 @@ impl Reel {
 
     fn time(self, image: u32) -> Time {
         Time::of_image(image, self.rate)
+    }
+
+    /// An image with its time.
+    fn tell(self, image: u32) -> String {
+        format!("{image} ({} s)", self.time(image).seconds())
     }
 
     /// The first and the last image where a line shows, if there is one.

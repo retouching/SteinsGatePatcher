@@ -44,8 +44,12 @@ enum Kind {
     Texts,
     /// Numbers and ranges of numbers, in a text.
     Ranges,
+    /// Some images before or after.
+    Shift,
     /// As many numbers.
     Numbers(usize),
+    /// Places on the screen of the videos, and how many of them when this is known.
+    Points(Option<usize>),
     /// Lines of a video, with their settings.
     Lines,
 }
@@ -269,6 +273,40 @@ pub const TOOLS: &[Tool] = &[
         run: videos::write_lines,
     },
     Tool {
+        name: "show_video",
+        title: "Look at a video",
+        description: "Shows images of a video with its lines, drawn as in the game: one alone, or several on a sheet. Look at a part of the screen to put something precisely.",
+        effect: Effect::None,
+        fields: &[
+            VIDEO,
+            optional("images", Kind::Ranges, "Numbers of the images, from 0, such as 130 or 100-160."),
+            optional("seconds", Kind::Ranges, "Or their times, such as 4.2 or 4-6.5."),
+            optional(
+                "count",
+                Kind::Number,
+                "How many of these images, 30 at most. The default is 12: they are spread.",
+            ),
+            optional(
+                "lines",
+                Kind::Choice(videos::LINES),
+                "all is the default, game leaves out those that the game does not show yet, none shows the video alone.",
+            ),
+            optional("area", Kind::Numbers(4), "Only this part, larger: [left, top, right, bottom] on 1920 × 1080."),
+            optional("grid", Kind::Flag, "true draws a grid with its places on 1920 × 1080."),
+            optional(
+                "colors",
+                Kind::Points(None),
+                "Places whose color in the video is given: [[x, y], …] on 1920 × 1080.",
+            ),
+            optional(
+                "shift",
+                Kind::Shift,
+                "Draws the lines of another image on each image: 1 for the next one, -1 for the one before. The player of the game can be late by one.",
+            ),
+        ],
+        run: videos::show_video,
+    },
+    Tool {
         name: "write_notes",
         title: "Write the notes",
         description: "Writes the notes of the translators: names, tone, words to always translate the same way, what is left to do. Without add, it replaces what the translators wrote. Players never see them, and status shows them.",
@@ -430,7 +468,12 @@ impl Field {
             Kind::Choice(words) => json!({ "type": "string", "enum": words }),
             Kind::Texts => json!({ "type": "object", "additionalProperties": { "type": "string" } }),
             Kind::Ranges => json!({ "type": "string" }),
+            Kind::Shift => json!({ "type": "integer" }),
             Kind::Numbers(count) => numbers(count),
+            Kind::Points(None) => json!({ "type": "array", "items": numbers(2) }),
+            Kind::Points(Some(count)) => {
+                json!({ "type": "array", "items": numbers(2), "minItems": count, "maxItems": count })
+            }
             Kind::Lines => json!({ "type": "array", "items": line() }),
         };
         schema["description"] = self.description.into();
@@ -439,7 +482,7 @@ impl Field {
 
     /// Reads what an agent gave. Some of them write numbers, words and lists as texts.
     fn read(&self, given: &Value) -> Result<Argument, Refusal> {
-        let is_a_list = matches!(self.kind, Kind::Numbers(_) | Kind::Lines);
+        let is_a_list = matches!(self.kind, Kind::Numbers(_) | Kind::Points(_) | Kind::Lines);
         let list = given.as_str().filter(|_| is_a_list).and_then(|text| serde_json::from_str(text).ok());
         let given = list.as_ref().unwrap_or(given);
         let number = |value: &Value| match value {
@@ -476,7 +519,13 @@ impl Field {
                 let all: Vec<_> = given.iter().map(|part| part.to_string().trim_matches('"').to_owned()).collect();
                 Some(Argument::Text(all.join(", ")))
             }
+            (Kind::Shift, _) => given.to_string().trim_matches('"').parse().ok().map(Argument::Shift),
             (Kind::Numbers(count), _) => numbers(given).filter(|numbers| numbers.len() == count).map(Argument::Numbers),
+            (Kind::Points(count), Value::Array(points)) => {
+                let points: Option<Vec<[f64; 2]>> =
+                    points.iter().map(|point| numbers(point)?.try_into().ok()).collect();
+                points.filter(|points| count.is_none_or(|count| points.len() == count)).map(Argument::Points)
+            }
             (Kind::Lines, Value::Array(lines)) => {
                 lines.iter().map(|line| line.as_object().cloned()).collect::<Option<_>>().map(Argument::Lines)
             }
@@ -491,7 +540,10 @@ impl Field {
             Kind::Choice(words) => words.join(", or "),
             Kind::Texts => "the number of each text with its translation, such as {\"12\": \"…\"}".into(),
             Kind::Ranges => "numbers and ranges of numbers, such as 2, 5-7".into(),
+            Kind::Shift => "a number of images, such as 1 or -1".into(),
             Kind::Numbers(count) => format!("a list of {count} numbers"),
+            Kind::Points(None) => "a list of places, such as [[960, 540]]".into(),
+            Kind::Points(Some(count)) => format!("a list of {count} places, such as [[960, 540], …]"),
             Kind::Lines => "a list of lines, such as [{\"number\": 1, \"text\": \"…\"}]".into(),
         };
         read.ok_or_else(|| format!("`{}` must be {wanted}.", self.name).into())
@@ -508,7 +560,9 @@ enum Argument {
     Number(usize),
     Flag(bool),
     Texts(BTreeMap<usize, String>),
+    Shift(i64),
     Numbers(Vec<f64>),
+    Points(Vec<[f64; 2]>),
     Lines(Vec<Map<String, Value>>),
 }
 
@@ -564,10 +618,25 @@ impl Arguments {
         texts.into_iter().flatten().map(|(&number, text)| (number, text.as_str()))
     }
 
+    /// No images when it is not given.
+    pub fn shift(&self, name: &str) -> i64 {
+        match self.0.get(name) {
+            Some(Argument::Shift(shift)) => *shift,
+            _ => 0,
+        }
+    }
+
     pub fn numbers(&self, name: &str) -> Option<&[f64]> {
         match self.0.get(name)? {
             Argument::Numbers(numbers) => Some(numbers),
             _ => None,
+        }
+    }
+
+    pub fn points(&self, name: &str) -> &[[f64; 2]] {
+        match self.0.get(name) {
+            Some(Argument::Points(points)) => points,
+            _ => &[],
         }
     }
 

@@ -306,6 +306,8 @@ fn what_someone_else_writes_is_not_lost() {
     assert!(theirs.save(&agent.folder.path.join("eo")).unwrap());
     let file = fs::read(agent.file_of_the_lines()).unwrap();
 
+    let shown = agent.call("show_video", json!({ "video": "imv005", "images": 3 }));
+    assert_has(&shown, &["Someone else changed the lines after you read them"]);
     // The line 1 of the agent is the second one now.
     let change = json!({ "video": "imv005", "times": "seconds", "lines": [{ "number": 1, "text": "Mine" }] });
     let refused = agent.refusal("write_lines", change);
@@ -324,4 +326,59 @@ fn what_someone_else_writes_is_not_lost() {
     );
     assert_has(&agent.refusal("write_lines", write("One")), &["imv005.toml"]);
     assert_eq!(fs::read(agent.file_of_the_lines()).unwrap(), b"line = 3\n");
+}
+
+#[test]
+fn shows_images_of_a_video() {
+    let mut agent = at_the_movies();
+    let line = json!({ "from": 10, "to": 20, "text": "{pos 960 600}{box #ff0000}WORDS", "review": true });
+    agent.call("write_lines", json!({ "video": "imv005", "times": "images", "lines": [line] }));
+    let mut show = |arguments: Value| {
+        let mut all = json!({ "video": "imv005" });
+        all.as_object_mut().unwrap().extend(arguments.as_object().unwrap().clone());
+        let (text, mut pictures) = agent.answer("show_video", &all, false);
+        let picture = image::load_from_memory(&pictures.remove(0)).unwrap().to_rgb8();
+        (text, picture)
+    };
+    let is_red = |picture: &image::RgbImage, x: u32, y: u32| {
+        let [red, green, _] = picture.get_pixel(x, y).0;
+        red > 200 && green < 60
+    };
+    let (text, picture) = show(json!({ "images": 10 }));
+    assert_has(&text, &["image 10 (0.334 s), line 1\n"]);
+    assert_eq!(picture.dimensions(), (1280, 720));
+    // The left of the box, on a screen of 1280 × 720.
+    let left = (0..640).find(|&x| is_red(&picture, x, 385)).unwrap();
+    assert!((400..600).contains(&left), "{left}");
+    assert!(show(json!({ "images": 20 })).0.contains("line 1"));
+    let (text, before) = show(json!({ "images": "9" }));
+    assert!(text.contains("no line") && !is_red(&before, left + 5, 385));
+    let (text, shifted) = show(json!({ "images": "9", "shift": 1 }));
+    assert!(text.contains("lines of the image 10, line 1") && is_red(&shifted, left + 5, 385));
+    for (lines, is_drawn) in [("all", true), ("game", false), ("none", false)] {
+        assert_eq!(is_red(&show(json!({ "seconds": 0.5, "lines": lines })).1, left + 5, 385), is_drawn, "{lines}");
+    }
+
+    // The part around the left of the box, four times larger.
+    let area = [f64::from(left) * 1.5 - 240.0, 450.0, f64::from(left) * 1.5 + 240.0, 720.0];
+    let (_, part) = show(json!({ "images": 10, "area": area, "colors": [] }));
+    let edge = (0..part.width()).find(|&x| is_red(&part, x, part.height() / 2)).unwrap();
+    assert!(edge.abs_diff(part.width() / 2) < 60, "{edge} of {}", part.width());
+    let grid = show(json!({ "images": 9, "grid": true })).1;
+    // There is a line each 200 pixels of the screen.
+    assert!(grid.get_pixel(400, 300).0[1] > before.get_pixel(400, 300).0[1] + 40);
+
+    let (text, sheet) = show(json!({ "images": "0-44", "colors": [[0, 0], [1919.9, 1079]] }));
+    assert_has(&text, &["Here are 12 of the 45 images", "image 0 (0 s), no line, [0, 0] is #", "image 44 (1.468 s)"]);
+    assert_eq!(text.lines().count(), 13);
+    assert!(sheet.width() <= 1536 && sheet.height() <= 1536);
+    assert_eq!(show(json!({ "images": [3, "5-7"], "count": 30 })).0.lines().count(), 5);
+
+    let mut refused = |arguments: Value| agent.refusal("show_video", arguments);
+    assert_has(&refused(json!({ "video": "imv005", "images": "40-45" })), &["no image 45: they go from 0 to 44"]);
+    assert_has(&refused(json!({ "video": "imv005", "seconds": 70 })), &["no image"]);
+    assert_has(&refused(json!({ "video": "imv005" })), &["needs `images` or `seconds`"]);
+    assert_has(&refused(json!({ "video": "imv005", "images": 1, "area": [9, 9, 9, 9] })), &["`area` must be"]);
+    assert_has(&refused(json!({ "video": "imv005", "images": 1, "colors": [[2000, 9]] })), &["out of the screen"]);
+    assert_has(&refused(json!({ "video": "imv006", "images": 1 })), &["imv006.bk2"]);
 }
