@@ -497,3 +497,15 @@ fn a_search_can_be_given_up() {
     assert_eq!((answer["isError"].as_bool(), answer["content"][0]["text"].as_str()), (Some(true), Some("Cancelled.")));
     assert!(fs::read(agent.file_of_the_lines()).unwrap() == file);
 }
+
+/// The game shows the lines even when nothing else is translated.
+#[test]
+fn installs_the_lines_alone() {
+    let mut agent = at_the_movies();
+    let line = |review: bool| json!({ "from": 0.5, "to": 1, "text": "Jen", "review": review });
+    agent.call("write_lines", json!({ "video": "imv005", "times": "seconds", "lines": [line(true)] }));
+    assert_has(&agent.refusal("install", json!({})), &["Nothing is translated yet."]);
+    agent.call("write_lines", json!({ "video": "imv005", "times": "seconds", "lines": [line(false)] }));
+    let said = agent.call("install", json!({}));
+    assert_has(&said, &["Esperanto is installed", "Lines that the videos show: 1.", "Nothing is wrong."]);
+}

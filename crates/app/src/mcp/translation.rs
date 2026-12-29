@@ -268,7 +268,7 @@ pub fn install(server: &mut Server, _: &Arguments) -> Answer {
     let project = &server.open()?.project;
     let (location, info) = (Location::new(project.folder().to_owned()), project.info().clone());
     let is_empty = (0..project.documents().len()).all(|file| project.coverage(file).translated == 0);
-    if is_empty && !project.has_pictures() {
+    if is_empty && !project.has_pictures() && !videos::has_lines(project) {
         let count = Count::of(project.documents().iter().flat_map(|document| &document.lines));
         return Err(ENGLISH.nothing_to_install(count.translated, count.to_review).into());
     }

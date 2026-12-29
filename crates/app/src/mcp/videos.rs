@@ -199,6 +199,12 @@ pub fn list_videos(server: &mut Server, _: &Arguments) -> Answer {
     said(out)
 }
 
+/// Whether a video has a line that the game can show.
+pub fn has_lines(project: &Project) -> bool {
+    let mut videos = Movie::all(project.game()).into_iter().filter_map(|movie| read(project, movie.name).ok());
+    videos.any(|video| video.lines().any(|line| !line.review))
+}
+
 /// Writes how many videos have lines.
 pub fn write_status(out: &mut String, project: &Project) {
     let mut count = Count::default();
