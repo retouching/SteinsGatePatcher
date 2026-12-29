@@ -1454,6 +1454,12 @@ fn pictures_of_the_studio() {
             window.run_steps(4);
             window.remove_cursor();
         }),
+        scene("readme-videos", English, large, |window| {
+            open_a_line(window, 0);
+            window.state_mut().studio.as_mut().unwrap().videos.booth().unwrap().go_to(60);
+            wait_for_the_studio(window);
+            window.remove_cursor();
+        }),
         scene("studio-usual-fr", French, USUAL, |_| {}),
         scene("studio-small-fr", French, vec2(760.0, 560.0), |_| {}),
         scene("studio-large-en", English, vec2(1920.0, 1080.0), |_| {}),

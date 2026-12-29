@@ -392,20 +392,26 @@ fn every_letter_has_a_font() {
     assert!(bench.shows(&texts.controller));
 }
 
-/// Each page in each language, in `$SGP_PICTURES`, with the pictures of the game of `$STEINSGATE_DIR`.
+/// Each page in each language, in `$SGP_PICTURES`, with the pictures of the game of `$STEINSGATE_DIR`. `$SGP_WORDS` is
+/// the `launcher.toml` of a translation, whose pages come last.
 #[test]
 #[ignore = "draws pictures to look at, with the installed game"]
 fn pictures_of_the_launcher() {
     let folder = std::env::var_os("SGP_PICTURES").map_or_else(std::env::temp_dir, PathBuf::from);
     let game = std::env::var_os("STEINSGATE_DIR").map(PathBuf::from).expect("STEINSGATE_DIR");
+    let scale = std::env::var("SGP_SCALE").map_or(1.5, |scale| scale.parse().unwrap());
+    let translation = std::env::var_os("SGP_WORDS").map(|path| {
+        let words = words(&std::fs::read_to_string(path).unwrap());
+        ("translation", Texts::new(Edition::English, &words))
+    });
     std::fs::create_dir_all(&folder).unwrap();
     let save = |bench: &mut Bench, name: &str| {
         bench.wait();
         bench.harness.render().unwrap().save(folder.join(format!("launcher-{name}.png"))).unwrap();
     };
-    for (name, texts) in all() {
-        let mut bench =
-            Bench::new(Setup { game: Some(Game::open(&game).unwrap()), texts: texts.clone(), ..Setup::default() });
+    for (name, texts) in all().into_iter().chain(translation) {
+        let game = Some(Game::open(&game).unwrap());
+        let mut bench = Bench::new(Setup { game, texts: texts.clone(), scale, ..Setup::default() });
         let since = std::time::Instant::now();
         while !bench.window().textures.has_the_game() {
             assert!(since.elapsed().as_secs() < 20);
