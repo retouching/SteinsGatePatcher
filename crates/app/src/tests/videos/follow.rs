@@ -322,4 +322,9 @@ fn a_path_goes_with_its_line() {
     press_with(&mut window, Modifiers::COMMAND, Key::Z);
     write_in(&mut window, "Start", "0:00.50");
     assert_eq!(line(&window).surface, path);
+    // The video does not move with the line.
+    let [from, to] = [0.8, 0.9].map(|at| sound::moment(&window, (at, (45.0 / RATE) as f32), 18.0));
+    drag_at(&mut window, from, to, NONE);
+    assert!(line(&window).from.seconds() > 0.55, "{:?}", line(&window).from);
+    assert_eq!(line(&window).surface, path);
 }
