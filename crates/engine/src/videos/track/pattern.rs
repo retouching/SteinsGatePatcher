@@ -64,6 +64,8 @@ struct Sight {
     gaps: Vec<f32>,
     /// How much each point counts. Those that are out of the image do not.
     weights: Vec<f32>,
+    /// Fewer points than that on the screen say nothing.
+    least: usize,
 }
 
 /// How well a model fits an image.
@@ -84,6 +86,11 @@ enum Freedom {
 
 pub fn area([a, b, c, d]: &Corners) -> f64 {
     ((c[0] - a[0]) * (d[1] - b[1]) - (d[0] - b[0]) * (c[1] - a[1])).abs() / 2.0
+}
+
+/// Whether an image has something at a place.
+fn is_seen(x: f64, y: f64) -> bool {
+    x >= 0.0 && y >= 0.0 && x < WIDTH as f64 - 1.01 && y < HEIGHT as f64 - 1.01
 }
 
 /// Where a plane puts the corners. Nothing if they are not around a surface.
@@ -110,9 +117,9 @@ impl Pattern {
             .filter(|&point| plane.place(point).is_some_and(is_on_screen))
             .map(|point| point.map(|value| value as f32))
             .collect();
-        let empty = vec![0.0; points.len()];
+        let (empty, least) = (vec![0.0; points.len()], points.len());
         let has_enough = points.len() * LEAST >= count * count;
-        let sight = Sight { points, values: empty.clone(), gaps: empty.clone(), weights: empty };
+        let sight = Sight { points, values: empty.clone(), gaps: empty.clone(), weights: empty, least };
         has_enough.then(|| Self { image, is_point, plane, area: area(at), models: VecDeque::new(), sight })
     }
 
@@ -129,8 +136,9 @@ impl Pattern {
         model.values.iter().map(|&value| (f64::from(value) - mean).abs()).sum::<f64>() / count
     }
 
-    /// Looks for the pattern on an image, around the places where it should be.
+    /// Looks for the pattern on an image, around the places where it should be. The first one is the most likely.
     pub fn find(&mut self, image: &Small, starts: &[Corners], blur: Point) -> Option<Match> {
+        self.sight.expect(&starts.iter().find_map(|start| Plane::between(&SQUARE, start))?);
         let fields = LEVELS.map(|level| Field::new(image, Field::WHOLE, [level; 2]));
         let mut plane = self.approach(&fields, starts, blur)?;
         let (mut blur, field, level) = (blur, &fields[2], LEVELS[2]);
@@ -214,7 +222,8 @@ impl Pattern {
     }
 
     fn freedom(&self, freedom: Freedom) -> Freedom {
-        if self.is_point && !matches!(freedom, Freedom::Place) { Freedom::PlaceSizeAngle } else { freedom }
+        let has_little = self.is_point || self.sight.is_short();
+        if has_little && !matches!(freedom, Freedom::Place) { Freedom::PlaceSizeAngle } else { freedom }
     }
 
     /// How much smaller than on the first image it is.
@@ -276,21 +285,39 @@ impl Model {
 }
 
 impl Sight {
-    /// Compares an image with a model that a plane puts on it. Nothing if most of it is out of the screen.
+    /// One point out of so many is always enough.
+    const ENOUGH: usize = 4;
+
+    /// Gets ready to look at a surface around a place. When it leaves the screen, a small part of it can be enough, and
+    /// is not much smaller than what is expected there: a few points alone look like anything.
+    fn expect(&mut self, plane: &Plane) {
+        /// Nothing is found with fewer points than one out of so many.
+        const NOTHING: usize = 32;
+        let is_seen = |&&point: &&[f32; 2]| plane.place(point.map(f64::from)).is_some_and(|[x, y]| is_seen(x, y));
+        let expected = self.points.iter().filter(is_seen).count() * 2 / 3;
+        self.least = expected.clamp(self.points.len() / NOTHING, self.points.len() / Self::ENOUGH);
+    }
+
+    /// Whether too little is expected on the screen to see how the surface leans.
+    fn is_short(&self) -> bool {
+        self.least < self.points.len() / Self::ENOUGH
+    }
+
+    /// Compares an image with a model that a plane puts on it. Nothing if too little of it is on the screen.
     fn look(&mut self, field: &Field, plane: &Plane, model: &Model) -> Option<Fit> {
         let [a, b, c, d, e, f, g, h, i] = plane.0.map(|number| number as f32);
         let mut seen = 0;
         for ((&[u, v], value), weight) in self.points.iter().zip(&mut self.values).zip(&mut self.weights) {
             let far = g * u + h * v + i;
             let (x, y) = ((a * u + b * v + c) / far, (d * u + e * v + f) / far);
-            let is_seen = far > 0.0 && x >= 0.0 && y >= 0.0 && x < WIDTH as f32 - 1.01 && y < HEIGHT as f32 - 1.01;
+            let is_seen = far > 0.0 && is_seen(x.into(), y.into());
             *weight = f32::from(u8::from(is_seen));
             if is_seen {
                 *value = field.at(x, y);
                 seen += 1;
             }
         }
-        if seen == 0 || seen * 4 < self.points.len() {
+        if seen == 0 || seen < self.least {
             return None;
         }
         let mut fit = Fit { error: 0.0, likeness: 0.0 };

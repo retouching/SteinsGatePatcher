@@ -123,7 +123,11 @@ fn at(path: &[Row<10>], number: u32) -> ([[f64; 2]; 4], [f64; 2]) {
 }
 
 fn farthest(a: &[[f64; 2]; 4], b: &[[f64; 2]; 4]) -> f64 {
-    a.iter().zip(b).map(|(a, b)| (a[0] - b[0]).hypot(a[1] - b[1])).fold(0.0, f64::max)
+    a.iter().zip(b).map(|(a, b)| gap(a, b)).fold(0.0, f64::max)
+}
+
+fn gap(a: &[f64; 2], b: &[f64; 2]) -> f64 {
+    (a[0] - b[0]).hypot(a[1] - b[1])
 }
 
 /// The top side of a surface, in degrees.
@@ -193,6 +197,40 @@ fn follows_a_surface_that_turns() {
 #[test]
 fn follows_a_surface_that_leans() {
     follow_a_move(Scene::new(24, |t| coming(t, LEAN)), 23);
+}
+
+/// How much of the surface is on the screen, from 0 to 1, and how far from it this part is put at worst.
+fn visible(corners: &[[f64; 2]; 4], real: &[[f64; 2]; 4]) -> (f64, f64) {
+    const STEPS: usize = 40;
+    let [found, real] = [corners, real].map(|corners| Plane::between(&PANEL, corners).unwrap());
+    let [[left, top], _, [right, bottom], _] = PANEL;
+    let point = |number: usize| {
+        let [across, down] = [number % STEPS, number / STEPS].map(|step| (step as f64 + 0.5) / STEPS as f64);
+        [left + (right - left) * across, top + (bottom - top) * down]
+    };
+    let there = (0..STEPS * STEPS).map(point).map(|point| (found.place(point), real.place(point).unwrap()));
+    let there: Vec<_> =
+        there.filter(|(_, [x, y])| (0.0..SCREEN[0]).contains(x) && (0.0..SCREEN[1]).contains(y)).collect();
+    let far = there.iter().map(|(found, real)| found.map_or(f64::MAX, |found| gap(&found, real)));
+    (there.len() as f64 / (STEPS * STEPS) as f64, far.fold(0.0, f64::max))
+}
+
+#[test]
+fn follows_a_surface_until_it_leaves_the_screen() {
+    let places: [fn(f64) -> Plane; 3] = [
+        |t| moved(0.0, 1.0, 0.0, [900.0 + t * 500.0, 0.0]),
+        |t| moved(0.0, 1.0, 0.0, [0.0, 600.0 + t * 500.0]),
+        |t| moved(6.0 + 12.0 * t, 1.0, 0.0, [-800.0 - t * 700.0, 60.0 + 40.0 * t]),
+    ];
+    for (number, place) in places.into_iter().enumerate() {
+        let mut scene = Scene::new(24, place);
+        let found = scene.follow(0);
+        for image in 0..scene.count {
+            let (part, far) = visible(&at(&found.path, image).0, &scene.corners(image));
+            assert!(part < 0.06 || far < 2.0, "{number}: {far:.1} pixels at {image}, where {part:.2} of it is left");
+        }
+        assert!(visible(&PANEL, &scene.corners(found.last)).0 < 0.1, "{number}: it is lost too soon");
+    }
 }
 
 #[test]
