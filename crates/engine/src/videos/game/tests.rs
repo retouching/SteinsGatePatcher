@@ -518,16 +518,35 @@ fn a_long_video_can_have_many_lines() {
     }
 }
 
-/// Everything that can change does, at each image, for longer than what the plates have room for.
-#[test]
-fn lines_that_always_change_do_it_less_often() {
-    let growing = |from: f64, to: f64, place: &str| Line {
+fn growing(from: f64, to: f64, place: &str) -> Line {
+    Line {
         keys: vec![
             Key { at: seconds(from), size: Some(20.0), ..Key::default() },
             Key { at: seconds(to), size: Some(200.0), ..Key::default() },
         ],
         ..line(from, to, &format!("{{pos {place}}}Words that grow"))
+    }
+}
+
+/// The lines of the other videos do not slow it down.
+#[test]
+fn what_changes_is_as_smooth_as_the_video() {
+    let film = |number: usize| {
+        let lines = [line(0.5, 1.5, "Words"), growing(2.0, 6.0, "960 540"), line(7.0, 9.0, "Other words")];
+        Film { number, show: show(&lines), rate: 30.0, end: seconds(10.0), loops: false }
     };
+    let plan = plan(&(0..35).map(film).collect::<Vec<_>>());
+    assert!(plan.left_out.is_empty() && plan.plates.len() > 100, "{} plates", plan.plates.len());
+    for (number, reel) in &plan.reels {
+        let is_during = |at: i32| (2 * TICKS as i32..6 * TICKS as i32).contains(&at);
+        let shows = reel.rows.iter().filter(|row| matches!(row.action, Action::Show(..)) && is_during(row.at));
+        assert_eq!(shows.count(), 4 * 30, "video {number}");
+    }
+}
+
+/// Everything that can change does, at each image, for longer than what the plates have room for.
+#[test]
+fn lines_that_always_change_do_it_less_often() {
     let lines = [growing(1.0, 100.0, "960 540"), line(105.0, 108.0, "Words"), growing(2.0, 90.0, "300 300")];
     let film = |number: usize, lines: &[Line], length: f64, loops: bool| Film {
         number,
@@ -540,7 +559,7 @@ fn lines_that_always_change_do_it_less_often() {
     let films = [film(34, &lines, 118.0, false), film(9, &[around], 4.0, true), film(11, &lines[..1], 118.0, false)];
     let plan = plan(&films);
     assert!(plan.left_out.is_empty());
-    assert!((12..=40).contains(&plan.plates.len()), "{} plates", plan.plates.len());
+    assert!((100..=400).contains(&plan.plates.len()), "{} plates", plan.plates.len());
     for ((number, reel), (script, scene, rank)) in plan.reels.iter().zip([
         ("SG00_01.SCX", waited(34), 40),
         ("SG02_03.SCX", behind(9, false, BEHIND, 1000), BEHIND),

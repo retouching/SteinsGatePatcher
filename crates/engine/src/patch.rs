@@ -136,7 +136,7 @@ impl Patch {
         names
     }
 
-    /// What the archives take on the disk in more than those of the game, at most.
+    /// What the archives take on the disk in more than those of the game, or a bit less than this.
     pub fn added_size(&self) -> u64 {
         self.lines.size()
     }

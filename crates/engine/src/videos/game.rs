@@ -38,8 +38,8 @@ use sites::{Failure, Reels};
 pub const SILENCE: usize = follower::SOUND as usize;
 /// The videos that start again and again behind a scene or the title. The one of the phone lasts one second.
 const LOOPS: [&str; 4] = ["imv001", "imv004", "imv038", "title"];
-/// More than what the file of a plate takes.
-const PLATE_SIZE: u64 = 4 << 20;
+/// Twice what the file of a plate takes, unless it is full of large blurred words.
+const PLATE_SIZE: u64 = 1 << 20;
 
 /// What the lines of the videos change in the archives of the game.
 #[derive(Default)]
@@ -169,7 +169,7 @@ impl GameLines {
         })
     }
 
-    /// What the archives take on the disk in more, at most.
+    /// What the archives take on the disk in more, or a bit less than this.
     pub fn size(&self) -> u64 {
         self.plan.plates.len() as u64 * PLATE_SIZE
     }

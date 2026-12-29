@@ -27,8 +27,9 @@ const SMALL: usize = 2;
 pub const FREE: [usize; 9] = [158, 161, 175, 176, 186, 199, 200, 201, 202];
 /// Up to this number of plates, the cells are as large as they can be.
 const FEW: usize = FREE.len() + 2;
-/// The file of a plate can take some megabytes.
-const MOST: usize = 40;
+/// Up to this number of plates, everything that changes does it at each image. They take about 150 megabytes, and their
+/// table makes the script that has it 2.5 times as long.
+const MOST: usize = 400;
 
 /// How long before it shows a plate has to be loaded, in ticks.
 const LEAD: i32 = 24;
