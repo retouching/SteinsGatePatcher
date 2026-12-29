@@ -411,7 +411,7 @@ impl View<'_> {
 
     /// The image of the screen, and the way to those that someone placed by hand.
     fn image_of_the_path(&mut self, ui: &mut Ui, area: Rect) {
-        const WORDS: f32 = 128.0;
+        const WORDS: f32 = 152.0;
         let t = self.t;
         let Some((image, _)) = self.studio.videos.here() else { return };
         let Some(range) = self.studio.videos.image_in_the_line() else { return };
@@ -420,12 +420,10 @@ impl View<'_> {
         let is_lost = matches!(&following.told, Some(Told::Found(report)) if report.has_lost(image));
         let Some(line) = self.studio.videos.current().current_line() else { return };
         let (track, surface) = (line.track.clone(), line.surface.clone());
-        let mut placed: Vec<_> = match (&track, &surface) {
-            (Some(track), _) => vec![track.start],
-            (_, Some(surface)) => surface.fix.iter().map(|row| row.at).chain([surface.start]).collect(),
-            _ => return,
-        };
-        placed.sort_unstable();
+        let placed = placed_by_hand(line);
+        if placed.is_empty() {
+            return;
+        }
         let start = track.as_ref().map(|track| track.start).or(surface.as_ref().map(|surface| surface.start));
         let state = match placed.iter().find(|at| range.contains(at)).filter(|_| is_there) {
             Some(&at) if Some(at) == start => Some(t.start_of_the_path()),
@@ -451,9 +449,11 @@ impl View<'_> {
             self.studio.videos.seek(at.seconds());
         }
         if let Some(track) = track {
-            let width = widgets::width_of_a_switch(ui, t.turn_with_the_point()).ceil() + 1.0;
-            let place = row.0.with_min_x((row.0.right() - width).max(row.0.left()));
-            let switch = |ui: &mut Ui| widgets::switch(ui, true, t.turn_with_the_point(), track.turn);
+            let width = |name: &str| widgets::width_of_a_switch(ui, name).ceil() + 1.0;
+            let all = t.turn_with_the_point();
+            let name = if width(all) <= row.0.width() { all } else { t.turn() };
+            let place = row.0.with_min_x(row.0.right() - width(name));
+            let switch = |ui: &mut Ui| widgets::switch(ui, true, name, track.turn);
             if at(ui, place, "turn with the point", switch).clicked() {
                 self.studio.change_lines(About::Alone, |reel| {
                     reel.edit(|line| line.track.iter_mut().for_each(|track| track.turn = !track.turn));
@@ -696,6 +696,14 @@ impl View<'_> {
             ui.ctx().set_cursor_icon(cursor);
         }
     }
+}
+
+/// When someone has placed what a line follows: its start, and what was corrected.
+pub(super) fn placed_by_hand(line: &Line) -> Vec<Time> {
+    let fixed = line.surface.iter().flat_map(|surface| surface.fix.iter().map(|row| row.at).chain([surface.start]));
+    let mut placed: Vec<_> = line.track.iter().map(|track| track.start).chain(fixed).collect();
+    placed.sort_unstable();
+    placed
 }
 
 impl Studio {

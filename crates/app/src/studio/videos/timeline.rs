@@ -10,6 +10,7 @@ use eframe::egui::{
 use sgp_engine::videos::{Line, Time};
 
 use super::Unit;
+use super::follow::placed_by_hand;
 use super::keys::{self, diamond};
 use super::lines::what_it_says;
 use super::reel::{About, Reel, Side};
@@ -592,6 +593,9 @@ impl View<'_> {
             }
             if is_current {
                 paint_the_keys(painter, place, line, scale, now);
+                for at in placed_by_hand(line) {
+                    paint_a_flag(painter, pos2(scale.place(at.seconds()), place.bottom()));
+                }
             }
         }
     }
@@ -761,6 +765,12 @@ fn paint_the_keys(painter: &Painter, place: Rect, line: &Line, scale: Scale, now
             diamond(painter, area.center(), 4.0, color, true);
         }
     }
+}
+
+/// Where someone has placed what the line follows.
+fn paint_a_flag(painter: &Painter, foot: Pos2) {
+    let corners = [vec2(-5.0, 2.0), vec2(0.0, -4.0), vec2(5.0, 2.0)].map(|by| foot + by);
+    painter.add(Shape::convex_polygon(corners.to_vec(), theme::CORE, Stroke::new(1.0, BACK)));
 }
 
 /// The corners that a fade cuts.

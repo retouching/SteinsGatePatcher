@@ -424,6 +424,7 @@ texts! {
     blur_of_the_surface: "Blurred like the video", "Flou comme la vidéo";
     blur_of_the_surface_help: "The text gets blurred when the surface does.", "Le texte devient flou quand la surface l’est.";
     turn_with_the_point: "Turn with the point", "Tourner avec le point";
+    turn: "Turn", "Tourner";
     start_of_the_path: "start", "départ";
     corrected: "corrected", "corrigée";
     lost: "lost", "perdue";

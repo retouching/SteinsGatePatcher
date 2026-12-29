@@ -1638,13 +1638,8 @@ fn pictures_of_the_studio() {
             click(window, "Terminé");
             click(window, "Place");
         }),
-        scene("videos-point-fr", French, HD, |window| {
-            write_on_the_phone(window);
-            click(window, "Place");
-            click(window, "Suivre un point");
-            click_at(window, window.get_by_label("Suivi à l’écran").rect().lerp_inside(vec2(0.343, 0.08)));
-            wait_until(window, |window| window.query_by_label("Arrêter").is_none());
-        }),
+        scene("videos-point-fr", French, HD, follow_a_point),
+        scene("videos-point-small-fr", French, vec2(640.0, 420.0), follow_a_point),
         scene("videos-zoom-fr", French, HD, |window| {
             follow_the_phone(window);
             click(window, "Affichage et vitesse");
@@ -1703,7 +1698,6 @@ fn pictures_of_the_studio() {
 /// The size of a small screen.
 const HD: Vec2 = vec2(1280.0, 720.0);
 
-/// Opens a line of the first video that has some, a little after its start.
 /// Writes a line over the message that a phone sends, in one of the videos.
 fn write_on_the_phone(window: &mut Harness<'_, App>) {
     let studio = window.state_mut().studio.as_mut().unwrap();
@@ -1734,6 +1728,17 @@ fn follow_the_phone(window: &mut Harness<'_, App>) {
     wait_until(window, |window| window.query_by_label("Arrêter").is_none());
 }
 
+/// The line goes with a corner of that screen.
+fn follow_a_point(window: &mut Harness<'_, App>) {
+    write_on_the_phone(window);
+    click(window, "Place");
+    enter(window, "Suivre un point");
+    let place = window.get_by_label("Suivi à l’écran").rect().lerp_inside(vec2(0.343, 0.08));
+    click_at(window, place);
+    wait_until(window, |window| window.query_by_label("Arrêter").is_none());
+}
+
+/// Opens a line of the first video that has some, a little after its start.
 fn open_a_line(window: &mut Harness<'_, App>, line: usize) {
     let studio = window.state_mut().studio.as_mut().unwrap();
     studio.open(Part::Videos);
