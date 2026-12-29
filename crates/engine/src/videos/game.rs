@@ -38,8 +38,6 @@ use sites::{Failure, Reels};
 pub const SILENCE: usize = follower::SOUND as usize;
 /// The videos that start again and again behind a scene.
 const LOOPS: [&str; 2] = ["imv004", "imv038"];
-/// The images of a video each second, when it cannot be read.
-const USUAL_RATE: f64 = 30_000.0 / 1001.0;
 /// More than what the file of a plate takes.
 const PLATE_SIZE: u64 = 4 << 20;
 
@@ -52,6 +50,8 @@ pub struct GameLines {
     scripts: BTreeMap<usize, Script>,
     /// How many entries `bg.mpk` has.
     backgrounds: usize,
+    /// The lines that show, as text, with their files.
+    content: Vec<(String, String)>,
 }
 
 impl GameLines {
@@ -77,16 +77,19 @@ impl GameLines {
                 continue;
             }
             let video = Video::read(movie.name, &files.read(path)?);
-            // The game cannot play a video that cannot be read: its lines are only checked.
             let measures = measures(movie);
             for (_, problem) in video.problems(measures.map(|(_, end)| end), fonts) {
                 report.add(path, problem.line, problem.kind);
             }
             report.to_review += video.lines().filter(|line| line.review && line.is_for(edition)).count();
-            if let Some(last) = video.accepted(edition).map(|(_, line)| line.to).max() {
-                let (rate, end) = measures.unwrap_or((USUAL_RATE, last));
-                let loops = LOOPS.contains(&movie.name);
-                films.push(Film { number: movie.number, show: video.in_game(edition, fonts), rate, end, loops });
+            match measures {
+                _ if video.accepted(edition).next().is_none() => {}
+                _ if !has_room(movie.number) => report.add(path, 0, ProblemKind::Video(Mistake::NotShown)),
+                None => report.add(path, 0, ProblemKind::Video(Mistake::NoVideo)),
+                Some((rate, end)) => {
+                    let loops = LOOPS.contains(&movie.name);
+                    films.push(Film { number: movie.number, show: video.in_game(edition, fonts), rate, end, loops });
+                }
             }
             videos.insert(movie.number, (path, video));
         }
@@ -94,8 +97,6 @@ impl GameLines {
             films.retain(|film| film.number != number);
             report.add(videos[&number].0, 0, ProblemKind::Video(Mistake::NotShown));
         };
-        let unknown: Vec<_> = films.iter().map(|film| film.number).filter(|&number| !has_room(number)).collect();
-        unknown.into_iter().for_each(|number| leave_out(&mut films, number));
         if films.is_empty() {
             return Ok(Self::default());
         }
@@ -108,15 +109,24 @@ impl GameLines {
                         let (path, video) = &videos[&number];
                         report.add(path, video.row_of(line), ProblemKind::Video(Mistake::TooMuch));
                     }
-                    let lines =
-                        films.iter().map(|film| videos[&film.number].1.accepted(edition).count()).sum::<usize>();
-                    report.lines = lines - plan.left_out.len();
-                    return Ok(Self { films, plan, scripts, backgrounds });
+                    let mut content = Vec::new();
+                    for (path, video) in films.iter().map(|film| &videos[&film.number]) {
+                        let lines: Vec<_> = video.accepted(edition).map(|(_, line)| line.written()).collect();
+                        report.lines += lines.len();
+                        content.push(((*path).to_owned(), format!("{:?}\n{}", video.place(), lines.concat())));
+                    }
+                    report.lines -= plan.left_out.len();
+                    return Ok(Self { films, plan, scripts, backgrounds, content });
                 }
                 // A version of the game that nobody knew.
                 Err(number) => leave_out(&mut films, number),
             }
         }
+    }
+
+    /// What tells these lines from others: their files, and what the game shows of them.
+    pub fn content(&self) -> impl Iterator<Item = [&str; 2]> {
+        self.content.iter().map(|(path, lines)| [&**path, &**lines])
     }
 
     /// Whether the archives stay as they are.

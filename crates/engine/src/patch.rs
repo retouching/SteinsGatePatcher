@@ -95,9 +95,7 @@ impl Patch {
         for path in pictures.iter().map(|picture| &*picture.path).chain(files.list("font", &["ttf", "otf"])) {
             seal.add([path, &files.size(path)?.to_string()]);
         }
-        for path in files.list("videos", &["toml"]) {
-            seal.add([path, &String::from_utf8_lossy(&files.read(path)?)]);
-        }
+        lines.content().for_each(|content| seal.add(content));
         report.content = seal.close();
         progress.advance(1)?;
         Ok(Self { report, has_a_known_launcher, files, catalog, texts, pictures, fonts, lines })

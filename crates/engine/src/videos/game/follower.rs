@@ -56,8 +56,9 @@ const ROW: i32 = 0x1D;
 const TURN: i32 = 0x1E;
 /// Nothing is shown (0), the video plays once (1), or again and again (2).
 pub const ACTIVE: i32 = 0x1F;
-/// Whether a plate was loaded since the last picture: the time can jump.
+/// Whether a plate was loaded since the last picture (1): the time can jump. Behind a scene, the first ones wait (2).
 const LOADED: i32 = 0x20;
+const WAITS: i32 = 2;
 const THIRD: i32 = 0x21;
 /// When the video ends, or starts again.
 pub const END: i32 = 0x22;
@@ -83,6 +84,8 @@ const BACK: i32 = 120;
 const JUMP: i32 = 30;
 /// How long the sound can stay at the same place before it is started again.
 const PATIENCE: i32 = 100;
+/// How long the first plates of a video that is behind a scene wait for the sound.
+const SOON: i32 = 12;
 
 /// Set on the title screen.
 const TITLE: i32 = 1240;
@@ -198,11 +201,15 @@ pub fn write(reels: &BTreeMap<usize, Reel>) -> Block {
     before(it);
     start(it);
     // For a scene that goes on during the video: the plates load meanwhile.
-    it.label("thread").copy_to_local(MINE, TURN).call("rows").jump("wait");
+    it.label("thread").copy_to_local(MINE, TURN).jump_if(&is(LOADED, WAITS), "wait").call("rows").jump("wait");
     it.label("wait").wait(1).jump_if(&is_local(MINE, TURN), "mine");
     it.label("over").stop_running();
-    it.label("mine").jump_if(&is(ACTIVE, 0), "over").jump_if_flag(TITLE, "over");
+    it.label("mine").jump_if(&is(ACTIVE, 0), "over").jump_if_flag(TITLE, "title");
     it.call("step").jump("wait");
+    // Someone left during the video. The title does not hide what it does not use, and `clean` comes with a scene.
+    it.label("title");
+    SLOTS.iter().for_each(|slot| _ = it.flag(SHOWN + slot, false));
+    it.jump("over");
     step(it);
     rows(it);
     clean(it);
@@ -242,7 +249,8 @@ fn choose(it: &mut Block) {
 fn before(it: &mut Block) {
     it.label("choose");
     choose(it);
-    it.back();
+    // The time starts with the sound, and the loads take some: they come after.
+    it.set(LOADED, WAITS).back();
     // Before a video that has the screen for itself: it waits for the first plates.
     it.label("prepare");
     choose(it);
@@ -277,8 +285,9 @@ fn step(it: &mut Block) {
     it.jump_if(&is(LOADED, 1), "sure").jump_if(&is_far_before(NOW, ELAPSED, JUMP), "rebase");
     it.label("sure").set(LOADED, 0).copy(NOW, ELAPSED).times(COUNTED, NOW, 1000).jump("rows");
     // The first time, or the sound went back to its start, or the video was stopped: the time goes on from here.
-    it.label("rebase").subtract(BASE, HERE, NOW).jump("rows");
-    it.label("idle").count(IDLE).jump_if(&is_less(IDLE, PATIENCE), "rows");
+    it.label("rebase").subtract(BASE, HERE, NOW).set(LOADED, 0).jump("rows");
+    it.label("idle").count(IDLE).jump_if(&is_less(LOADED, WAITS), "silent").jump_if(&is_less(IDLE, SOON), "enough");
+    it.set(LOADED, 0).label("silent").jump_if(&is_less(IDLE, PATIENCE), "rows");
     it.set(IDLE, 0).count(TRIES).set(BASE, FAR).jump_if(&is_more(TRIES, 2), "rows").copy(SEEN, SOUND_PLACE);
     play(it);
     it.jump("rows");

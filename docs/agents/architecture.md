@@ -136,11 +136,11 @@ The game has no text above its videos, but it has backgrounds. `GameLines::read`
 | `machine` | For the tests: runs these instructions, with a sound, a player and a window that someone moves |
 
 - **Plates**: 1920 × 3240 pixels, cut in cells of the shape of the screen, from 1280 units wide to 384. A smaller cell is less sharp. What moves without changing has an area larger than its cell, which goes around in it, and what fades has a background of its own. Backgrounds 3 to 6 show the plates, and one of the four has to be free to load the next one. When this does not fit, or takes more than 11 plates, `Effort` gives up some of the sharpness, then of how often a drawing changes. The first nine plates take entries of `bg.mpk` that no script loads, in any version of the game. The others come after the last entry. The game was seen with two of these
-- **Clock**: the pictures of the game do not come at a regular rate, so the follower asks where the silent sound is. It takes the place of an entry of `se.mpk` that no script plays. When someone moves the window, the game and the video stop but not the sound: a jump of more than half a second is taken for this. Without a sound, the follower counts the pictures
+- **Clock**: the pictures of the game do not come at a regular rate, so the follower asks where the silent sound is. It takes the place of an entry of `se.mpk` that no script plays. Behind a scene, the first plates load once this sound has started: a load takes some time, which would delay all the lines. When someone moves the window, the game and the video stop but not the sound: a jump of more than half a second is taken for this. Without a sound, the follower counts the pictures
 - **Early**: the order to show a background takes effect two pictures later, and everything is 2/60 of a second early for this
 - **Alone on the screen**: the game plays most of its videos in a mode where nothing shows above them. When they have lines, they are played in the one of the videos behind a scene, with a priority above everything. Without lines, each instruction is the one of the game
 - **Loops**: `imv004` and `imv038` start again and again behind a scene, until the player goes on. Their thread starts the reel again too. After a save is loaded in the middle of one, its lines come back with the next video
-- A place that is not found makes the video `Mistake::NotShown`, and leaves the others. So do the videos that no script plays above a scene (`title`), or that only the phone or the gallery play
+- A place that is not found makes the video `Mistake::NotShown`, and leaves the others. So do the videos that no script plays above a scene (`title`), or that only the phone or the gallery play. A video whose file is missing or damaged is `Mistake::NoVideo`: its lines are checked, but no plate is made for them
 
 ### Videos
 
@@ -182,7 +182,7 @@ A draft is a folder, and the only place where texts are written. The program kee
 
 **Edit the texts** on a file opens its draft: the one that has the same name, the same language, and the same version or a later one. A draft that left the list is looked for where the program keeps them, and comes back to it. Without any, `unpack` makes one. If the file has something that the draft may not have, the window asks: it is more recent, or it has the same version and other texts.
 
-`Report::content` tells two states of a translation apart. It is the SHA-256 of what goes in the game: the accepted texts, then the size of each picture and of each font. Comments and texts to review do not count, and a folder has the same one as the file made from it.
+`Report::content` tells two states of a translation apart. It is the SHA-256 of what goes in the game: the accepted texts, the lines that the videos show, then the size of each picture and of each font. Comments, texts and lines to review do not count, and a folder has the same one as the file made from it.
 
 - `installed.toml` keeps the one that is in the game. A translation with the same version and another content is not **Installed**: its button is **Update**. The first patchers did not write it, and then the version is enough
 - `config.toml` keeps in `sources`, for each draft, those of its files: the one that it was made from, those that it was exported to, and those that it was opened for

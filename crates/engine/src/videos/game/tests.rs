@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 
-use super::super::line::{Key, Line, Row, Track};
+use super::super::line::{Color, Form, Key, Line, Row, Shape, Track};
 use super::super::show::Show;
 use super::super::{Mistake, Time, Video};
 use super::code::{Block, constant, number, put};
@@ -26,6 +26,8 @@ use crate::translation::Files;
 use crate::{Game, Location, Progress};
 
 const SCENE: i32 = 3;
+/// The priority of the videos that are behind a scene, in these tests.
+const BEHIND: i32 = 21;
 const PLACE: [f64; 2] = [960.0, 1000.0];
 
 fn seconds(seconds: f64) -> Time {
@@ -118,6 +120,9 @@ fn wanted(reel: &Reel, rank: i32, now: f64) -> Vec<Shown> {
     shown
 }
 
+/// The longest time for which the first plates of a video that is behind a scene wait for the sound, in seconds.
+const SOON: f64 = 0.25;
+
 /// Compares each picture with the table. `most` is how far the time can be, in seconds. Gives how many pictures had
 /// something to show.
 fn compare(pictures: &[Picture], reel: &Reel, rank: i32, most: f64, name: &str) -> usize {
@@ -129,8 +134,7 @@ fn compare(pictures: &[Picture], reel: &Reel, rank: i32, most: f64, name: &str) 
         let now = |by: f64| (at + by) * TICKS + f64::from(EARLY);
         let is_right = |by: &f64| now(*by) >= 0.0 && wanted(reel, rank, now(*by)) == *shown;
         let is_over = reel.again.is_none() && now(most) >= f64::from(reel.end);
-        // The thread that follows a loop starts at the next picture.
-        let is_starting = reel.again.is_some() && *at < most && shown.is_empty();
+        let is_starting = rank == BEHIND && *at < most.max(SOON) && shown.is_empty();
         assert!(
             is_over || is_starting || tries.iter().any(is_right),
             "{name}: {shown:?} at {at:.3}, {:?}",
@@ -316,7 +320,7 @@ fn lines_show_above_the_videos_behind_a_scene() {
         let reel = &plan.reels[0].1;
         assert_eq!(reel.again.is_some(), loops);
         for in_two in [false, true] {
-            let scene = behind(video, in_two, 21, if loops { 2000 } else { 300 });
+            let scene = behind(video, in_two, BEHIND, if loops { 2000 } else { 300 });
             for (name, setting, most) in settings() {
                 // The times of a loop that starts again are found from the sound: a held window takes some.
                 let (mut machine, _) = installed("SG02_03.SCX", &scene, &plan);
@@ -324,7 +328,7 @@ fn lines_show_above_the_videos_behind_a_scene() {
                 machine.start(SCENE, 0);
                 machine.play(120.0);
                 let name = format!("{video} of {length} s, {name}");
-                let shown = compare(&machine.pictures, reel, 21, most, &name);
+                let shown = compare(&machine.pictures, reel, BEHIND, most, &name);
                 let during = machine.pictures.iter().filter(|picture| loops || picture.at < length).count();
                 assert!(shown * 10 > during * 6, "{name}: {shown} of {during}");
             }
@@ -345,7 +349,7 @@ fn a_new_loop_takes_the_place_of_the_last_one() {
     machine.set(Setting::default(), [(9, 4.0, true)]);
     machine.start(SCENE, 0);
     machine.play(20.0);
-    compare(&machine.pictures, &plan.reels[0].1, 21, 0.05, "four times");
+    compare(&machine.pictures, &plan.reels[0].1, BEHIND, 0.05, "four times");
 }
 
 #[test]
@@ -523,10 +527,10 @@ fn lines_that_always_change_do_it_less_often() {
     let plan = plan(&films);
     assert!(plan.left_out.is_empty());
     assert!((12..=40).contains(&plan.plates.len()), "{} plates", plan.plates.len());
-    for ((number, reel), (script, scene, most)) in plan.reels.iter().zip([
-        ("SG00_01.SCX", waited(34), 0.05),
-        ("SG02_03.SCX", behind(9, false, 40, 1000), 0.05),
-        ("MACROSYS2.SCX", watched(&[0x28, 0x0A, 0x81, 0x14, 0], 2, 1), 0.05),
+    for ((number, reel), (script, scene, rank)) in plan.reels.iter().zip([
+        ("SG00_01.SCX", waited(34), 40),
+        ("SG02_03.SCX", behind(9, false, BEHIND, 1000), BEHIND),
+        ("MACROSYS2.SCX", watched(&[0x28, 0x0A, 0x81, 0x14, 0], 2, 1), 40),
     ]) {
         let alone = Plan { reels: vec![(*number, reel.clone())], ..Plan::default() };
         let (mut machine, _) = installed(script, &scene, &alone);
@@ -534,7 +538,7 @@ fn lines_that_always_change_do_it_less_often() {
         machine.variables.insert(1, *number as i32);
         machine.start(SCENE, 0);
         machine.play(140.0);
-        assert!(compare(&machine.pictures, reel, 40, most, script) > 800);
+        assert!(compare(&machine.pictures, reel, rank, 0.05, script) > 800);
     }
 }
 
@@ -632,15 +636,20 @@ fn nothing_changes_without_a_line_to_show() {
     bench.write("imv036", VIDEO);
     bench.write("imv999", VIDEO);
     bench.write("op", "[[line]]\nfrom = 3\nto = 2\ntext = \"Words\"\n");
+    // The game does not have its file. The length of the line does not matter.
+    bench.write("op2", "[[line]]\nfrom = 0.5\nto = 86000\ntext = \"Words\"\n");
+    bench.write("imv006", "[[line]]\nfrom = 0.5\nto = 86000\ntext = \"Words\"\n");
     let report = bench.install();
     let problems: Vec<_> =
         report.problems.iter().map(|problem| (&*problem.file, problem.line, &problem.kind)).collect();
     assert_eq!(
         problems,
         [
+            ("videos/imv006.toml", 0, &ProblemKind::Video(Mistake::NoVideo)),
             ("videos/imv036.toml", 0, &ProblemKind::Video(Mistake::NotShown)),
             ("videos/imv999.toml", 0, &ProblemKind::UnknownFile),
             ("videos/op.toml", 3, &ProblemKind::Video(Mistake::Backwards)),
+            ("videos/op2.toml", 0, &ProblemKind::Video(Mistake::NotShown)),
         ]
     );
     assert_eq!((report.lines, report.to_review, report.is_empty()), (0, 2, true));
@@ -654,6 +663,8 @@ fn a_video_that_is_played_in_another_way_leaves_the_others() {
     bench.write("prologue01", VIDEO);
     // No script of this game plays it.
     bench.write("op", VIDEO);
+    let video = bench.folder.read("STEINS;GATE/USRDIR/movie/1280x720/prologue01.bk2");
+    bench.folder.write("STEINS;GATE/USRDIR/movie/1280x720/op.bk2", video);
     let not_shown = |file: &str| Problem { file: file.into(), line: 0, kind: ProblemKind::Video(Mistake::NotShown) };
     let report = bench.install();
     assert_eq!((report.lines, report.problems), (2, vec![not_shown("videos/op.toml")]));
@@ -703,4 +714,116 @@ fn the_scripts_of_the_game_play_the_videos_where_they_should() {
         assert!(before.places.iter().zip(&after.places).all(is_kept), "{}", script.name);
         println!("{}: {} bytes in more", script.name, after.code.len() - before.code.len());
     }
+}
+
+#[test]
+fn words_on_the_left_of_the_screen_do_not_stop_the_installation() {
+    let bench = Bench::new();
+    bench.write("prologue01", "[[line]]\nfrom = 0.5\nto = 1.5\ntext = \"{pos -300 500}First words\"\n");
+    assert_eq!(bench.install().lines, 1);
+}
+
+#[test]
+fn a_shape_beyond_the_corner_of_the_screen_can_be_drawn() {
+    let shape = Shape::new(Form::Rect { at: [1950.0, 900.0], size: [100.0, 300.0] }, Color::BLACK);
+    let line = Line { shapes: vec![shape], ..line(0.0, 2.0, "Words") };
+    show(&[line]).draw(seconds(1.0), (1920, 1080));
+}
+
+fn rows(rows: &[(f64, [f64; 3])]) -> Option<Track> {
+    let path: Vec<_> = rows.iter().map(|&(at, values)| Row { at: seconds(at), values }).collect();
+    Some(Track { start: path[0].at, turn: false, path })
+}
+
+/// What the plates and the studio show at some images, over black: how much of the screen is white.
+fn whites(line: Line, length: f64, images: &[u32]) -> Vec<(f64, f64)> {
+    let show = show(&[line]);
+    let films = [Film { number: 9, show: show.clone(), rate: 30.0, end: seconds(length), loops: false }];
+    let plan = plan(&films);
+    assert!(plan.left_out.is_empty());
+    let plates: Vec<_> = plan.plates.iter().map(|plate| plate.draw(&films)).collect();
+    let white = |image: &Image| {
+        image.pixels.as_chunks::<4>().0.iter().map(|pixel| f64::from(pixel[1]) / 255.0).sum::<f64>().round()
+    };
+    let one = |&image: &u32| {
+        let at = Time::of_image(image, 30.0);
+        let black = || Image::filled(1920, 1080, [0, 0, 0, 255]);
+        let (mut game, mut studio) = (black(), black());
+        for cell in wanted(&plan.reels[0].1, 0, at.seconds() * TICKS + 0.5) {
+            show_on(&mut game, &plates[cell.entry as usize], &cell);
+        }
+        studio.lay(&show.draw(at, (1920, 1080)), 0, 0);
+        (white(&game), white(&studio))
+    };
+    images.iter().map(one).collect()
+}
+
+fn is_whole(whites: &[(f64, f64)]) {
+    assert!(whites.iter().all(|(game, studio)| *game > studio * 0.9), "game, studio: {whites:?}");
+}
+
+#[test]
+fn credits_that_scroll_are_whole() {
+    let names: Vec<_> = (1..=40).map(|number| format!("Name number {number}")).collect();
+    let credits = Line {
+        track: rows(&[(0.0, [0.0; 3]), (10.0, [0.0, -3700.0, 0.0])]),
+        ..line(0.0, 10.0, &format!("{{pos 960 3715}}{}", names.join("\n")))
+    };
+    is_whole(&whites(credits, 10.0, &[30, 100, 150, 200, 250, 280]));
+}
+
+#[test]
+fn words_that_come_from_far_show() {
+    let words = Line {
+        track: rows(&[(0.0, [0.0; 3]), (4.0, [0.0, -2400.0, 0.0])]),
+        ..line(0.0, 6.0, "{pos 960 2940}Words that come from far")
+    };
+    is_whole(&whites(words, 6.0, &[110, 140, 170]));
+}
+
+/// The plates of the start load while the video plays: the lines that come later must still be on time.
+#[test]
+fn loads_do_not_delay_the_whole_video() {
+    let turning = Line {
+        keys: vec![
+            Key { at: seconds(0.1), turn: Some(0.0), ..Key::default() },
+            Key { at: seconds(1.9), turn: Some(90.0), ..Key::default() },
+        ],
+        ..line(0.1, 2.0, "{pos 960 540}Turning words")
+    };
+    let plan = planned(36, &[turning, line(6.0, 8.0, "Last words")], 10.0, false);
+    let (mut machine, _) = installed("SG02_03.SCX", &behind(36, false, BEHIND, 700), &plan);
+    machine.set(Setting { load: 0.1, ..Setting::default() }, [(36, 10.0, false)]);
+    machine.start(SCENE, 0);
+    machine.play(60.0);
+    let last = machine.pictures.iter().find(|picture| picture.at > 4.0 && !picture.shown.is_empty()).unwrap().at;
+    assert!(last < 6.15, "{} plates: the line of 6 s shows at {last:.2} s", plan.plates.len());
+}
+
+#[test]
+fn comments_and_lines_to_review_do_not_change_what_goes_in_the_game() {
+    let bench = Bench::new();
+    let content = |lines: &str| {
+        bench.write("prologue01", lines);
+        crate::check(&bench.game, &bench.translation, &Progress::default()).unwrap().content
+    };
+    let first = content(VIDEO);
+    let review = "\n[[line]]\nfrom = 1\nto = 2\ntext = \"To review\"\nreview = true\n";
+    let others = [format!("# a comment\n{VIDEO}"), format!("{VIDEO}{review}")];
+    assert_eq!(others.map(|lines| content(&lines) == first), [true; 2]);
+}
+
+#[test]
+fn nothing_is_left_on_the_title_screen() {
+    let plan = planned(36, &[line(0.5, 8.0, "Words")], 10.0, false);
+    let (mut machine, _) = installed("SG02_03.SCX", &behind(36, false, BEHIND, 700), &plan);
+    machine.set(Setting::default(), [(36, 10.0, false)]);
+    machine.start(SCENE, 0);
+    while machine.pictures.last().is_none_or(|picture| picture.at < 2.0) {
+        machine.picture();
+    }
+    assert!(!machine.pictures.last().unwrap().shown.is_empty());
+    machine.flags.insert(1240, true);
+    (0..30).for_each(|_| _ = machine.picture());
+    assert_eq!(machine.pictures.last().unwrap().shown, []);
 }

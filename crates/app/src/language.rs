@@ -1867,6 +1867,14 @@ impl Language {
                 "Le jeu joue cette vidéo d’une façon qui ne montre aucun texte : ses lignes restent dans la traduction."
                     .into()
             }
+            (Mistake::NoVideo, English) => {
+                "The game has no file for this video, or a damaged one: its lines stay in the translation only. In Steam, verify the integrity of the game files."
+                    .into()
+            }
+            (Mistake::NoVideo, French) => {
+                "Le fichier de cette vidéo manque dans le jeu ou est abîmé : ses lignes restent dans la traduction. Dans Steam, vérifiez l’intégrité des fichiers du jeu."
+                    .into()
+            }
             (Mistake::TooMuch, English) => {
                 "The game does not have the time to load this line: too much changes on the screen around it.".into()
             }
@@ -2169,6 +2177,7 @@ mod tests {
                 Mistake::AfterTheEnd,
                 Mistake::OffScreen,
                 Mistake::NotShown,
+                Mistake::NoVideo,
                 Mistake::TooMuch,
             ]
         };

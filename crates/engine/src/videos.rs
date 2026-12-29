@@ -171,6 +171,8 @@ pub enum Mistake {
     OffScreen,
     /// The game does not show the lines of this video, because of the way it plays it.
     NotShown,
+    /// The game cannot play this video: its file is missing or damaged.
+    NoVideo,
     /// The game would not have the time to load everything that shows with this line.
     TooMuch,
 }
