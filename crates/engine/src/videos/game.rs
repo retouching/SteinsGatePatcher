@@ -31,6 +31,7 @@ use crate::sc3::Script;
 use crate::translation::Files;
 use follower::{Action, Reel};
 use plates::{FREE, Film, Plan};
+pub use sites::has_room;
 use sites::{Failure, Reels};
 
 /// The entry of `se.mpk` that gets the silent sound.
@@ -93,7 +94,7 @@ impl GameLines {
             films.retain(|film| film.number != number);
             report.add(videos[&number].0, 0, ProblemKind::Video(Mistake::NotShown));
         };
-        let unknown: Vec<_> = films.iter().map(|film| film.number).filter(|&number| !sites::is_known(number)).collect();
+        let unknown: Vec<_> = films.iter().map(|film| film.number).filter(|&number| !has_room(number)).collect();
         unknown.into_iter().for_each(|number| leave_out(&mut films, number));
         if films.is_empty() {
             return Ok(Self::default());

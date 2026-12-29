@@ -163,8 +163,8 @@ impl Reels {
 
 type Change = (Range<usize>, Block);
 
-/// Whether the lines of a video can show in the game. A few videos are only in its gallery, or on a phone.
-pub fn is_known(video: usize) -> bool {
+/// Whether the scripts that play a video are known. A few videos are only in the gallery of the game, or on a phone.
+pub fn has_room(video: usize) -> bool {
     [&SHORT[..], &CREDITS, &BEHIND, &[PHONE, OPENING, 10, 34, 35]].iter().any(|videos| videos.contains(&video))
 }
 

@@ -676,7 +676,7 @@ fn the_scripts_of_the_game_play_the_videos_where_they_should() {
     let game = the_game();
     let folder = Folder::temporary();
     let translation = testing::translation(&folder, "fr", "");
-    let known: Vec<_> = Movie::all(&game).into_iter().filter(|movie| sites::is_known(movie.number)).collect();
+    let known: Vec<_> = Movie::all(&game).into_iter().filter(|movie| sites::has_room(movie.number)).collect();
     assert_eq!(known.len(), 29);
     for movie in &known {
         folder

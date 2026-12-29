@@ -195,6 +195,9 @@ pub fn list_videos(server: &mut Server, _: &Arguments) -> Answer {
             Ok(reel) => writeln!(out, "{reel}; {count}"),
             Err(Refusal(reason)) => writeln!(out, "{count}\n  ! {reason}"),
         };
+        if !movie.has_room_for_lines() {
+            out += "  ! the game does not show the lines of this video: they stay in the translation\n";
+        }
     }
     said(out)
 }

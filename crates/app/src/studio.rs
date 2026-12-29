@@ -342,7 +342,7 @@ impl Studio {
 
     /// Whether there is something to install.
     pub fn has_content(&self) -> bool {
-        self.share() > 0.0 || self.project.has_pictures()
+        self.share() > 0.0 || self.project.has_pictures() || self.videos.has_accepted_lines()
     }
 
     /// How many texts someone accepted, even with a problem.
@@ -350,9 +350,9 @@ impl Studio {
         self.project.documents().iter().flat_map(|document| &document.lines).filter(|line| line.is_done()).count()
     }
 
-    /// How many texts wait for someone to accept them.
+    /// How many texts and lines wait for someone to accept them.
     pub fn to_review(&self) -> usize {
-        sum(self.files.iter().copied()).to_review
+        sum(self.files.iter().copied()).to_review + self.videos.left().to_review
     }
 
     /// How far a part is. Nothing for the pictures and the videos, where nobody has to change anything.

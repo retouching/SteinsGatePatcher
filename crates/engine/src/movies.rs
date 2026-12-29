@@ -7,6 +7,7 @@ use std::sync::Arc;
 use crate::bink::{Film, Sound};
 use crate::error::{Error, Result};
 use crate::game::Game;
+use crate::videos;
 
 /// The list that is in `Game.exe`. The scripts call a video by its place in it.
 pub(crate) const NAMES: [&str; 38] = [
@@ -87,6 +88,11 @@ impl Movie {
             Self { number, name, files }
         };
         NAMES.into_iter().enumerate().filter(|&(_, name)| name != WITHOUT_A_FILE).map(of).collect()
+    }
+
+    /// Whether the game shows the lines of a translation over it. A few videos are only in its gallery, or on a phone.
+    pub fn has_room_for_lines(&self) -> bool {
+        videos::has_room(self.number)
     }
 
     /// The file of this quality, or else the other one.

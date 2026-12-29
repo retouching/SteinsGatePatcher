@@ -133,6 +133,11 @@ impl Videos {
         &self.reels[self.current]
     }
 
+    /// Whether the game has a line to show.
+    pub fn has_accepted_lines(&self) -> bool {
+        self.reels.iter().any(|reel| reel.video.lines().any(|line| !line.review))
+    }
+
     /// What is left to look at in all the videos.
     pub fn left(&self) -> Progress {
         self.reels.iter().map(Reel::left).fold(Progress::default(), |all, reel| Progress {

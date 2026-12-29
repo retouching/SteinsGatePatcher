@@ -713,3 +713,30 @@ fn the_handle_turns_the_words() {
     drag(&mut window, (960.0, handle), (960.0 + 200.0, 507.0), Modifiers::NONE);
     assert_eq!(texts(&mut window, &bench)[0], "{rot 90}{pos 960 540}{box #000000}One");
 }
+
+/// Nothing else has to be translated, and the game shows nothing that someone still has to accept.
+#[test]
+fn the_lines_alone_can_be_installed() {
+    let bench = Bench::with_videos();
+    bench.folder.write("Esperanto/videos/prologue01.toml", LINES.replace("text", "review = true\ntext"));
+    let mut window = open_the_studio(&bench, "", USUAL);
+    assert!(window.get_by_label("Install").accesskit_node().is_disabled());
+    bench.folder.write("Esperanto/videos/prologue01.toml", LINES);
+    wait(&mut window);
+    assert!(!window.get_by_label("Install").accesskit_node().is_disabled());
+}
+
+#[test]
+fn a_video_says_when_the_game_does_not_show_its_lines() {
+    let bench = Bench::with_videos();
+    let video = bench.folder.read("STEINS;GATE/USRDIR/movie/1280x720/imv005.bk2");
+    bench.folder.write("STEINS;GATE/USRDIR/movie/1280x720/imv001.bk2", video);
+    let mut window = open_the_videos(&bench, "", vec2(1280.0, 2600.0));
+    for (video, is_told) in [("imv005, 0:02, no line", false), ("imv001, 0:02, no line", true)] {
+        click(&mut window, video);
+        wait_for_the_studio(&mut window);
+        assert_eq!(tells(&window, "The game does not show the lines of this video."), is_told, "{video}");
+        // Back to the list.
+        click(&mut window, "Videos");
+    }
+}

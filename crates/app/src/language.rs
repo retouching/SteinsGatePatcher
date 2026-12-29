@@ -253,6 +253,7 @@ texts! {
     unplugged: "unplugged", "débranchée";
     is_elsewhere: "The chosen audio output is unplugged. The sound goes to the default one.",
         "La sortie audio choisie est débranchée. Le son passe par celle par défaut.";
+    lines_stay_here: "The game does not show the lines of this video.", "Le jeu ne montre pas les lignes de cette vidéo.";
     damaged_images: "Some images of this video are damaged.", "Des images de cette vidéo sont abîmées.";
     my_texts: "My texts", "Mes textes";
     lines: "Lines of the video", "Lignes de la vidéo";
