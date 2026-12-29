@@ -277,7 +277,12 @@ pub fn ring_inside(ui: &Ui, rect: Rect, radius: u8) {
 
 /// Whether the player uses the keyboard, and is on this control.
 pub fn has_keyboard(response: &Response) -> bool {
-    response.has_focus() && response.ctx.data(|data| data.get_temp(keyboard())).unwrap_or(false)
+    response.has_focus() && is_the_keyboard_used(&response.ctx)
+}
+
+/// Whether the keyboard was used last, and not the mouse.
+pub fn is_the_keyboard_used(ctx: &Context) -> bool {
+    ctx.data(|data| data.get_temp(keyboard())).unwrap_or(false)
 }
 
 /// Brings into view what the keyboard has just come on: egui leaves it where it is.

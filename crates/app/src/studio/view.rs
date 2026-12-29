@@ -126,14 +126,16 @@ impl View<'_> {
         let help = self.is_on_texts().then(|| t.large_help());
         let reduce = Button::new(t.reduce());
         let reduce = help.map_or(reduce, |help| reduce.help(help));
-        let words = theme::small(help.unwrap_or_default()).color(theme::SOFT);
-        let words = WidgetText::from(words).into_galley(ui, None, f32::INFINITY, TextStyle::Small);
-        let (width, both) = (reduce.width(ui), reduce.width(ui) + GAP + words.size().x);
-        let has_room = both + ui.spacing().item_spacing.x <= ui.available_width();
-        button::at_the_end(ui, if has_room { both + ui.spacing().item_spacing.x } else { width });
-        if has_room {
+        let (width, gap) = (reduce.width(ui), ui.spacing().item_spacing.x);
+        let words = help.map(|help| theme::small(help).color(theme::SOFT));
+        let words = words.map(|words| WidgetText::from(words).into_galley(ui, None, f32::INFINITY, TextStyle::Small));
+        let both = |words: &Arc<Galley>| width + GAP + words.size().x + gap;
+        if let Some(words) = words.filter(|words| both(words) <= ui.available_width()) {
+            button::at_the_end(ui, both(&words));
             ui.add(Label::new(words));
             ui.add_space(GAP);
+        } else {
+            button::at_the_end(ui, width);
         }
         if ui.add(reduce).clicked() {
             self.reduce();
@@ -210,6 +212,11 @@ impl View<'_> {
         }
         let area = area.shrink2(vec2(SIDE, GAP + 2.0));
         self.say_what_is_wrong(ui);
+        let is_on_videos = self.studio.part == Part::Videos;
+        if self.studio.is_large && is_on_videos {
+            self.video_page(ui, area);
+            return;
+        }
         if self.studio.is_large {
             let screen = self.screen(ui, area);
             if self.studio.is_telling() {
@@ -221,10 +228,7 @@ impl View<'_> {
         theme::well(ui.painter(), list);
         within_color(ui, list, theme::WELL, |ui| self.browser(ui));
         let rest = rest.with_min_x(rest.left() + GAP);
-        match self.studio.part {
-            Part::Videos => self.video_page(ui, rest),
-            _ => self.workspace(ui, rest),
-        }
+        if is_on_videos { self.video_page(ui, rest) } else { self.workspace(ui, rest) }
     }
 
     /// Tells what is wrong with the text that was written last, once someone has stopped writing it or has left it.
@@ -386,6 +390,9 @@ impl View<'_> {
             (self.studio.takes_focus, self.studio.is_list_waiting) = (false, false);
             ui.memory_mut(|memory| memory.request_focus(search_id()));
         }
+        if self.studio.part == Part::Videos {
+            self.video_shortcuts(ui);
+        }
         // The message leaves first.
         if !self.studio.is_telling() && ui.input(|input| input.key_pressed(Key::Escape)) {
             if self.studio.is_large {
@@ -428,19 +435,22 @@ impl View<'_> {
         };
         let (screen, rest) = area.split_top_bottom_at_y((area.top() + height).round());
         let screen = self.screen(ui, screen);
-        if self.studio.is_telling() {
-            // Before the texts for the keyboard, and over them for the eye. The screen of a low window is too narrow for
-            // words.
-            let place = Rect::from_x_y_ranges(area.x_range(), screen.y_range()).shrink(BEZEL + GAP);
-            let front = Area::new(Id::unique("message")).order(Order::Middle).fixed_pos(place.min).constrain(false);
-            let front = front.accessibility_parent(ui.unique_id());
-            front.show(ui.ctx(), |ui| within(ui, place, |ui| self.message(ui, place)));
-        }
+        self.messages(ui, Rect::from_x_y_ranges(area.x_range(), screen.y_range()).shrink(BEZEL + GAP));
         let rest = rest.with_min_y(rest.top() + 8.0);
         match self.studio.part {
             Part::Texts(_) => self.editor(ui, rest),
             Part::Pictures => self.picture_panel(ui, rest),
             Part::Videos => {}
+        }
+    }
+
+    /// Before what follows the screen for the keyboard, and over it for the eye: the screen of a low window is too narrow
+    /// for words.
+    pub(super) fn messages(&mut self, ui: &Ui, place: Rect) {
+        if self.studio.is_telling() {
+            let front = Area::new(Id::unique("message")).order(Order::Middle).fixed_pos(place.min).constrain(false);
+            let front = front.accessibility_parent(ui.unique_id());
+            front.show(ui.ctx(), |ui| within(ui, place, |ui| self.message(ui, place)));
         }
     }
 

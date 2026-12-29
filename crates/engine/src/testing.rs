@@ -284,6 +284,12 @@ const SIZES_OF_THE_VIDEOS: [(&str, (u32, u32)); 2] = [("1280x720", (128, 72)), (
 /// sound, `prologue01` has 90 and a tone that is heard half of the time. See [`brightness_of_a_picture`].
 pub fn game_with_videos(folder: &Folder) -> crate::Game {
     let game = make(folder, "I open the door.", &playing(), &[("MACROSYS.SCX", common_script())]);
+    add_videos(folder);
+    game
+}
+
+/// Puts these videos in a small game.
+pub fn add_videos(folder: &Folder) {
     for (quality, size) in SIZES_OF_THE_VIDEOS {
         let silent = Recipe { size, count: 45, keys: &[], tint: (0, 0), has_squares: false, sound: None };
         let is_heard = |at: std::time::Duration| at.as_millis() % 1000 < 500;
@@ -292,7 +298,6 @@ pub fn game_with_videos(folder: &Folder) -> crate::Game {
             folder.write(&format!("STEINS;GATE/USRDIR/movie/{quality}/{name}.bk2"), video.make());
         }
     }
-    game
 }
 
 /// Puts squares in `imv005`, for what follows something. They go to the left by 15 pixels of the screen every three

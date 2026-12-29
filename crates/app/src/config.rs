@@ -10,11 +10,14 @@ use serde::{Deserialize, Serialize};
 use sgp_engine::{Game, Info, Progress, Result};
 
 use crate::language::Language;
+use crate::studio::Chosen;
 use crate::view;
 
 const FOLDER: &str = "SteinsGatePatcher";
 /// Nothing is enlarged, in percent.
 pub const USUAL_ZOOM: u32 = 100;
+/// All of the sound, in percent.
+const USUAL_VOLUME: u32 = 100;
 
 /// In points of the system: they stay the same when someone enlarges what is in the window.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,6 +58,10 @@ pub struct Config {
     pub ignores_updates: bool,
     /// Discord does not show what is open in the studio.
     pub hides_from_discord: bool,
+    /// How loud the videos of the studio are, in percent, once someone has changed it.
+    volume: Option<u32>,
+    /// The output of their sound, once someone has chosen it.
+    pub output: Option<Chosen>,
     /// What the program was asked to open while its window was already there. The window takes it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     given: Vec<PathBuf>,
@@ -111,6 +118,15 @@ impl Config {
     /// How large everything is, within what the window accepts.
     pub fn zoom(&self) -> u32 {
         self.zoom.unwrap_or(USUAL_ZOOM).clamp(20, 500)
+    }
+
+    /// How loud the videos are, in percent.
+    pub fn volume(&self) -> u32 {
+        self.volume.unwrap_or(USUAL_VOLUME).min(100)
+    }
+
+    pub fn set_volume(&mut self, volume: u32) {
+        self.volume = Some(volume).filter(|&volume| volume != USUAL_VOLUME);
     }
 
     fn usual_window(&self) -> WindowSize {

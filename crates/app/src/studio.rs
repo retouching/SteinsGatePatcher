@@ -26,7 +26,10 @@ use sgp_engine::{
 
 use self::gallery::{Gallery, Wanted as WantedPictures};
 use self::menus::Thumbnails;
+#[cfg(test)]
+pub use self::videos::Booth;
 use self::videos::Videos;
+pub use self::videos::{Chosen, Hearing};
 pub use self::view::{BAR, GLASS, View, state};
 use self::viewer::{Drawn, Lit, Subject, Viewer};
 use self::watch::Watch;
@@ -222,7 +225,7 @@ pub struct Studio {
 }
 
 impl Studio {
-    pub fn new(ctx: &Context, game: &Game, project: Project, turns: Turns) -> Self {
+    pub fn new(ctx: &Context, game: &Game, project: Project, turns: Turns, hearing: Hearing) -> Self {
         let now = ctx.input(|input| input.time);
         let shelves = shelves(&project);
         let part = shelves.first().map_or(Part::Pictures, |shelf| Part::Texts(shelf.section));
@@ -245,7 +248,7 @@ impl Studio {
             takes_focus: true,
             is_list_waiting: false,
             gallery: Gallery::default(),
-            videos: Videos::new(&project),
+            videos: Videos::new(&project, hearing),
             thumbnails: Thumbnails::new(project.menus().len()),
             replacing: None,
             former: BTreeMap::new(),
@@ -415,6 +418,9 @@ impl Studio {
         }
         self.leave_out(&unreadable);
         self.videos.follow(ctx, &self.project);
+        if self.part != Part::Videos {
+            self.videos.leave();
+        }
         // What a picture has to be leaves with it.
         let shown = self.gallery.current().filter(|_| self.part == Part::Pictures).map(|picture| &picture.name);
         self.message.take_if(|message| match message {
@@ -456,6 +462,7 @@ impl Studio {
 
     /// The same behind the translations: after a while, what can be drawn again leaves the memory.
     pub fn wait(&mut self, ctx: &Context) {
+        self.videos.leave();
         if self.watch.is_none() {
             return;
         }
@@ -1178,7 +1185,7 @@ impl Studio {
 
     /// Whether everything that was asked for is on the screen.
     #[cfg(test)]
-    pub fn is_drawn(&self) -> bool {
+    pub fn is_drawn(&mut self) -> bool {
         if self.part == Part::Videos {
             return !self.videos.is_busy();
         }

@@ -3,6 +3,7 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use eframe::egui::text_edit::TextEditState;
@@ -12,13 +13,14 @@ use sgp_engine::{
     Edition, Error, Game, Info, Installed, Location, Project, Report, Snapshot, State, find_translations,
 };
 
+use crate::card::{Cards, Computer};
 use crate::config::{Config, USUAL_ZOOM, WindowSize};
 use crate::dialogs::{Dialog, Form};
 use crate::discord::Presence;
 use crate::language::Language;
 use crate::launcher;
 use crate::meter::{Meter, Reading};
-use crate::studio::{Message, Part, Studio};
+use crate::studio::{Chosen, Hearing, Message, Part, Studio};
 use crate::system::{self, Answer, Choice, Chooser};
 use crate::task::{self, Found, Job, Outcome, Task};
 use crate::update::{self, Failure, Update};
@@ -63,6 +65,9 @@ pub enum Action {
     /// Opens what Discord shows of the studio, and shows it there or not any more.
     Discord,
     ShowOnDiscord(bool),
+    /// How loud the videos are, in percent, and where their sound goes.
+    Hear(u32),
+    HearOn(Option<Chosen>),
     /// Says what the program is, and whether there is a newer one.
     About,
     /// Looks for the next version of the program.
@@ -141,6 +146,8 @@ pub struct App {
     /// The files may have changed since the last look.
     stale: bool,
     task: Option<Task>,
+    /// Where the sound of the videos goes.
+    pub cards: Arc<dyn Cards>,
     /// What the player asked for, if it has not started yet.
     pub asked: Option<Job>,
     chooser: Option<Chooser>,
@@ -182,6 +189,7 @@ impl App {
             exported: None,
             stale: true,
             task: None,
+            cards: Arc::new(Computer),
             asked: None,
             chooser: None,
             choice: None,
@@ -505,7 +513,8 @@ impl App {
     fn open_project(&mut self, ctx: &Context, game: &Game, project: Project) {
         // The fields have the same names in all the translations: what can be undone belongs to the one that leaves.
         ctx.data_mut(IdTypeMap::remove_by_type::<TextEditState>);
-        let mut studio = Studio::new(ctx, game, project, self.config.turns());
+        let hearing = Hearing::new(self.cards.clone(), self.config.volume(), self.config.output.clone());
+        let mut studio = Studio::new(ctx, game, project, self.config.turns(), hearing);
         if let Some((file, line)) = self.config.last(studio.folder()) {
             studio.go_back_to(file, line);
         }
@@ -792,6 +801,8 @@ impl App {
             Action::ShowOnDiscord(is_wanted) => self.config.change(|config| config.hides_from_discord = !is_wanted),
             Action::About => self.open_dialog(ctx, Dialog::About(None)),
             Action::Look => self.update = Update::look(ctx, Duration::ZERO),
+            Action::Hear(volume) => self.config.change(|config| config.set_volume(volume)),
+            Action::HearOn(output) => self.config.change(|config| config.output = output),
             Action::Follow(is_wanted) => self.config.change(|config| config.ignores_updates = !is_wanted),
             Action::Update => {
                 if let (Update::Out(release), Some(program)) = (&self.update, &self.program) {

@@ -4,7 +4,6 @@
 
 mod app;
 mod button;
-#[expect(dead_code, reason = "for the page of the videos, which is not there yet")]
 mod card;
 mod cli;
 mod config;
@@ -16,7 +15,6 @@ mod launcher;
 mod mcp;
 mod meter;
 mod nixie;
-#[cfg_attr(not(test), expect(dead_code, reason = "for the page of the videos, which is not there yet"))]
 mod player;
 mod studio;
 mod system;

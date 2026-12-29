@@ -1,6 +1,10 @@
 //! The videos of the game, and the lines that the translation adds to them.
 
+mod bar;
+mod booth;
+mod hearing;
 mod list;
+mod overlay;
 mod page;
 mod reel;
 mod scout;
@@ -9,6 +13,8 @@ mod worker;
 use eframe::egui::{Context, TextureOptions};
 use sgp_engine::{Movie, Project, Result};
 
+pub use self::booth::Booth;
+pub use self::hearing::{Chosen, Hearing};
 use self::reel::Reel;
 use self::scout::{Found, Wanted};
 use self::worker::Worker;
@@ -33,10 +39,16 @@ pub struct Videos {
     pub current: usize,
     /// Nothing until the videos are shown.
     scout: Option<Worker<Wanted, Found>>,
+    /// The video that is open, as long as the page is there.
+    booth: Option<Booth>,
+    hearing: Hearing,
+    /// The lines show over the video.
+    pub has_texts: bool,
+    pub speed: f64,
 }
 
 impl Videos {
-    pub fn new(project: &Project) -> Self {
+    pub fn new(project: &Project, hearing: Hearing) -> Self {
         let mut reels: Vec<_> = Movie::all(project.game()).into_iter().map(Reel::new).collect();
         for reel in &mut reels {
             // What cannot be read now is tried again with the other files.
@@ -44,8 +56,18 @@ impl Videos {
             reel.check(project);
         }
         let current = reels.iter().position(|reel| !reel.video.is_empty()).unwrap_or(0);
-        let mut videos =
-            Self { reels, search: String::new(), filter: Filter::All, rows: Vec::new(), current, scout: None };
+        let mut videos = Self {
+            reels,
+            search: String::new(),
+            filter: Filter::All,
+            rows: Vec::new(),
+            current,
+            scout: None,
+            booth: None,
+            hearing,
+            has_texts: true,
+            speed: 1.0,
+        };
         videos.list();
         videos
     }
@@ -54,6 +76,7 @@ impl Videos {
         &self.reels[number]
     }
 
+    #[cfg(test)]
     pub fn current(&self) -> &Reel {
         &self.reels[self.current]
     }
@@ -91,6 +114,72 @@ impl Videos {
             self.rows.iter().rfind(|&&row| row < self.current)
         };
         self.current = next.copied().unwrap_or(self.current);
+    }
+
+    /// Opens the chosen video, unless it is there or cannot be shown.
+    fn open(&mut self, ctx: &Context) {
+        if self.booth.as_ref().is_some_and(|booth| booth.number == self.current) {
+            return;
+        }
+        // The last one lets the sound card go first.
+        self.leave();
+        let reel = &mut self.reels[self.current];
+        if reel.trouble.is_some() {
+            return;
+        }
+        match Booth::open(ctx, self.current, &reel.movie, self.hearing.cards.clone()) {
+            Ok(mut booth) => {
+                let first = reel.video.lines().map(|line| line.from).min();
+                let place = reel.place.or(first.map(|at| booth.image_at(at))).unwrap_or(0);
+                booth.go_to(place);
+                booth.player.set_speed(self.speed);
+                self.hearing.set(&booth.player);
+                self.booth = Some(booth);
+            }
+            Err(error) => reel.trouble = Some(error),
+        }
+    }
+
+    /// Closes the video, which stops and lets the sound card go. It opens again where it was.
+    pub fn leave(&mut self) {
+        if let Some(mut booth) = self.booth.take() {
+            self.reels[booth.number].place = Some(booth.image());
+        }
+    }
+
+    pub fn play_or_pause(&mut self) {
+        let Some(booth) = &mut self.booth else { return };
+        if booth.player.is_playing() { booth.player.pause() } else { booth.player.play() }
+    }
+
+    /// Stops so many images further, or before.
+    fn step_images(&mut self, by: i32) {
+        if let Some(booth) = &mut self.booth {
+            booth.player.step(by as isize);
+        }
+    }
+
+    /// Goes so many seconds further, or before, and plays on if it was playing.
+    fn jump(&mut self, seconds: f64) {
+        if let Some(booth) = &mut self.booth {
+            let images = (seconds * booth.facts.rate).round() as i32;
+            let image = booth.image().saturating_add_signed(images);
+            booth.go_to(image);
+        }
+    }
+
+    /// The volume or the output has changed.
+    fn hear(&self) {
+        if let Some(booth) = &self.booth {
+            self.hearing.set(&booth.player);
+        }
+    }
+
+    fn set_speed(&mut self, speed: f64) {
+        self.speed = speed;
+        if let Some(booth) = &self.booth {
+            booth.player.set_speed(speed);
+        }
     }
 
     /// Asks for what the list shows of each video, once. `room` is that of a thumbnail, in pixels.
@@ -150,9 +239,16 @@ impl Videos {
         self.reels.iter_mut().for_each(|reel| reel.thumbnail = None);
     }
 
-    /// Whether some videos are still to be looked at.
+    /// Whether something is still to be read or drawn.
     #[cfg(test)]
-    pub fn is_busy(&self) -> bool {
-        self.scout.as_ref().is_some_and(Worker::is_busy)
+    pub fn is_busy(&mut self) -> bool {
+        self.hearing.is_busy()
+            || self.scout.as_ref().is_some_and(Worker::is_busy)
+            || self.booth.as_mut().is_some_and(|booth| !booth.is_drawn())
+    }
+
+    #[cfg(test)]
+    pub fn booth(&mut self) -> Option<&mut Booth> {
+        self.booth.as_mut()
     }
 }

@@ -237,6 +237,25 @@ texts! {
     look_in_all_videos: "Search all videos", "Chercher partout";
     missing_video: "missing", "manquante";
     damaged_video: "unreadable", "illisible";
+
+    play: "Play", "Lecture";
+    pause: "Pause", "Pause";
+    play_help: "Space, or Ctrl\u{a0}+\u{a0}Space in a text.", "Espace, ou Ctrl\u{a0}+\u{a0}Espace dans un texte.";
+    previous_image: "Previous image", "Image précédente";
+    previous_image_help: "Alt\u{a0}+\u{a0}←. With Shift, 5 seconds.", "Alt\u{a0}+\u{a0}←. Avec Maj, 5 secondes.";
+    next_image: "Next image", "Image suivante";
+    next_image_help: "Alt\u{a0}+\u{a0}→. With Shift, 5 seconds.", "Alt\u{a0}+\u{a0}→. Avec Maj, 5 secondes.";
+    place_in_the_video: "Place in the video", "Position dans la vidéo";
+    how_it_shows: "Display and speed", "Affichage et vitesse";
+volume: "Volume", "Volume";
+    audio_output: "Audio output", "Sortie audio";
+    usual_output: "Default", "Par défaut";
+    unplugged: "unplugged", "débranchée";
+    is_elsewhere: "The chosen audio output is unplugged. The sound goes to the default one.",
+        "La sortie audio choisie est débranchée. Le son passe par celle par défaut.";
+    damaged_images: "Some images of this video are damaged.", "Des images de cette vidéo sont abîmées.";
+    my_texts: "My texts", "Mes textes";
+    speed: "Speed", "Vitesse";
     nothing_replaced: "No picture is replaced yet.", "Aucune image n’est encore remplacée.";
     is_replaced: "Replaced", "Remplacée";
     is_ignored: "Ignored", "Ignorée";
@@ -408,7 +427,6 @@ impl Language {
     }
 
     /// Why a video is silent.
-    #[expect(dead_code, reason = "for the page of the videos, which is not there yet")]
     pub fn silence(self, silence: Silence) -> &'static str {
         match (silence, self) {
             #[cfg(target_os = "linux")]
@@ -706,6 +724,26 @@ impl Language {
     pub fn minutes(self, seconds: f64) -> String {
         let seconds = seconds.round() as u32;
         format!("{}:{:02}", seconds / 60, seconds % 60)
+    }
+
+    /// A moment of a video, or how long something lasts there.
+    pub fn time(self, seconds: f64) -> String {
+        let hundredths = (seconds * 100.0).round() as u32;
+        let (minutes, seconds, rest) = (hundredths / 6000, hundredths / 100 % 60, hundredths % 100);
+        format!("{minutes}:{seconds:02}{}{rest:02}", self.point())
+    }
+
+    /// Between the units and the tenths.
+    fn point(self) -> char {
+        match self {
+            English => '.',
+            French => ',',
+        }
+    }
+
+    /// How fast a video plays.
+    pub fn speed_of(self, speed: f64) -> String {
+        format!("{speed}×").replace('.', &self.point().to_string())
     }
 
     /// Why a video cannot be shown, in a word.

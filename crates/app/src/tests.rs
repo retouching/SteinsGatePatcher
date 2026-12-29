@@ -32,6 +32,7 @@ use sgp_engine::{
 };
 
 use crate::app::{App, Notice};
+use crate::card::desk::Desk;
 use crate::config::Config;
 use crate::dialogs::{Dialog, Form, Work};
 use crate::language::Language;
@@ -48,20 +49,34 @@ const SCENE: &str = "msgctxt \"0\"\nmsgid \"“Who is it?”\"\nmsgstr \"“Qui 
 struct Bench {
     folder: Folder,
     game: Game,
+    /// Where the sound goes: nothing is heard on the computer.
+    desk: Desk,
 }
 
 impl Bench {
     fn new() -> Self {
         let folder = Folder::temporary();
         let game = testing::game(&folder);
-        Self { folder, game }
+        Self::of(folder, game)
+    }
+
+    /// A game that has something in each part of the studio.
+    fn with_all() -> Self {
+        let folder = Folder::temporary();
+        let game = testing::game_with_a_phone(&folder);
+        testing::add_videos(&folder);
+        Self::of(folder, game)
+    }
+
+    fn of(folder: Folder, game: Game) -> Self {
+        Self { folder, game, desk: Desk::with(&["Headphones", "Speakers"]) }
     }
 
     /// The same, with two videos.
     fn with_videos() -> Self {
-        let folder = Folder::temporary();
-        let game = testing::game_with_videos(&folder);
-        Self { folder, game }
+        let mut bench = Self::new();
+        bench.game = testing::game_with_videos(&bench.folder);
+        bench
     }
 
     /// A window for the small game. Its settings are not saved.
@@ -71,7 +86,9 @@ impl Bench {
         config.game = Some(self.game.root().to_owned());
         config.translations = translations;
         config.drafts = self.folder.path.join("drafts");
-        App::new(config)
+        let mut app = App::new(config);
+        app.cards = Arc::new(self.desk.clone());
+        app
     }
 }
 
@@ -651,9 +668,7 @@ fn a_text_stays_to_review_until_it_is_accepted() {
 /// The studio, open on an empty translation of a small game that has menus, a phone, a glossary, message boards and a
 /// launcher.
 fn open_the_studio_with_a_phone() -> (Folder, Harness<'static, App>) {
-    let folder = Folder::temporary();
-    let game = testing::game_with_a_phone(&folder);
-    let bench = Bench { folder, game };
+    let bench = Bench::with_all();
     let window = open_the_studio(&bench, SCENE, USUAL);
     (bench.folder, window)
 }
@@ -1538,8 +1553,9 @@ fn open_a_menu(window: &mut Harness<'_, App>, part: &str, name: &str) {
 fn wait_for_the_studio(window: &mut Harness<'_, App>) {
     for _ in 0..4000 {
         window.step();
-        let app = window.state();
-        let is_drawn = app.studio.as_ref().is_some_and(|studio| studio.is_drawn() || !app.is_in_studio);
+        let app = window.state_mut();
+        let is_in_studio = app.is_in_studio;
+        let is_drawn = app.studio.as_mut().is_some_and(|studio| studio.is_drawn() || !is_in_studio);
         if app.meter.is_drawn() && is_drawn && app.work().is_none() {
             window.run_steps(90);
             return;
@@ -1569,6 +1585,21 @@ fn visit_the_studio(window: &mut Harness<'_, App>, look: impl Fn(&mut Harness<'_
     }
     click(window, "Videos");
     look(window, "Videos");
+    press_with(window, Modifiers::COMMAND, Key::F);
+    write(window, "prologue01");
+    press(window, &[Key::Enter]);
+    look(window, "a video");
+    window.get_by_role_and_label(Role::Button, "Volume").click();
+    look(window, "the volume");
+    click(window, "Audio output");
+    look(window, "the audio outputs");
+    press(window, &[Key::Escape]);
+    click(window, "Display and speed");
+    look(window, "how a video shows");
+    press(window, &[Key::Escape]);
+    click(window, "Enlarge the screen");
+    look(window, "a large video");
+    press(window, &[Key::Escape]);
     click(window, "Pictures");
     click(window, "Save as a PNG");
     look(window, "a message");

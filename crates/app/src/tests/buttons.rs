@@ -128,9 +128,7 @@ fn every_page_has_the_same_buttons() {
 #[test]
 fn the_studio_has_the_same_buttons() {
     for size in [vec2(1280.0, 800.0), USUAL, SMALLEST] {
-        let folder = Folder::temporary();
-        let game = testing::game_with_a_phone(&folder);
-        let bench = Bench { folder, game };
+        let bench = Bench::with_all();
         let mut window = open_the_studio(&bench, SCENE, size);
         visit_the_studio(&mut window, |window, name| {
             assert_one_look_at(window, name, &[size]);

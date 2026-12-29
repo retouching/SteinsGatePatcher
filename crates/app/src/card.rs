@@ -1,5 +1,7 @@
 //! The sound card of the computer: what the sound can go to, and how a video is heard there.
 
+#[cfg(test)]
+pub mod desk;
 #[cfg(target_os = "linux")]
 mod pulse;
 #[cfg(windows)]

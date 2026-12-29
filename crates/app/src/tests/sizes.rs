@@ -101,9 +101,7 @@ fn every_page_can_be_read_at_every_size() {
 
 #[test]
 fn the_studio_can_be_read_at_every_size() {
-    let folder = Folder::temporary();
-    let game = testing::game_with_a_phone(&folder);
-    let bench = Bench { folder, game };
+    let bench = Bench::with_all();
     let mut window = open_the_studio(&bench, SCENE, USUAL);
     visit_the_studio(&mut window, assert_readable);
 }
@@ -121,7 +119,7 @@ fn a_long_text_stays_in_its_frame() {
     const TEXT: &str = "Never seen stands. ";
     let folder = Folder::temporary();
     let game = testing::game_that_says(&folder, &TEXT.repeat(20));
-    let bench = Bench { folder, game };
+    let bench = Bench::of(folder, game);
     let mut window = open_the_studio(&bench, SCENE, USUAL);
     // The computer may have no font for these letters. The game has none.
     window.ctx.set_missing_glyph_policy(MissingGlyphPolicy::Tofu);

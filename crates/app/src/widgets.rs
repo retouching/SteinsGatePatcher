@@ -481,6 +481,36 @@ pub fn menu_under(field: Rect, button: &Response, name: &str, items: impl FnOnce
 }
 
 /// Where a menu asks its first line to take the keyboard, and where it asks its last one.
+/// What a button opens to set something, over the page: it stays there while someone uses it. A click elsewhere or
+/// Escape closes it.
+pub fn panel(button: &Response, name: &str, align: RectAlign, content: impl FnOnce(&mut Ui)) {
+    let popup = Popup::menu(button).align(align).gap(6.0).accessible_name(name);
+    let popup = popup.close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+    let (id, was_open) = (popup.get_id(), popup.is_open());
+    let shown = popup.show(|ui| {
+        ui.set_max_width(ui.ctx().content_rect().width() - 40.0);
+        content(ui);
+    });
+    let ctx = &button.ctx;
+    // The keyboard goes through what is in it. It closes behind someone who leaves it.
+    let is_left = |panel: Response| {
+        let on = ctx.memory(Memory::focused).and_then(|on| ctx.read_response(on));
+        on.is_some_and(|on| on.id != button.id && on.layer_id != panel.layer_id)
+    };
+    if was_open && theme::is_the_keyboard_used(ctx) && shown.is_some_and(|shown| is_left(shown.response)) {
+        Popup::close_id(ctx, id);
+        return;
+    }
+    let is_open = Popup::is_id_open(ctx, id);
+    ctx.accesskit_node_builder(button.id, |node| {
+        node.set_has_popup(accesskit::HasPopup::Dialog);
+        node.set_expanded(is_open);
+    });
+    if was_open && !is_open && !ctx.text_edit_focused() {
+        button.request_focus();
+    }
+}
+
 fn first_line() -> Id {
     Id::unique("first line of the menu")
 }
@@ -608,6 +638,59 @@ pub fn switch(ui: &mut Ui, is_ready: bool, label: &str, is_on: bool) -> Response
     response
 }
 
+/// A line with a knob, across, or down when it is higher than wide. Returns the value that someone gives to it, from 0
+/// to `most`. `words` say it.
+pub fn slider(ui: &mut Ui, area: Rect, (id, name): (Id, &str), (value, most): (u32, u32), words: &str) -> Option<u32> {
+    const RADIUS: f32 = 6.0;
+    let response = ui.interact(area, id, Sense::click_and_drag());
+    response.widget_info(|| WidgetInfo { value: Some(value.into()), ..WidgetInfo::labeled(Role::Slider, true, name) });
+    ui.ctx().accesskit_node_builder(id, |node| {
+        node.set_min_numeric_value(0.0);
+        node.set_max_numeric_value(most.into());
+        node.set_numeric_value(value.into());
+        node.set_value(words);
+    });
+    let is_high = area.height() > area.width();
+    let (start, end) = if is_high {
+        (area.center_bottom() - vec2(0.0, RADIUS + 2.0), area.center_top() + vec2(0.0, RADIUS + 2.0))
+    } else {
+        (area.left_center() + vec2(RADIUS + 2.0, 0.0), area.right_center() - vec2(RADIUS + 2.0, 0.0))
+    };
+    let knob = start.lerp(end, value as f32 / most.max(1) as f32);
+    let painter = ui.painter();
+    for (to, color) in [(end, theme::EDGE), (knob, theme::SOFT)] {
+        painter.rect_filled(Rect::from_two_pos(start, to).expand(2.0), 2, color);
+    }
+    let color = if theme::touch(ui, &response).is_some() { theme::CORE } else { theme::TEXT };
+    painter.circle_filled(knob, RADIUS, color);
+    theme::focus_ring(ui, &response, theme::RADIUS);
+    let mut wanted = value;
+    if response.is_pointer_button_down_on()
+        && let Some(mouse) = response.interact_pointer_pos()
+    {
+        let along = (end - start).normalized();
+        let share = (mouse - start).dot(along) / (end - start).length().max(1.0);
+        wanted = (share.clamp(0.0, 1.0) * most as f32).round() as u32;
+    }
+    if response.has_focus() {
+        let filter = EventFilter { vertical_arrows: true, horizontal_arrows: true, ..EventFilter::default() };
+        ui.memory_mut(|memory| memory.set_focus_lock_filter(id, filter));
+        let pressed = |keys: [Key; 2]| {
+            let mut count = |key| ui.input_mut(|input| input.count_and_consume_key(Modifiers::NONE, key)) as u32;
+            keys.map(&mut count).iter().sum::<u32>()
+        };
+        let (more, less) = (pressed([Key::ArrowUp, Key::ArrowRight]), pressed([Key::ArrowDown, Key::ArrowLeft]));
+        wanted = (wanted + more).saturating_sub(less).min(most);
+        if pressed([Key::Home; 2]) > 0 {
+            wanted = 0;
+        }
+        if pressed([Key::End; 2]) > 0 {
+            wanted = most;
+        }
+    }
+    Some(wanted).filter(|&wanted| wanted != value)
+}
+
 /// Room of the arrow of a link.
 const ARROW: f32 = 18.0;
 
@@ -720,6 +803,12 @@ pub enum Icon {
     Launcher,
     Picture,
     Film,
+    Play,
+    Pause,
+    Enlarge,
+    Volume,
+    Mute,
+    Headphones,
 }
 
 impl Icon {
@@ -812,6 +901,40 @@ impl Icon {
                     color,
                     Stroke::NONE,
                 ));
+            }
+            Self::Play => {
+                let triangle = vec![at(-3.5, -5.5), at(5.5, 0.0), at(-3.5, 5.5)];
+                painter.add(Shape::convex_polygon(triangle, color, Stroke::new(1.0, color)));
+            }
+            Self::Pause => {
+                for x in [-3.0, 3.0] {
+                    painter.rect_filled(Rect::from_center_size(at(x, 0.0), vec2(3.2, 11.0)), 1, color);
+                }
+            }
+            Self::Volume | Self::Mute => {
+                line(&[(-7.0, -2.5), (-4.5, -2.5), (-1.0, -5.5), (-1.0, 5.5), (-4.5, 2.5), (-7.0, 2.5), (-7.0, -2.5)]);
+                if self == Self::Mute {
+                    line(&[(2.5, -2.5), (7.5, 2.5)]);
+                    line(&[(7.5, -2.5), (2.5, 2.5)]);
+                    return;
+                }
+                for radius in [3.4, 6.8] {
+                    let around = (-4..=4).map(|step| f32::to_radians(12.0 * step as f32));
+                    line(&around.map(|angle| (0.6 + radius * angle.cos(), radius * angle.sin())).collect::<Vec<_>>());
+                }
+            }
+            Self::Headphones => {
+                let around = (0..=12).map(|step| f32::to_radians(180.0 + 15.0 * step as f32));
+                line(&around.map(|angle| (6.0 * angle.cos(), 6.0 * angle.sin())).collect::<Vec<_>>());
+                for x in [-5.0, 5.0] {
+                    let ear = Rect::from_min_max(at(x - 1.6, 0.0), at(x + 1.6, 6.0));
+                    painter.rect_stroke(ear, 1, stroke, StrokeKind::Middle);
+                }
+            }
+            Self::Enlarge => {
+                for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+                    line(&[(6.0 * x, 2.5 * y), (6.0 * x, 6.0 * y), (2.5 * x, 6.0 * y)]);
+                }
             }
             Self::Out => {
                 line(&[(-3.5, 3.5), (3.5, -3.5)]);

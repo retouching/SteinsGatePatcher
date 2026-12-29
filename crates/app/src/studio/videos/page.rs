@@ -1,28 +1,87 @@
-//! The video that is open.
+//! The page of a video: its picture, and what goes under it.
 
-use eframe::egui::{Color32, Label, Pos2, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
+use eframe::egui::emath::GuiRounding;
+use eframe::egui::{Color32, Label, Pos2, Rect, Stroke, StrokeKind, TextureId, Ui, pos2, vec2};
 use eframe::epaint::RectShape;
 
+use crate::button;
 use crate::studio::view::{BEZEL, View};
 use crate::theme;
-use crate::widgets::{self, within};
+use crate::widgets::{self, Icon, within};
+
+/// Between two lines of the page.
+pub(super) const GAP: f32 = 8.0;
+/// Height of what is said about a video, under its picture.
+const NOTE: f32 = 20.0;
+/// Shape of a video, and of the screen where its lines are.
+const SHAPE: f32 = 16.0 / 9.0;
+/// Roundness of the picture, inside of the screen.
+const INSIDE: u8 = 7;
 
 impl View<'_> {
     pub(in crate::studio) fn video_page(&mut self, ui: &mut Ui, area: Rect) {
-        let t = self.t;
-        let reel = self.studio.videos.current();
-        let room = area.shrink(BEZEL).size();
-        let width = room.x.min(room.y * 16.0 / 9.0).max(16.0);
-        let inner = Rect::from_center_size(area.center(), vec2(width, width * 9.0 / 16.0));
-        ui.painter().rect_filled(inner.expand(BEZEL), 13, theme::WALL_TOP);
-        ui.painter().rect_stroke(inner.expand(BEZEL), 13, Stroke::new(1.0, theme::CASE_EDGE), StrokeKind::Inside);
-        if let Some(texture) = &reel.thumbnail {
-            let uv = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
-            ui.painter().add(RectShape::filled(inner, 7, Color32::WHITE).with_texture(texture.id(), uv));
+        self.studio.videos.open(ui.ctx());
+        let note = self.note();
+        widgets::announce(ui, "about the video", note.unwrap_or_default(), false);
+        let under = button::HEIGHT + GAP + if note.is_some() { NOTE } else { 0.0 };
+        let screen = area.with_max_y((area.bottom() - under).round());
+        self.film(ui, screen);
+        if let Some(note) = note {
+            let middle = screen.left_bottom() + vec2(8.0, (GAP + NOTE) / 2.0);
+            Icon::Warning.paint(ui.painter(), middle, theme::SOFT);
+            let start = middle + vec2(14.0, 0.0);
+            widgets::line_of(ui, theme::small(note).color(theme::SOFT), start, screen.right() - start.x);
         }
-        if let Some(error) = &reel.trouble {
-            let words = widgets::lines_of(ui, theme::body(t.error_in_the_studio(error)), inner.width() - 24.0, 4);
+        let bar = area.with_min_y(area.bottom() - button::HEIGHT);
+        within(ui, bar, |ui| self.playback(ui, bar));
+        self.messages(ui, screen.shrink(BEZEL + GAP));
+    }
+
+    /// What there is to know about the video, in a few words.
+    fn note(&self) -> Option<&'static str> {
+        let booth = self.studio.videos.booth.as_ref()?;
+        let is_elsewhere = || booth.player.is_elsewhere().then(|| self.t.is_elsewhere());
+        let is_damaged = || booth.is_damaged.then(|| self.t.damaged_images());
+        booth.player.silence().map(|silence| self.t.silence(silence)).or_else(is_elsewhere).or_else(is_damaged)
+    }
+
+    /// The picture of the video with the lines over it, as large as it can be.
+    fn film(&mut self, ui: &mut Ui, area: Rect) {
+        let pixels = ui.pixels_per_point();
+        let room = area.shrink(BEZEL).size();
+        let width = room.x.min(room.y * SHAPE).max(16.0);
+        let inner = Rect::from_center_size(area.center(), vec2(width, width / SHAPE)).round_to_pixels(pixels);
+        // As wide as the page: what is around the picture stays still when it changes.
+        ui.painter().rect_filled(area, theme::PANEL, theme::WALL_TOP);
+        ui.painter().rect_stroke(area, theme::PANEL, Stroke::new(1.0, theme::CASE_EDGE), StrokeKind::Inside);
+        let (ctx, studio) = (ui.ctx().clone(), &mut *self.studio);
+        let videos = &mut studio.videos;
+        let reel = &videos.reels[videos.current];
+        let failure = videos.booth.as_ref().and_then(super::booth::Booth::failure);
+        if let Some(error) = reel.trouble.as_ref().or(failure.as_deref()) {
+            let words = self.t.error_in_the_studio(error);
+            let words = widgets::lines_of(ui, theme::body(words), (room.x - 24.0).min(520.0), 6);
             within(ui, Rect::from_center_size(inner.center(), words.size()), |ui| ui.add(Label::new(words)));
+            return;
+        }
+        let Some(booth) = &mut videos.booth else { return };
+        // The thumbnail is there before the first picture is read.
+        let picture = booth.picture(&ctx).or(reel.thumbnail.as_ref().map(eframe::egui::TextureHandle::id));
+        let paint = |texture: TextureId| {
+            let whole = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
+            ui.painter().add(RectShape::filled(inner, INSIDE, Color32::WHITE).with_texture(texture, whole));
+        };
+        picture.into_iter().for_each(paint);
+        if videos.has_texts {
+            let image = booth.image();
+            let at = booth.time_of(image);
+            let side = |length: f32| (length * pixels).round().max(1.0) as usize;
+            let room = (side(inner.width()), side(inner.height()));
+            booth.overlay.draw(&studio.project, &reel.video, reel.revision, (image, at), room);
+            booth.overlay.picture(&ctx).into_iter().for_each(paint);
+        }
+        if booth.player.is_playing() {
+            ctx.request_repaint();
         }
     }
 }

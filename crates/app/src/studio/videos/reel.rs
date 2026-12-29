@@ -17,16 +17,30 @@ pub struct Reel {
     pub thumbnail: Option<TextureHandle>,
     /// What someone has to look at, with the number of the line where it is.
     pub problems: Vec<(Option<usize>, Problem)>,
+    /// Goes up with each change of the lines, or of their letters.
+    pub revision: u64,
+    /// The image where the video was left, once it was open.
+    pub place: Option<u32>,
 }
 
 impl Reel {
     pub fn new(movie: Movie) -> Self {
         let video = Video::new(movie.name);
-        Self { movie, video, facts: None, trouble: None, thumbnail: None, problems: Vec::new() }
+        Self {
+            movie,
+            video,
+            facts: None,
+            trouble: None,
+            thumbnail: None,
+            problems: Vec::new(),
+            revision: 0,
+            place: None,
+        }
     }
 
     /// Looks for the problems again: the lines have changed, or the length of the video is known.
     pub fn check(&mut self, project: &Project) {
+        self.revision += 1;
         self.problems = self.video.problems(self.length(), project.fonts());
     }
 
