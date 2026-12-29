@@ -1,11 +1,11 @@
-//! What shows at each moment: where everything is, and how it looks.
+//! What shows at each moment: where everything is, how it looks, and when it changes.
 
 use std::sync::{Arc, OnceLock};
 
 use super::block::{Block, missing};
 use super::draw;
 use super::ink::Canvas;
-use super::line::{Color, Key, Line, Mix, Row, Shape, share};
+use super::line::{Color, Form, Key, Line, Mix, Row, Shape, share};
 use super::plane::{Plane, bounds, corners};
 use super::words::{Edge, Words};
 use super::{Mistake, Time};
@@ -109,6 +109,84 @@ impl Spot {
     }
 }
 
+/// The two parts of a line. The first one of all the lines is under the second one of all of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Layer {
+    /// The shapes, then the box.
+    Under,
+    Text,
+}
+
+/// A time of the video when the same things show, and nothing else.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Piece {
+    pub from: Time,
+    pub to: Time,
+    /// From the lowest to the highest.
+    pub parts: Vec<Part>,
+}
+
+/// What a part of a line does during a piece.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Part {
+    /// The number of the line in its video.
+    pub line: usize,
+    pub layer: Layer,
+    pub change: Change,
+    /// The first one is at the start of the piece. The others are each time that something changes.
+    pub steps: Vec<Step>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Change {
+    /// It has one step.
+    Still,
+    /// The drawing of the first step is enough: it only moves, or gets more or less transparent.
+    Glides,
+    /// Each step has its drawing.
+    Redrawn,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Step {
+    pub at: Time,
+    /// How far the drawing goes from its place, on a screen of 1920 × 1080. Nothing when it is made for this step.
+    pub shift: Point,
+    /// What the drawing, which is as opaque as it can be, is multiplied by.
+    pub opacity: f64,
+}
+
+/// What tells a drawing from another one.
+#[derive(Debug, Clone)]
+struct Look {
+    /// Everything that has a place, on the screen.
+    points: Vec<Point>,
+    /// The rest.
+    style: Vec<f64>,
+    opacity: f64,
+}
+
+impl Look {
+    fn shift(&self, other: &Self) -> Point {
+        match (self.points.first(), other.points.first()) {
+            (Some(from), Some(to)) => [to[0] - from[0], to[1] - from[1]],
+            _ => [0.0; 2],
+        }
+    }
+
+    /// Whether the same drawing can be used, moved or more transparent.
+    fn is_like(&self, other: &Self) -> bool {
+        let [x, y] = self.shift(other);
+        self.style == other.style
+            && self.points.len() == other.points.len()
+            && self
+                .points
+                .iter()
+                .zip(&other.points)
+                .all(|(from, to)| (to[0] - from[0] - x).abs() < SAME && (to[1] - from[1] - y).abs() < SAME)
+    }
+}
+
 impl Shown {
     fn new(number: usize, line: &Line, usual: Point, fonts: Arc<Fonts>) -> Self {
         Self { number, line: line.clone(), usual, fonts, ready: OnceLock::new() }
@@ -205,6 +283,57 @@ impl Shown {
         let text = if pose.block.runs.is_empty() { None } else { spot(What::Text, pose.words, block) };
         [under, text.into_iter().collect()]
     }
+
+    /// How a part looks at a time. Nothing if it shows nothing.
+    fn look(&self, layer: Layer, at: Time) -> Option<Look> {
+        let pose = self.pose(at)?;
+        let channels = |Color(color): Color| color.map(f64::from);
+        let mut look = Look { points: Vec::new(), style: Vec::new(), opacity: 1.0 };
+        match layer {
+            Layer::Text => {
+                if pose.block.runs.is_empty() {
+                    return None;
+                }
+                let Block { width, height, .. } = pose.block;
+                let block = corners([-width / 2.0, -height, width / 2.0, 0.0]);
+                look.points = pose.words.then(pose.plane).places(&block)?;
+                look.style = pose.blur.unwrap_or_default().to_vec();
+                look.opacity = pose.opacity;
+            }
+            Layer::Under => {
+                for shape in &pose.shapes {
+                    let plane = turn_of(shape).then(pose.plane);
+                    let [x, y, right, bottom] = shape.bounds();
+                    let (points, width) = match &shape.form {
+                        Form::Rect { .. } | Form::Oval { .. } => (&corners([x, y, right, bottom])[..], 0.0),
+                        Form::Pen { points, width } => (&points[..], *width),
+                        Form::Polygon { points } => (&points[..], 0.0),
+                    };
+                    // What is behind the horizon is not drawn.
+                    if let Some(points) = plane.places(points) {
+                        look.points.extend(points);
+                        look.style.extend(channels(shape.color));
+                        look.style.extend([width, shape.opacity]);
+                    }
+                }
+                if let Some((bounds, turn, color)) = pose.back
+                    && let Some(points) = turn.then(pose.plane).places(&corners(bounds))
+                {
+                    look.points.extend(points);
+                    look.style.extend(channels(color));
+                }
+                if look.points.is_empty() {
+                    return None;
+                }
+                look.opacity = pose.under;
+                // The opacity of a shape that is alone is the one of the whole.
+                if let ([_], None, Some(opacity)) = (&pose.shapes[..], pose.back, look.style.last_mut()) {
+                    look.opacity *= std::mem::replace(opacity, 1.0);
+                }
+            }
+        }
+        Some(look)
+    }
 }
 
 /// What turns a shape around its middle.
@@ -240,6 +369,48 @@ impl Show {
         canvas.finish()
     }
 
+    /// A part of a line at a time, as opaque as it can be, and where its left and its top are on a screen of this size.
+    /// It has what is out of the screen too, for the drawings that move. Nothing if there is nothing to see.
+    pub fn draw_part(
+        &self,
+        (line, layer): (usize, Layer),
+        at: Time,
+        size: (usize, usize),
+    ) -> Option<(Image, [i32; 2])> {
+        /// How far out of the screen a drawing can go, in screens.
+        const FAR: i32 = 1;
+        /// For the edge of the letters, and the color around.
+        const MARGIN: f64 = 6.0;
+        let shown = self.line(line).filter(|shown| shown.line.shows_at(at))?;
+        let (pose, view) = (shown.pose(at)?, view(size));
+        let area = draw::area(&pose, layer, view)?;
+        let (width, height) = (size.0 as i32, size.1 as i32);
+        let [left, top, right, bottom] = area;
+        let area = Area(
+            (left - MARGIN).floor() as i32,
+            (top - MARGIN).floor() as i32,
+            (right + MARGIN).ceil() as i32,
+            (bottom + MARGIN).ceil() as i32,
+        );
+        let area = area.shared(Area(-width * FAR, -height * FAR, width * (FAR + 1), height * (FAR + 1)));
+        if area.is_empty() {
+            return None;
+        }
+        let mut canvas = Canvas::new(area);
+        match layer {
+            Layer::Under => {
+                let alone = matches!((&pose.shapes[..], &pose.back), ([_], None));
+                let mut pose = pose;
+                if alone {
+                    pose.shapes[0].opacity = 1.0;
+                }
+                draw::under(&mut canvas, &pose, view, 1.0);
+            }
+            Layer::Text => draw::words(&mut canvas, &pose, view, 1.0),
+        }
+        Some((canvas.finish(), [area.0, area.1]))
+    }
+
     /// Where everything is at a time, from the lowest to the highest.
     pub fn spots(&self, at: Time) -> Vec<Spot> {
         let spots: Vec<_> = self.at(at).map(|shown| shown.spots(at)).collect();
@@ -261,6 +432,103 @@ impl Show {
     /// Where a point of the screen is for the file of a line, at a time.
     pub fn in_line(&self, line: usize, at: Time, point: Point) -> Option<Point> {
         self.plane(line, at)?.inverse()?.place(point)
+    }
+
+    /// Everything that happens until the end of a video, which has `rate` images each second. The times when nothing
+    /// shows are left out.
+    pub fn pieces(&self, rate: f64, end: Time) -> Vec<Piece> {
+        let last = |to: Time| to.min(end).first_image(rate);
+        let mut parts: Vec<Life> = Vec::new();
+        for layer in [Layer::Under, Layer::Text] {
+            for (number, shown) in self.lines.iter().enumerate() {
+                let images = shown.line.from.first_image(rate)..last(shown.line.to);
+                let mut looks = images.clone().map(|image| shown.look(layer, Time::of_image(image, rate))).peekable();
+                let mut first = images.start;
+                // It can go behind the horizon, then come back.
+                while looks.peek().is_some() {
+                    let gone = std::iter::from_fn(|| looks.next_if(Option::is_none)).count();
+                    first += gone as u32;
+                    let seen: Vec<_> = std::iter::from_fn(|| looks.next_if(Option::is_some)).flatten().collect();
+                    let length = seen.len() as u32;
+                    if length > 0 {
+                        parts.push(Life { number, layer, first, looks: seen });
+                    }
+                    first += length;
+                }
+            }
+        }
+        let mut cuts: Vec<_> = parts.iter().flat_map(Life::cuts).collect();
+        cuts.sort_unstable();
+        cuts.dedup();
+        let piece = |from: u32, to: u32| {
+            let parts: Vec<_> = parts.iter().filter_map(|life| life.part(self, from..to, rate)).collect();
+            let [from, to] = [from, to].map(|image| Time::of_image(image, rate));
+            (!parts.is_empty()).then_some(Piece { from, to, parts })
+        };
+        cuts.windows(2).filter_map(|cut| piece(cut[0], cut[1])).collect()
+    }
+}
+
+/// A part of a line, from an image where it shows to the last one.
+struct Life {
+    /// Its place among the lines that are shown.
+    number: usize,
+    layer: Layer,
+    first: u32,
+    looks: Vec<Look>,
+}
+
+impl Life {
+    /// The images where it starts, where it starts to do something else, and where it ends.
+    fn cuts(&self) -> Vec<u32> {
+        /// A drawing that does not stay for as many images is not worth being told apart from those around it.
+        const SHORT: usize = 10;
+        let mut starts = vec![0];
+        let mut first = &self.looks[0];
+        for (image, look) in self.looks.iter().enumerate() {
+            if !first.is_like(look) {
+                starts.push(image);
+                first = look;
+            }
+        }
+        let ends = starts.iter().skip(1).copied().chain([self.looks.len()]);
+        let runs: Vec<_> = starts.iter().copied().zip(ends).collect();
+        let is_short = |(start, end): (usize, usize)| end - start < SHORT;
+        let is_cut = |pair: &[(usize, usize)]| !(is_short(pair[0]) && is_short(pair[1]));
+        let inside = runs.windows(2).filter(|pair| is_cut(pair)).map(|pair| pair[1].0);
+        inside.chain([0, self.looks.len()]).map(|image| self.first + image as u32).collect()
+    }
+
+    /// What it does during some images, if it shows.
+    fn part(&self, show: &Show, images: std::ops::Range<u32>, rate: f64) -> Option<Part> {
+        let start = images.start.checked_sub(self.first)? as usize;
+        let looks = self.looks.get(start..start + images.len())?;
+        let is_the_same = looks.iter().all(|look| looks[0].is_like(look));
+        let mut steps: Vec<Step> = Vec::new();
+        let mut drawn = &looks[0];
+        for (image, look) in images.zip(looks) {
+            let is_new = !is_the_same && !drawn.is_like(look);
+            if is_new {
+                drawn = look;
+            }
+            let step = Step { at: Time::of_image(image, rate), shift: drawn.shift(look), opacity: look.opacity };
+            let is_like = |last: &Step| {
+                let [x, y] = [0, 1].map(|axis| (last.shift[axis] - step.shift[axis]).abs());
+                x < SAME && y < SAME && (last.opacity - step.opacity).abs() < 1e-3
+            };
+            if !steps.last().is_some_and(|last| !is_new && is_like(last)) {
+                // A drawing that moves in the middle of others is made again.
+                drawn = if is_the_same { drawn } else { look };
+                let shift = if is_the_same { step.shift } else { [0.0; 2] };
+                steps.push(Step { shift, ..step });
+            }
+        }
+        let change = match (steps.len(), is_the_same) {
+            (1, _) => Change::Still,
+            (_, true) => Change::Glides,
+            (_, false) => Change::Redrawn,
+        };
+        Some(Part { line: show.lines[self.number].number, layer: self.layer, change, steps })
     }
 }
 
@@ -295,7 +563,7 @@ pub fn check(line: &Line, place: Point, fonts: &Fonts, tell: &mut impl FnMut((&'
 
 #[cfg(test)]
 mod tests {
-    use super::super::line::{Form, Surface, Track};
+    use super::super::line::{ShapeKey, Surface, Track};
     use super::*;
 
     fn seconds(seconds: f64) -> Time {
@@ -430,6 +698,127 @@ mod tests {
         let unknown = line(0.0, 10.0, "{tag}a");
         let show = show(&[wrong, unknown]);
         assert_eq!(show.spots(seconds(1.0)).iter().map(|spot| spot.line).collect::<Vec<_>>(), [1]);
+    }
+
+    /// When a piece starts and ends, then the line, the layer, the change and the number of steps of its parts.
+    type Told = (f64, f64, Vec<(usize, Layer, Change, usize)>);
+
+    fn pieces(lines: &[Line]) -> Vec<Told> {
+        let pieces = show(lines).pieces(30.0, seconds(20.0)).into_iter().map(|piece| {
+            let parts = piece.parts.iter().map(|part| (part.line, part.layer, part.change, part.steps.len()));
+            (piece.from.seconds(), piece.to.seconds(), parts.collect())
+        });
+        pieces.collect()
+    }
+
+    #[test]
+    fn a_video_is_made_of_pieces() {
+        use Change::*;
+        use Layer::*;
+        assert_eq!(pieces(&[]), []);
+        let still = |line: usize| (line, Text, Still, 1);
+        let lines = [line(1.0, 3.0, "One"), line(2.0, 4.0, "Two"), line(6.0, 7.0, "Three")];
+        assert_eq!(
+            pieces(&lines),
+            [
+                (1.0, 2.0, vec![still(0)]),
+                (2.0, 3.0, vec![still(0), still(1)]),
+                (3.0, 4.0, vec![still(1)]),
+                (6.0, 7.0, vec![still(2)]),
+            ]
+        );
+        assert_eq!(pieces(&[line(19.0, 30.0, "One")]), [(19.0, 20.0, vec![still(0)])], "nothing after the end");
+        assert_eq!(pieces(&[line(1.001, 1.002, "One")]), [], "between two images");
+
+        // The box stays while the words come: they are two drawings that do not change.
+        let mut fading = line(1.0, 3.0, "{box}One");
+        fading.fade = [seconds(0.5), Time::default()];
+        assert_eq!(pieces(&[fading.clone()]), [(1.0, 3.0, vec![(0, Under, Still, 1), (0, Text, Glides, 16)])]);
+        fading.fade_box = true;
+        assert_eq!(pieces(&[fading]), [(1.0, 3.0, vec![(0, Under, Glides, 16), (0, Text, Glides, 16)])]);
+    }
+
+    #[test]
+    fn a_piece_tells_what_moves_from_what_changes() {
+        use Change::*;
+        use Layer::*;
+        let mut moving = line(0.0, 4.0, "One");
+        moving.track = track(&[(1.0, [500.0, 400.0, 0.0]), (2.0, [530.0, 400.0, 0.0])], false);
+        let show = show(&[moving.clone()]);
+        let [piece] = &show.pieces(30.0, seconds(20.0))[..] else { panic!() };
+        let part = &piece.parts[0];
+        assert_eq!((part.change, part.steps.len()), (Glides, 31));
+        assert!(near(part.steps[0].shift, [0.0; 2]) && near(part.steps[30].shift, [30.0, 0.0]));
+        assert_eq!((part.steps[1].at, part.steps[30].at), (Time(1033), seconds(2.0)));
+
+        // It turns for a second, and it is still before and after.
+        moving.track = track(&[(1.0, [500.0, 400.0, 0.0]), (2.0, [500.0, 400.0, 45.0])], true);
+        let turning = pieces(&[moving.clone()]);
+        let changes: Vec<_> = turning.iter().map(|(from, to, parts)| (*from, *to, parts[0].2, parts[0].3)).collect();
+        assert_eq!(changes, [(0.0, 1.033, Still, 1), (1.033, 2.0, Redrawn, 29), (2.0, 4.0, Still, 1)]);
+
+        // It turns so slowly that two images in a row look the same, but not the first and the last one.
+        moving.track = track(&[(0.0, [500.0, 400.0, 0.0]), (4.0, [500.0, 400.0, 1.0])], true);
+        assert_eq!(pieces(&[moving])[0].2[0].2, Redrawn);
+
+        // A shape that is alone can fade without another drawing. Two of them cannot.
+        let mut drawn = line(0.0, 1.0, "");
+        drawn.shapes = vec![rect([0.0; 2], [100.0; 2])];
+        let key = |at: f64, opacity: f64| Key {
+            at: seconds(at),
+            shapes: vec![ShapeKey { opacity: Some(opacity), ..ShapeKey::default() }],
+            ..Key::default()
+        };
+        drawn.keys = vec![key(0.0, 0.0), key(0.5, 1.0)];
+        assert_eq!(pieces(&[drawn.clone()]), [(0.0, 1.0, vec![(0, Under, Glides, 16)])]);
+        drawn.shapes.push(rect([200.0, 0.0], [100.0; 2]));
+        assert_eq!(pieces(&[drawn]).iter().map(|piece| piece.2[0].2).collect::<Vec<_>>(), [Redrawn, Still]);
+    }
+
+    /// The parts of a piece, put together like the game does, give the same image as everything drawn at once.
+    #[test]
+    fn the_parts_make_the_whole() {
+        let mut first = line(0.0, 2.0, "{box #203040}One");
+        first.shapes = vec![rect([700.0, 800.0], [400.0, 60.0])];
+        first.fade = [seconds(0.5); 2];
+        let mut second = line(0.5, 1.5, "{pos 960 300}Two\nrows");
+        second.track = track(&[(0.5, [0.0, 0.0, 0.0]), (1.5, [-600.0, 60.0, 0.0])], false);
+        let mut third = line(0.0, 2.0, "{pos 1000 560}{color #ff0000}Three");
+        third.surface = surface(&[(0.0, [0.0; 2], 1.0), (2.0, [100.0, 100.0], 0.8)], [3.0, 0.0]);
+        let show = show(&[first, second, third]);
+        let size = (960, 540);
+        let mut seen = [false; 3];
+        for piece in show.pieces(10.0, seconds(5.0)) {
+            for image in piece.from.first_image(10.0)..piece.to.first_image(10.0) {
+                let at = Time::of_image(image, 10.0);
+                let mut made = Image::filled(size.0, size.1, [0; 4]);
+                let mut can_compare = true;
+                for part in &piece.parts {
+                    seen[part.change as usize] = true;
+                    let step = part.steps.iter().rfind(|step| step.at <= at).unwrap();
+                    let drawn = if part.change == Change::Redrawn { step.at } else { part.steps[0].at };
+                    let Some((mut image, [left, top])) = show.draw_part((part.line, part.layer), drawn, size) else {
+                        continue;
+                    };
+                    for pixel in image.pixels.as_chunks_mut::<4>().0 {
+                        pixel[3] = (f64::from(pixel[3]) * step.opacity).round() as u8;
+                    }
+                    let shift = step.shift.map(|shift| shift / 2.0);
+                    can_compare &= shift.iter().all(|shift| (shift - shift.round()).abs() < 1e-6);
+                    made.lay(&image, left + shift[0].round() as i32, top + shift[1].round() as i32);
+                }
+                let whole = show.draw(at, size);
+                let far = |(a, b): (&[u8; 4], &[u8; 4])| {
+                    let [a, b] =
+                        [a, b].map(|pixel| [0, 1, 2, 3].map(|at| i32::from(pixel[at]) * i32::from(pixel[3]) / 255));
+                    a.iter().zip(b).map(|(a, b)| (a - b).abs()).max().unwrap()
+                };
+                let pixels = |image: &Image| image.pixels.as_chunks::<4>().0.to_vec();
+                let farthest = pixels(&made).iter().zip(&pixels(&whole)).map(far).max().unwrap();
+                assert!(!can_compare || farthest <= 3, "{at:?}: {farthest}");
+            }
+        }
+        assert_eq!(seen, [true; 3]);
     }
 
     #[test]

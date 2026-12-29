@@ -3,7 +3,7 @@
 use super::ink::{Canvas, Group, Mask};
 use super::line::{Form, Shape};
 use super::plane::{Plane, bounds, corners};
-use super::show::{Pose, turn_of};
+use super::show::{Layer, Pose, turn_of};
 use crate::image::Area;
 
 type Point = [f64; 2];
@@ -165,6 +165,41 @@ pub fn words(canvas: &mut Canvas, pose: &Pose, view: Plane, opacity: f64) {
 fn block(pose: &Pose) -> [Point; 4] {
     let half = pose.block.width / 2.0;
     corners([-half, -pose.block.height, half, 0.0])
+}
+
+/// The place of a part on the image, without the edge of the letters.
+pub fn area(pose: &Pose, layer: Layer, view: Plane) -> Option<[f64; 4]> {
+    let plane = pose.plane.then(view);
+    let mut points = Vec::new();
+    let mut reach = 0.0;
+    match layer {
+        Layer::Under => {
+            for shape in &pose.shapes {
+                if let Some((outline, width)) = outline(shape, turn_of(shape).then(plane)) {
+                    let [left, top, right, bottom] = bounds(&outline);
+                    let half = width.unwrap_or(0.0) / 2.0;
+                    points.extend([[left - half, top - half], [right + half, bottom + half]]);
+                }
+            }
+            if let Some((around, turn, _)) = pose.back {
+                points.extend(turn.then(plane).places(&corners(around)).into_iter().flatten());
+            }
+        }
+        Layer::Text => {
+            let place = pose.words.then(plane);
+            points = place.places(&block(pose))?;
+            let scale =
+                |plane: Plane, points: [Point; 4]| points.iter().map(|&point| plane.scale(point)).fold(0.0, f64::max);
+            // Letters that lean, or with an edge, go out of their block.
+            reach = pose.block.largest() * 0.3 * scale(place, block(pose));
+            if let Some([x, y]) = pose.blur {
+                let flat = pose.words.places(&block(pose))?.try_into().ok()?;
+                reach += x.max(y) * 3.5 * scale(plane, flat);
+            }
+        }
+    }
+    let [left, top, right, bottom] = bounds(&points);
+    (left <= right).then_some([left - reach, top - reach, right + reach, bottom + reach])
 }
 
 #[cfg(test)]

@@ -83,7 +83,7 @@ use crate::report::{Problem, ProblemKind};
 use file::{Issue, Source};
 
 pub use line::{Color, Form, Key, Line, Row, Shape, ShapeKey, Surface, Track};
-pub use show::{Show, Spot, What};
+pub use show::{Change, Layer, Part, Piece, Show, Spot, Step, What};
 
 /// Folder of the files, in a translation.
 const FOLDER: &str = "videos";
@@ -547,6 +547,7 @@ mod tests {
             }
             video.problems(Some(seconds(20.0)), &fonts);
             let show = video.in_studio(Edition::Japanese, &fonts);
+            show.pieces(2.0, seconds(30.0));
             for at in [5.0, 11.5, 13.0, 20.0] {
                 show.draw(seconds(at), (96, 54));
                 show.spots(seconds(at));
