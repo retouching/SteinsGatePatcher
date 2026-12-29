@@ -352,8 +352,7 @@ impl Machine {
                     }
                 }
                 [0x01, 0x22] => {
-                    assert_eq!(code[3], 0);
-                    at = 4;
+                    at = self.way(&code, thread);
                     let video = expression(self, &mut at);
                     expression(self, &mut at);
                     self.video = Some((video, self.now, 0.0));
@@ -363,9 +362,11 @@ impl Machine {
                     self.video = Some((video, self.now, 0.0));
                 }
                 [0x01, 0x26] => {
-                    at = 4;
+                    at = self.way(&code, thread);
                     expression(self, &mut at);
                 }
+                // Something of the menus.
+                [0x10, 0x3F] => at = 3,
                 [0x01, 0x23] => {
                     at = 3;
                     match code[2] {
@@ -378,6 +379,20 @@ impl Machine {
             }
             self.threads[thread].at = goal.map_or(start + at, |label| parts_of(self, memory).labels[label]);
         }
+    }
+
+    /// Reads the mode and the plane of a video, and gives where the next number is.
+    fn way(&mut self, code: &[u8], thread: usize) -> usize {
+        /// Both are expressions after this one.
+        const LOADED: u8 = 0x63;
+        if code[2] != LOADED {
+            assert!([0, 2].contains(&code[3]));
+            return 4;
+        }
+        let (_, first) = tree(&code[3..]);
+        let (plane, second) = tree(&code[3 + first..]);
+        assert!([0, 2].contains(&self.value(thread, &plane)));
+        3 + first + second
     }
 
     fn flag(&self, flag: i32) -> bool {

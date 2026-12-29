@@ -139,8 +139,10 @@ The game has no text above its videos, but it has backgrounds. `GameLines::read`
 - **Clock**: the pictures of the game do not come at a regular rate, so the follower asks where the silent sound is. It takes the place of an entry of `se.mpk` that no script plays. Behind a scene, the first plates load once this sound has started: a load takes some time, which would delay all the lines. When someone moves the window, the game and the video stop but not the sound: a jump of more than half a second is taken for this. Without a sound, the follower counts the pictures
 - **Early**: the order to show a background takes effect two pictures later, and everything is 2/60 of a second early for this
 - **Alone on the screen**: the game plays most of its videos in a mode where nothing shows above them. When they have lines, they are played in the one of the videos behind a scene, with a priority above everything. Without lines, each instruction is the one of the game
-- **Loops**: `imv004` and `imv038` start again and again behind a scene, until the player goes on. Their thread starts the reel again too. After a save is loaded in the middle of one, its lines come back with the next video
-- A place that is not found makes the video `Mistake::NotShown`, and leaves the others. So do the videos that no script plays above a scene (`title`), or that only the phone or the gallery play. A video whose file is missing or damaged is `Mistake::NoVideo`: its lines are checked, but no plate is made for them
+- **Loops**: `imv004`, `imv038`, `title` and `imv001` start again and again, until the player goes on. Their thread starts the reel again too
+- **Saves**: someone can save during a video that is behind a scene, and the save has the numbers of its plates. `loaded` starts the reel again when the game starts the video again. The plates of these videos are the first ones, in entries that the game without a translation also has
+- **Gallery**: the title and the menu leave the screen during the video, and come back after it
+- A place that is not found makes the video `Mistake::NotShown`, and leaves the others. Without the place of the gallery, the lines still show in the scenes. A video whose file is missing or damaged is `Mistake::NoVideo`: its lines are checked, but no plate is made for them
 
 ### Videos
 
@@ -157,7 +159,7 @@ The game has no text above its videos, but it has backgrounds. `GameLines::read`
 | `trace` | What a sound looks like: its wave, its spectrum as an `Image`, and where something starts to be heard |
 | `maker` | Small videos for the tests |
 
-`movies` has the list of `Game.exe`, since the scripts call a video by its place in it, from 0. `imv049` is in the list, but no version of the game has its file. Each video has two files, for a screen of 720 or 1080 lines (`Quality`). They can differ by a picture, so what goes with a video is placed by its time, not by the number of a picture. The case of their names changes with the language of the game. When one of the two is missing, the other one is read.
+`movies` has the list of `Game.exe`, since the scripts call a video by its place in it, from 0. `Movie::all` leaves out the five that nobody sees: `imv049` has no file, and no scene plays the others. Each video has two files, for a screen of 720 or 1080 lines (`Quality`). They can differ by a picture, so what goes with a video is placed by its time, not by the number of a picture. The case of their names changes with the language of the game. When one of the two is missing, the other one is read.
 
 `decoder`, `picture`, `plain`, `file`, `sound` and `tables` come from binkr, by another author: they keep their notice and the GPL 3, which goes with the AGPL of the program.
 

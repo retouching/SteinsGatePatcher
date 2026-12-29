@@ -180,7 +180,7 @@ fn lists_the_videos() {
             "12 imv006: 0 lines\n  ! imv006.bk2 is missing",
         ],
     );
-    assert_eq!(list.lines().filter(|row| !row.starts_with(' ')).count(), 37);
+    assert_eq!(list.lines().filter(|row| !row.starts_with(' ')).count(), 33);
     fs::create_dir(agent.path("eo/videos")).unwrap();
     fs::write(agent.file_of_the_lines(), "[[line]]\nfrom = 0\nto = 1\nreview = true\ntext = \"{b\"\n").unwrap();
     assert_has(&agent.call("list_videos", json!({})), &["; 1 line, 1 to review, 1 problem\n"]);

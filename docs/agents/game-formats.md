@@ -174,9 +174,12 @@ The exact place of the texts and of the name in the dialogue box, and the colors
 | `MACROSYS2`, macros 403 to 409 | `ending_c`, `ending_f`, `ending_m`, `ending_r`, `ending_s`, `imv041`, `imv042` |
 | `SG05_01` | `imv003` |
 | Many scenes | `imv004`, `imv038`, `imv047` and `timeleapbg`, behind the texts |
-| The start, the phone, the gallery | `title`, `ar`, `imv001`, `imv036`, `imv050`, `imv051` |
+| `_STARTUP_WIN` | `title`, behind the title, and the gallery, whose video is in the variable `0x8FD`: `op`, the prologues, the seven endings, `ar` and `op2`. `Game.exe` has this list |
 
-No script plays `imv043` nor `op2`.
+- Only `ZZZ`, the menu of those who made the game, plays `imv036`, `imv050` and `imv051`, and nothing plays `imv043`. This script is empty in the English version
+- A save keeps the video that plays in `0x18BD`, its mode in `0x18BE` and its plane in `0x18BF`, or its number in `0x18C0` when it started in two steps. `_STARTUP_WIN` starts it again after a load, with the mode `63` and these variables. It also keeps the backgrounds, by their entries
+- `_STARTUP_WIN` stops the video whenever someone leaves a scene, for the title or for a save
+- The flag 1240 shows the title. 1810 shows the menu above it: `0x863` is how much of it came in, up to 32, `0x864` which one it is, and `0x865` its opacity
 
 ## Menus
 

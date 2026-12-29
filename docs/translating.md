@@ -64,7 +64,7 @@ To draw a picture yourself, choose it there and click **Save as a PNG**. Draw yo
 
 ## Videos
 
-**Videos** has the 37 videos of the game: the prologue, the openings, the endings and the short ones between the scenes. You choose which ones get lines, how many, and where they go. A video without a line stays as it is, and nothing asks you to do it.
+**Videos** has the 33 videos that the game shows: the prologue, the openings, the endings, the short ones between the scenes, and those that play behind a scene or the title. You choose which ones get lines, how many, and where they go. A video without a line stays as it is, and nothing asks you to do it.
 
 1. Choose a video, play it, and stop where the first words must show.
 2. Click **New line** and write. The line starts at the image on the screen. A double-click along the sound does the same.
@@ -111,7 +111,7 @@ In the game, a line can come one image too early or too late. **As in the game**
 
 The videos are those of your game. In the English and Chinese versions, some already have subtitles, which are part of the picture: put your lines somewhere else, or give them a background. In the **⋯** menu of a line, **Versions of the game** chooses who sees it.
 
-When the game does not show the lines of a video, the page says so under the picture. The gallery of the game never shows any.
+The lines also show when someone watches the video again in the gallery of the game. `imv001` plays on a phone, but its lines go where you put them on the whole screen.
 
 With lines in the videos, the installation needs about 1.4 GB more on the disk of the game. The videos themselves do not change.
 

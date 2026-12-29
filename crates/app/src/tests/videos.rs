@@ -49,11 +49,13 @@ fn lists_the_videos_of_the_game() {
     let bench = Bench::with_videos();
     let window = open_the_videos(&bench, LINES, vec2(1280.0, 2600.0));
     let rows = rows(&window, "List of videos");
-    assert_eq!(rows.len(), 37);
+    assert_eq!(rows.len(), 33);
     assert!(rows.contains(&"prologue01, 0:03, 2 lines".to_owned()), "{rows:?}");
     assert!(rows.contains(&"imv005, 0:02, no line".to_owned()), "{rows:?}");
     // The small game does not have the others: each one says so, and stops nothing.
-    assert_eq!(rows.iter().filter(|row| row.ends_with(", missing")).count(), 35);
+    assert_eq!(rows.iter().filter(|row| row.ends_with(", missing")).count(), 31);
+    // Neither does the list have those that the game never shows.
+    assert!(rows.iter().all(|row| !row.starts_with("imv043")));
     // Nothing says that something is left to do.
     for word in ["To review", "Problems", "With lines"] {
         assert!(window.query_by_role_and_label(Role::RadioButton, word).is_none(), "{word}");
@@ -775,19 +777,4 @@ fn the_lines_alone_can_be_installed() {
     bench.folder.write(PROLOGUE, LINES);
     wait(&mut window);
     assert!(!window.get_by_label("Install").accesskit_node().is_disabled());
-}
-
-#[test]
-fn a_video_says_when_the_game_does_not_show_its_lines() {
-    let bench = Bench::with_videos();
-    let video = bench.folder.read("STEINS;GATE/USRDIR/movie/1280x720/imv005.bk2");
-    bench.folder.write("STEINS;GATE/USRDIR/movie/1280x720/imv001.bk2", video);
-    let mut window = open_the_videos(&bench, "", vec2(1280.0, 2600.0));
-    for (video, is_told) in [("imv005, 0:02, no line", false), ("imv001, 0:02, no line", true)] {
-        click(&mut window, video);
-        wait_for_the_studio(&mut window);
-        assert_eq!(tells(&window, "The game does not show the lines of this video."), is_told, "{video}");
-        // Back to the list.
-        click(&mut window, "Videos");
-    }
 }

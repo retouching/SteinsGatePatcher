@@ -88,7 +88,7 @@ use crate::report::{Problem, ProblemKind};
 use file::{Issue, Source};
 
 pub use file::KEYS;
-pub(crate) use game::{GameLines, SILENCE, has_room, silence};
+pub(crate) use game::{GameLines, SILENCE, silence};
 pub use line::{
     Color, FAR, Form, Key, LARGEST_ANGLE, LARGEST_BLUR, Line, MOST_POINTS, Row, SIZES, Shape, ShapeKey, Surface, Track,
 };

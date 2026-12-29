@@ -7,7 +7,6 @@ use std::sync::Arc;
 use crate::bink::{Film, Sound};
 use crate::error::{Error, Result};
 use crate::game::Game;
-use crate::videos;
 
 /// The list that is in `Game.exe`. The scripts call a video by its place in it.
 pub(crate) const NAMES: [&str; 38] = [
@@ -50,8 +49,9 @@ pub(crate) const NAMES: [&str; 38] = [
     "timeleapbg",
     "title",
 ];
-/// The game has no file for this one, in any of its versions.
-const WITHOUT_A_FILE: &str = "imv049";
+/// Those that nobody sees, in any version of the game. `imv049` has no file. No scene plays the others, and they are not
+/// in the gallery either: only the menu of those who made the game has some of them.
+const UNSEEN: [&str; 5] = ["imv036", "imv043", "imv049", "imv050", "imv051"];
 
 /// The two files of each video. The launcher of the game says which ones it plays.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,7 +77,7 @@ pub struct Movie {
 }
 
 impl Movie {
-    /// All the videos, in the order of the game. Those whose files are missing are there too.
+    /// All the videos that the game shows, in its order. Those whose files are missing are there too.
     pub fn all(game: &Game) -> Vec<Self> {
         let folder = inside(&game.root.join("USRDIR"), "movie");
         let folders = Quality::FOLDERS.map(|name| folder.as_ref().and_then(|folder| inside(folder, name)));
@@ -87,12 +87,7 @@ impl Movie {
             let files = files.each_ref().map(|files| find(files, &file));
             Self { number, name, files }
         };
-        NAMES.into_iter().enumerate().filter(|&(_, name)| name != WITHOUT_A_FILE).map(of).collect()
-    }
-
-    /// Whether the game shows the lines of a translation over it. A few videos are only in its gallery, or on a phone.
-    pub fn has_room_for_lines(&self) -> bool {
-        videos::has_room(self.number)
+        NAMES.into_iter().enumerate().filter(|(_, name)| !UNSEEN.contains(name)).map(of).collect()
     }
 
     /// The file of this quality, or else the other one.
@@ -138,7 +133,7 @@ mod tests {
         let place = |name| NAMES.iter().position(|&known| known == name);
         // Seen in the game.
         assert_eq!([place("imv006"), place("prologue01"), place("prologue02")], [Some(11), Some(34), Some(35)]);
-        assert_eq!(place(WITHOUT_A_FILE), Some(29));
+        assert!(UNSEEN.iter().all(|&name| place(name).is_some()));
         assert!(NAMES.is_sorted_by(|one, other| one < other));
     }
 
@@ -151,7 +146,7 @@ mod tests {
             folder.write(&format!("STEINS;GATE/USRDIR/Movie/{file}"), "");
         }
         let movies = Movie::all(&game);
-        assert_eq!(movies.len(), 37);
+        assert_eq!(movies.len(), 33);
         let name = |number: usize, quality| {
             let movie = movies.iter().find(|movie| movie.number == number).unwrap();
             Some(movie.path(quality).ok()?.strip_prefix(game.root()).unwrap().to_str()?.replace('\\', "/"))

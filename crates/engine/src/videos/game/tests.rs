@@ -1,12 +1,11 @@
 //! Plays the videos in a game that has only its scripts, and compares what shows with what the lines ask for.
 
-use std::collections::BTreeMap;
 use std::fs;
 
 use super::super::line::{Color, Form, Key, Line, Row, Shape, Track};
 use super::super::show::Show;
 use super::super::{Mistake, Time, Video};
-use super::code::{Block, constant, number, put};
+use super::code::{Block, constant, number, put, variable};
 use super::follower::{Action, EARLY, MEMORY, Reel, SLOTS, TICKS};
 use super::machine::{Machine, Picture, Setting, Shown};
 use super::plates::{Film, Plan, plan};
@@ -28,6 +27,8 @@ use crate::{Game, Location, Progress};
 const SCENE: i32 = 3;
 /// The priority of the videos that are behind a scene, in these tests.
 const BEHIND: i32 = 21;
+/// Those of the videos that wait for their first plates.
+const ABOVE: [i32; 3] = [40, 34, 3000];
 const PLACE: [f64; 2] = [960.0, 1000.0];
 
 fn seconds(seconds: f64) -> Time {
@@ -61,18 +62,30 @@ fn common() -> Parts {
 }
 
 /// Puts the follower and what each place needs in the scripts of a scene.
-fn installed(name: &str, scene: &Parts, plan: &Plan) -> (Machine, Parts) {
-    let reels: BTreeMap<_, _> = plan.reels.iter().cloned().collect();
+fn installed(name: &str, scene: &Parts, plan: &Plan) -> Machine {
+    let (mut machine, reels) = follower(plan);
+    let played = add(&mut machine, &reels, SCENE, name, scene);
+    assert_eq!(played, plan.reels.iter().map(|(number, _)| *number).collect::<Vec<_>>());
+    machine
+}
+
+/// A game that only has the follower.
+fn follower(plan: &Plan) -> (Machine, Reels) {
     let mut common = common();
     let labels = common.labels.len();
-    let reels = Reels::new(reels, labels).unwrap();
+    let reels = Reels::new(plan.reels.iter().cloned().collect(), labels).unwrap();
     assert_eq!(reels.put(sites::COMMON, &mut common), Ok(Some(vec![])));
-    let mut changed = scene.clone();
-    assert_eq!(reels.put(name, &mut changed), Ok(Some(plan.reels.iter().map(|(number, _)| *number).collect())));
     let mut machine = Machine::new();
     machine.load(MEMORY, common, labels);
-    machine.load(SCENE, changed.clone(), scene.labels.len());
-    (machine, changed)
+    (machine, reels)
+}
+
+/// Puts a script in memory with what its videos need, and gives those that it plays.
+fn add(machine: &mut Machine, reels: &Reels, memory: i32, name: &str, script: &Parts) -> Vec<usize> {
+    let mut changed = script.clone();
+    let played = reels.put(name, &mut changed).unwrap().expect("something changes");
+    machine.load(memory, changed, script.labels.len());
+    played
 }
 
 /// What the table of a video asks for at some time, in ticks.
@@ -134,7 +147,7 @@ fn compare(pictures: &[Picture], reel: &Reel, rank: i32, most: f64, name: &str) 
         let now = |by: f64| (at + by) * TICKS + f64::from(EARLY);
         let is_right = |by: &f64| now(*by) >= 0.0 && wanted(reel, rank, now(*by)) == *shown;
         let is_over = reel.again.is_none() && now(most) >= f64::from(reel.end);
-        let is_starting = rank == BEHIND && *at < most.max(SOON) && shown.is_empty();
+        let is_starting = !ABOVE.contains(&rank) && *at < most.max(SOON) && shown.is_empty();
         assert!(
             is_over || is_starting || tries.iter().any(is_right),
             "{name}: {shown:?} at {at:.3}, {:?}",
@@ -238,7 +251,7 @@ fn lines_show_at_their_time_whatever_the_sound_does() {
     let plan = planned(34, &lines(7.0), 7.0, false);
     let scene = waited(34);
     for (name, setting, most) in settings() {
-        let (mut machine, _) = installed("SG00_01.SCX", &scene, &plan);
+        let mut machine = installed("SG00_01.SCX", &scene, &plan);
         machine.set(setting, [(34, 7.0, false)]);
         machine.start(SCENE, 0);
         machine.play(20.0);
@@ -256,7 +269,7 @@ fn a_click_ends_the_video() {
     let scene = waited(32);
     for click in [0.0, 0.5, 2.4, 6.5] {
         for script in ["MAIN00.SCX", "_STARTUP_WIN.SCX"] {
-            let (mut machine, _) = installed(script, &scene, &plan);
+            let mut machine = installed(script, &scene, &plan);
             machine.set(Setting { click: Some(click), ..Setting::default() }, [(32, 7.0, false)]);
             machine.start(SCENE, 0);
             machine.play(20.0);
@@ -283,7 +296,7 @@ fn lines_show_during_the_videos_that_the_script_goes_round_with() {
         let plan = planned(video, &lines(7.0), 7.0, false);
         let scene = watched(expression, draws, stops);
         for (name, setting, most) in settings() {
-            let (mut machine, _) = installed(script, &scene, &plan);
+            let mut machine = installed(script, &scene, &plan);
             machine.set(setting, [(video, 7.0, false)]);
             machine.variables.insert(1, video as i32);
             machine.start(SCENE, 0);
@@ -295,7 +308,7 @@ fn lines_show_during_the_videos_that_the_script_goes_round_with() {
             assert_eq!(machine.variables[&601], 1);
         }
         // The same script with a video that has no line does what it always did.
-        let (mut machine, _) = installed(script, &scene, &plan);
+        let mut machine = installed(script, &scene, &plan);
         let other = if video == 4 { 5 } else { 12 };
         if script == "MACROSYS2.SCX" {
             machine.set(Setting::default(), [(other, 3.0, false)]);
@@ -313,7 +326,8 @@ fn lines_show_during_the_videos_that_the_script_goes_round_with() {
 
 #[test]
 fn lines_show_above_the_videos_behind_a_scene() {
-    let cases = [(9, 4.0, true), (9, 4.004, true), (23, 2.0, true), (28, 7.0, false), (36, 30.0, false)];
+    let cases =
+        [(9, 4.0, true), (9, 4.004, true), (23, 2.0, true), (28, 7.0, false), (36, 30.0, false), (37, 5.0, true)];
     for (video, length, loops) in cases {
         let lines = [line(0.0, length * 0.4, "First words"), line(length * 0.6, length, "Last words")];
         let plan = planned(video, &lines, length, loops);
@@ -323,7 +337,7 @@ fn lines_show_above_the_videos_behind_a_scene() {
             let scene = behind(video, in_two, BEHIND, if loops { 2000 } else { 300 });
             for (name, setting, most) in settings() {
                 // The times of a loop that starts again are found from the sound: a held window takes some.
-                let (mut machine, _) = installed("SG02_03.SCX", &scene, &plan);
+                let mut machine = installed("SG02_03.SCX", &scene, &plan);
                 machine.set(setting, [(video, length, loops)]);
                 machine.start(SCENE, 0);
                 machine.play(120.0);
@@ -345,7 +359,7 @@ fn a_new_loop_takes_the_place_of_the_last_one() {
     }
     block.raw(&[0x01, 0x23, 0x02]).wait(2).stop_running();
     let plan = planned(9, &[line(0.2, 1.4, "Words")], 4.0, true);
-    let (mut machine, _) = installed("SG02_03.SCX", &script(block), &plan);
+    let mut machine = installed("SG02_03.SCX", &script(block), &plan);
     machine.set(Setting::default(), [(9, 4.0, true)]);
     machine.start(SCENE, 0);
     machine.play(20.0);
@@ -356,7 +370,7 @@ fn a_new_loop_takes_the_place_of_the_last_one() {
 fn lines_show_on_the_phone_scene() {
     let plan = planned(8, &lines(7.0), 7.0, false);
     for in_two in [false, true] {
-        let (mut machine, _) = installed("SG05_01.SCX", &phone(), &plan);
+        let mut machine = installed("SG05_01.SCX", &phone(), &plan);
         machine.set(Setting::default(), [(8, 7.0, false)]);
         machine.flags.insert(700, in_two);
         machine.start(SCENE, 0);
@@ -495,7 +509,7 @@ fn a_long_video_can_have_many_lines() {
     let plan = planned(34, &lines, length, false);
     assert!(plan.plates.len() <= 11, "{} plates", plan.plates.len());
     for (name, setting, most) in settings().into_iter().filter(|(name, ..)| ["usual", "samples"].contains(name)) {
-        let (mut machine, _) = installed("SG00_01.SCX", &waited(34), &plan);
+        let mut machine = installed("SG00_01.SCX", &waited(34), &plan);
         machine.set(setting, [(34, length, false)]);
         machine.start(SCENE, 0);
         machine.play(140.0);
@@ -533,7 +547,7 @@ fn lines_that_always_change_do_it_less_often() {
         ("MACROSYS2.SCX", watched(&[0x28, 0x0A, 0x81, 0x14, 0], 2, 1), 40),
     ]) {
         let alone = Plan { reels: vec![(*number, reel.clone())], ..Plan::default() };
-        let (mut machine, _) = installed(script, &scene, &alone);
+        let mut machine = installed(script, &scene, &alone);
         machine.set(Setting::default(), [(34, 118.0, false), (9, 4.0, true), (11, 118.0, false)]);
         machine.variables.insert(1, *number as i32);
         machine.start(SCENE, 0);
@@ -632,7 +646,7 @@ fn nothing_changes_without_a_line_to_show() {
     let official = bench.archives();
     bench.write("prologue01", &VIDEO.replace("text", "review = true\ntext"));
     bench.write("imv005", "[[line]]\nfrom = 0.5\nto = 1\nonly = [\"japanese\"]\ntext = \"Words\"\n");
-    // In the gallery only, which shows nothing above its videos.
+    // Nobody sees it in the game.
     bench.write("imv036", VIDEO);
     bench.write("imv999", VIDEO);
     bench.write("op", "[[line]]\nfrom = 3\nto = 2\ntext = \"Words\"\n");
@@ -646,10 +660,10 @@ fn nothing_changes_without_a_line_to_show() {
         problems,
         [
             ("videos/imv006.toml", 0, &ProblemKind::Video(Mistake::NoVideo)),
-            ("videos/imv036.toml", 0, &ProblemKind::Video(Mistake::NotShown)),
+            ("videos/imv036.toml", 0, &ProblemKind::UnknownFile),
             ("videos/imv999.toml", 0, &ProblemKind::UnknownFile),
             ("videos/op.toml", 3, &ProblemKind::Video(Mistake::Backwards)),
-            ("videos/op2.toml", 0, &ProblemKind::Video(Mistake::NotShown)),
+            ("videos/op2.toml", 0, &ProblemKind::Video(Mistake::NoVideo)),
         ]
     );
     assert_eq!((report.lines, report.to_review, report.is_empty()), (0, 2, true));
@@ -687,18 +701,26 @@ fn the_scripts_of_the_game_play_the_videos_where_they_should() {
     let game = the_game();
     let folder = Folder::temporary();
     let translation = testing::translation(&folder, "fr", "");
-    let known: Vec<_> = Movie::all(&game).into_iter().filter(|movie| sites::has_room(movie.number)).collect();
-    assert_eq!(known.len(), 29);
-    for movie in &known {
+    let movies = Movie::all(&game);
+    for movie in &movies {
         folder
-            .write(&format!("fr/{}", Video::path_of(movie.name)), "[[line]]\nfrom = 0.5\nto = 1.5\ntext = \"Words\"\n");
+            .write(&format!("fr/{}", Video::path_of(movie.name)), "[[line]]\nfrom = 0.5\nto = 0.9\ntext = \"Words\"\n");
     }
     let catalog = Catalog::read(&game).unwrap();
     let files = Files::open(&translation).unwrap();
     let mut report = Report::default();
     let scripts = (catalog.edition, &catalog.scripts[..]);
     let lines = GameLines::read(&game, &files, scripts, &Fonts::default(), &mut report).unwrap();
-    assert_eq!((report.problems, report.lines), (vec![], known.len()));
+    assert_eq!((report.problems, report.lines), (vec![], movies.len()));
+    // The plates that a save can have come first.
+    let loads = |(number, reel): &(usize, Reel)| {
+        let loads = reel.rows.iter().filter(|row| matches!(row.action, Action::Load(_))).count();
+        (sites::is_in_the_saves(*number), loads)
+    };
+    let first: usize = lines.plan.reels.iter().map(loads).take_while(|(is_there, _)| *is_there).map(|it| it.1).sum();
+    assert!((6..=9).contains(&first), "{first} plates");
+    assert_eq!(lines.films.iter().filter(|film| sites::is_in_the_saves(film.number)).count(), 6);
+    assert!(lines.films.is_sorted_by_key(|film| !sites::is_in_the_saves(film.number)));
 
     for (entry, script) in &lines.scripts {
         let (before, after) = (catalog.scripts[*entry].parts().unwrap(), script.parts().unwrap());
@@ -713,6 +735,13 @@ fn the_scripts_of_the_game_play_the_videos_where_they_should() {
         let is_kept = |(one, other): (&usize, &usize)| before.code[..*one].last() == after.code[..*other].last();
         assert!(before.places.iter().zip(&after.places).all(is_kept), "{}", script.name);
         println!("{}: {} bytes in more", script.name, after.code.len() - before.code.len());
+        if script.name.eq_ignore_ascii_case("_STARTUP_WIN.SCX") {
+            // What starts the video of a save is there twice: with lines, and without any.
+            let count = |code: &[u8], start: [u8; 3]| code.windows(3).filter(|there| *there == start).count();
+            for start in [[0x01, 0x22, 0x63], [0x01, 0x26, 0x63]] {
+                assert_eq!(count(&after.code, start), count(&before.code, start) + 1);
+            }
+        }
     }
 }
 
@@ -792,7 +821,7 @@ fn loads_do_not_delay_the_whole_video() {
         ..line(0.1, 2.0, "{pos 960 540}Turning words")
     };
     let plan = planned(36, &[turning, line(6.0, 8.0, "Last words")], 10.0, false);
-    let (mut machine, _) = installed("SG02_03.SCX", &behind(36, false, BEHIND, 700), &plan);
+    let mut machine = installed("SG02_03.SCX", &behind(36, false, BEHIND, 700), &plan);
     machine.set(Setting { load: 0.1, ..Setting::default() }, [(36, 10.0, false)]);
     machine.start(SCENE, 0);
     machine.play(60.0);
@@ -813,17 +842,128 @@ fn comments_and_lines_to_review_do_not_change_what_goes_in_the_game() {
     assert_eq!(others.map(|lines| content(&lines) == first), [true; 2]);
 }
 
+/// The scripts of the menus are at the same time in memory.
+const MENUS: i32 = 1;
+const START: &str = "_STARTUP_WIN.SCX";
+
 #[test]
 fn nothing_is_left_on_the_title_screen() {
     let plan = planned(36, &[line(0.5, 8.0, "Words")], 10.0, false);
-    let (mut machine, _) = installed("SG02_03.SCX", &behind(36, false, BEHIND, 700), &plan);
+    let mut machine = installed("SG02_03.SCX", &behind(36, false, BEHIND, 700), &plan);
+    let (_, reels) = follower(&plan);
+    let mut leave = Block::default();
+    leave.label("leave").raw(&[0x01, 0x23, 0x02]).stop_running();
+    assert_eq!(add(&mut machine, &reels, MENUS, START, &script(leave)), []);
     machine.set(Setting::default(), [(36, 10.0, false)]);
     machine.start(SCENE, 0);
     while machine.pictures.last().is_none_or(|picture| picture.at < 2.0) {
         machine.picture();
     }
     assert!(!machine.pictures.last().unwrap().shown.is_empty());
-    machine.flags.insert(1240, true);
+    machine.start(MENUS, 0);
+    // The machine looks at what shows without a video.
     (0..30).for_each(|_| _ = machine.picture());
-    assert_eq!(machine.pictures.last().unwrap().shown, []);
+    assert_eq!(machine.video, None);
+}
+
+#[test]
+fn lines_show_above_the_videos_of_the_gallery() {
+    const CHOSEN: i32 = 0x8FD;
+    let menu = [(0x864, 9), (0x865, 256), (0x863, 32)];
+    let mut block = Block::default();
+    block.label("scene").wait(3).raw(&[0x10, 0x3F, 0x0A]);
+    let play = [&[0x01, 0x22, 0x01, 0x00], &variable(CHOSEN)[..], &constant(1)].concat();
+    block.raw(&play).raw(&[0x01, 0x23, 0x00]).raw(&[0x10, 0x3F, 0x09]).set(601, 1).wait(2).stop_running();
+    // The script has the same video at a place where nothing goes.
+    block.raw(&play).raw(&[0x01, 0x23, 0x00]).stop_running();
+    let scene = script(block);
+    let plan = planned(33, &lines(7.0), 7.0, false);
+    for (video, click) in [(33, None), (33, Some(2.4)), (0, None)] {
+        let mut machine = installed(START, &scene, &plan);
+        machine.set(Setting { click, ..Setting::default() }, [(33, 7.0, false), (0, 7.0, false)]);
+        machine.variables.extend([(CHOSEN, video)].into_iter().chain(menu));
+        machine.flags.extend([(1240, true), (1810, true)]);
+        machine.start(SCENE, 0);
+        while machine.pictures.last().is_none_or(|picture| picture.at < 1.0) {
+            machine.picture();
+        }
+        // The game leaves the menu out by itself when the video is alone on the screen.
+        let is_there = video == 0;
+        assert_eq!([1240, 1810].map(|flag| machine.flags[&flag]), [is_there; 2]);
+        assert_eq!(menu.map(|(name, _)| machine.variables[&name] > 0), [is_there; 3]);
+        machine.play(20.0);
+        assert_eq!([1240, 1810].map(|flag| machine.flags[&flag]), [true; 2]);
+        assert_eq!(menu.map(|(name, _)| (name, machine.variables[&name])), menu);
+        assert_eq!(machine.variables[&601], 1);
+        if video == 33 {
+            compare(&machine.pictures, &plan.reels[0].1, 3000, 0.05, "gallery");
+            assert!((click.unwrap_or(7.0) - machine.pictures.last().unwrap().at).abs() < 0.1);
+        } else {
+            assert!(machine.pictures.iter().all(|picture| picture.shown.is_empty()));
+        }
+    }
+}
+
+#[test]
+fn lines_show_above_the_video_of_the_phone() {
+    let plan = planned(6, &[line(0.1, 0.9, "Words")], 1.0, true);
+    // The game puts it as high as it can, where the lines would have no room.
+    for (rank, theirs) in [(10_000, 9990), (43, 43)] {
+        for in_two in [false, true] {
+            let mut block = Block::default();
+            block.label("scene").wait(3).set(0x18BA, rank).set(0x18C2, 256);
+            if in_two {
+                block.raw(&[0x01, 0x24, 0x86, 0, 0, 0x01, 0x26, 0x05, 0x02, 0x80, 0, 0]);
+            } else {
+                block.raw(&[0x01, 0x22, 0x05, 0x02, 0x86, 0, 0, 0x80, 0, 0]);
+            }
+            block.wait(420).raw(&[0x01, 0x23, 0x02]).wait(2).stop_running();
+            let mut machine = installed("SG11_05.SCX", &script(block), &plan);
+            machine.set(Setting::default(), [(6, 1.0, true)]);
+            machine.start(SCENE, 0);
+            machine.play(20.0);
+            let shown = compare(&machine.pictures, &plan.reels[0].1, theirs, 0.05, "phone");
+            assert!(shown * 10 > machine.pictures.len() * 6);
+        }
+    }
+}
+
+/// What the game does with the video of a save, and then what stops it.
+fn loaded(in_two: bool) -> Parts {
+    let [second, first, mode, plane] = [0x18C0, 0x18BD, 0x18BE, 0x18BF].map(variable);
+    let choice = [0x29, 0x0A, 0xA9, 0xBC, 0x14, 0];
+    let mut block = Block::default();
+    block.label("load");
+    if in_two {
+        block.raw(&[0x01, 0x24]).raw(&second).raw(&[0x01, 0x26, 0x63]).raw(&mode).raw(&plane).raw(&choice);
+    } else {
+        block.raw(&[0x01, 0x22, 0x63]).raw(&mode).raw(&plane).raw(&first).raw(&choice);
+    }
+    block.wait(1000).raw(&[0x01, 0x23, 0x02]).wait(2).stop_running();
+    script(block)
+}
+
+#[test]
+fn the_lines_of_a_loop_come_back_with_a_save() {
+    let plan = planned(9, &[line(0.0, 1.6, "First words"), line(2.4, 4.0, "Last words")], 4.0, true);
+    for in_two in [false, true] {
+        for video in [9, 23] {
+            let (mut machine, reels) = follower(&plan);
+            assert_eq!(add(&mut machine, &reels, SCENE, START, &loaded(in_two)), []);
+            machine.set(Setting::default(), [(9, 4.0, true), (23, 4.0, true)]);
+            let numbers =
+                if in_two { [(0x18C0, video), (0x18BB, BEHIND)] } else { [(0x18BD, video), (0x18BA, BEHIND)] };
+            machine.variables.extend(numbers.into_iter().chain([(0x18BE, 13), (0x18BF, 0)]));
+            // A plate showed. It can be the one of another translation, and the game puts it back.
+            machine.flags.extend([(2404, true), (1240, true)]);
+            machine.start(SCENE, 0);
+            machine.play(60.0);
+            if video == 9 {
+                let shown = compare(&machine.pictures, &plan.reels[0].1, BEHIND, 0.05, "save");
+                assert!(shown * 10 > machine.pictures.len() * 7, "{shown} of {}", machine.pictures.len());
+            } else {
+                assert!(machine.pictures.iter().all(|picture| picture.shown.is_empty()));
+            }
+        }
+    }
 }

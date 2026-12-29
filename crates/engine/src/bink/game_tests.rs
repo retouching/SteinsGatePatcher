@@ -26,8 +26,8 @@ fn for_each_video(check: impl Fn(&Movie, Quality, Option<&[&str]>) + Sync) {
             videos.push((size, movie.clone(), quality, lines.iter().find(known)));
         }
     }
-    assert_eq!(videos.len(), 74);
-    println!("{} of the 74 videos are in the table", videos.iter().filter(|video| video.3.is_some()).count());
+    assert_eq!(videos.len(), 66);
+    println!("{} of the 66 videos are in the table", videos.iter().filter(|video| video.3.is_some()).count());
     videos.sort_by_key(|video| std::cmp::Reverse(video.0));
     let next = AtomicUsize::new(0);
     let threads = thread::available_parallelism().map_or(1, |count| (count.get() / 2).clamp(1, 8));

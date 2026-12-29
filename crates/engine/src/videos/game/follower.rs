@@ -87,8 +87,8 @@ const PATIENCE: i32 = 100;
 /// How long the first plates of a video that is behind a scene wait for the sound.
 const SOON: i32 = 12;
 
-/// Set on the title screen.
-const TITLE: i32 = 1240;
+/// Shows the title.
+pub const TITLE: i32 = 1240;
 /// This flag and the next ones show the backgrounds.
 const SHOWN: i32 = 2400;
 /// The first variable of the first background. The next one is 40 variables further.
@@ -204,12 +204,7 @@ pub fn write(reels: &BTreeMap<usize, Reel>) -> Block {
     it.label("thread").copy_to_local(MINE, TURN).jump_if(&is(LOADED, WAITS), "wait").call("rows").jump("wait");
     it.label("wait").wait(1).jump_if(&is_local(MINE, TURN), "mine");
     it.label("over").stop_running();
-    it.label("mine").jump_if(&is(ACTIVE, 0), "over").jump_if_flag(TITLE, "title");
-    it.call("step").jump("wait");
-    // Someone left during the video. The title does not hide what it does not use, and `clean` comes with a scene.
-    it.label("title");
-    SLOTS.iter().for_each(|slot| _ = it.flag(SHOWN + slot, false));
-    it.jump("over");
+    it.label("mine").jump_if(&is(ACTIVE, 0), "over").call("step").jump("wait");
     step(it);
     rows(it);
     clean(it);

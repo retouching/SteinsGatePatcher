@@ -33,13 +33,12 @@ use crate::sc3::Script;
 use crate::translation::Files;
 use follower::{Action, Reel};
 use plates::{FREE, Film, Plan};
-pub use sites::has_room;
 use sites::{Failure, Reels};
 
 /// The entry of `se.mpk` that gets the silent sound.
 pub const SILENCE: usize = follower::SOUND as usize;
-/// The videos that start again and again behind a scene.
-const LOOPS: [&str; 2] = ["imv004", "imv038"];
+/// The videos that start again and again behind a scene or the title. The one of the phone lasts one second.
+const LOOPS: [&str; 4] = ["imv001", "imv004", "imv038", "title"];
 /// More than what the file of a plate takes.
 const PLATE_SIZE: u64 = 4 << 20;
 
@@ -88,7 +87,6 @@ impl GameLines {
             report.to_review += video.lines().filter(|line| line.review && line.is_for(edition)).count();
             match measures {
                 _ if video.accepted(edition).next().is_none() => {}
-                _ if !has_room(movie.number) => report.add(path, 0, ProblemKind::Video(Mistake::NotShown)),
                 None => report.add(path, 0, ProblemKind::Video(Mistake::NoVideo)),
                 Some((rate, end)) => {
                     let loops = LOOPS.contains(&movie.name);
@@ -104,6 +102,9 @@ impl GameLines {
         if films.is_empty() {
             return Ok(Self::default());
         }
+        // The first plates take entries that the game without a translation has too: a save that has their numbers can
+        // still be loaded there.
+        films.sort_by_key(|film| !sites::is_in_the_saves(film.number));
         let backgrounds = Archive::open(&official(game, BACKGROUNDS)?)?.entries().len();
         loop {
             let plan = plates::plan(&films);

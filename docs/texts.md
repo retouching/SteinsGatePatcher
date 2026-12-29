@@ -149,7 +149,7 @@ These tags are only for the videos:
 
 The English and the Chinese versions already have subtitles in some videos, such as the prologue. They are part of the picture. Put your lines somewhere else, or cover them with a `{box}`.
 
-Eight videos can have lines that the game does not show yet: `ar`, `imv001`, `imv036`, `imv043`, `imv050`, `imv051`, `op2` and `title`. The gallery of the game does not show any line.
+The game has files for `imv036`, `imv043`, `imv050` and `imv051`, but never shows them: they cannot have lines.
 
 ## patch.toml
 

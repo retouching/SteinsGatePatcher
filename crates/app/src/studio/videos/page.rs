@@ -92,12 +92,10 @@ impl View<'_> {
         let booth = self.studio.videos.booth.as_ref()?;
         let is_elsewhere = || booth.player.is_elsewhere().then(|| self.t.is_elsewhere());
         let is_damaged = || booth.is_damaged.then(|| self.t.damaged_images());
-        let is_only_here =
-            || (!self.studio.videos.current().movie.has_room_for_lines()).then(|| self.t.lines_stay_here());
         let videos = &self.studio.videos;
         let is_shifted = || (videos.has_texts && videos.shift != 0).then(|| self.t.shifted_texts(videos.shift > 0));
         let silence = booth.player.silence().map(|silence| self.t.silence(silence));
-        silence.or_else(is_elsewhere).or_else(is_damaged).or_else(is_only_here).or_else(is_shifted)
+        silence.or_else(is_elsewhere).or_else(is_damaged).or_else(is_shifted)
     }
 
     /// The picture of the video with the lines over it, as large as it can be.

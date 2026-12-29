@@ -154,6 +154,7 @@ impl Block {
         self.raw(&[0x00, 0x0A, 0x01]).raw(&condition.0).goal(goal)
     }
 
+    #[cfg(test)]
     pub fn jump_if_flag(&mut self, flag: i32, goal: impl Into<Goal>) -> &mut Self {
         self.raw(&[0x00, 0x10, 0x01]).raw(&constant(flag)).goal(goal)
     }
