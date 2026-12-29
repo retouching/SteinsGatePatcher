@@ -1415,6 +1415,8 @@ impl Language {
             (Mistake::Empty, French) => "La ligne ne montre rien : elle n’a ni texte ni dessin.".into(),
             (Mistake::AfterTheEnd, English) => "The line goes on after the end of the video.".into(),
             (Mistake::AfterTheEnd, French) => "La ligne dépasse la fin de la vidéo.".into(),
+            (Mistake::OffScreen, English) => "A part of the text is out of the screen.".into(),
+            (Mistake::OffScreen, French) => "Une partie du texte sort de l’écran.".into(),
         }
     }
 
@@ -1703,6 +1705,7 @@ mod tests {
                 Mistake::TwoTags(name()),
                 Mistake::Empty,
                 Mistake::AfterTheEnd,
+                Mistake::OffScreen,
             ]
         };
         let mistakes = mistakes.map(|mistake| French.problem(&ProblemKind::Video(mistake)));

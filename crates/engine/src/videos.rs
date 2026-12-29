@@ -61,9 +61,13 @@
 //! with the text, and for all of the line `{pos x y}`, `{rot angle}` or `{rot first last}`, `{box #000000}` and
 //! `{edge #ffffff}` or `{edge none}`. `{{` is a brace.
 
+mod block;
+mod draw;
 mod file;
+mod ink;
 mod line;
 mod plane;
+mod show;
 mod words;
 mod write;
 
@@ -71,6 +75,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
+use crate::drawing::Fonts;
 use crate::edition::Edition;
 use crate::error::{At, Error, Result};
 use crate::install::write_soon;
@@ -78,6 +83,7 @@ use crate::report::{Problem, ProblemKind};
 use file::{Issue, Source};
 
 pub use line::{Color, Form, Key, Line, Row, Shape, ShapeKey, Surface, Track};
+pub use show::{Show, Spot, What};
 
 /// Folder of the files, in a translation.
 const FOLDER: &str = "videos";
@@ -150,12 +156,14 @@ pub enum Mistake {
     Empty,
     /// The line goes on after the end of the video.
     AfterTheEnd,
+    /// A part of the words is out of the screen.
+    OffScreen,
 }
 
 impl Mistake {
     /// Whether the game shows the line anyway.
     pub fn is_a_warning(&self) -> bool {
-        matches!(self, Self::AfterTheEnd)
+        matches!(self, Self::AfterTheEnd | Self::OffScreen)
     }
 }
 
@@ -278,7 +286,7 @@ impl Video {
 
     /// Everything that someone has to look at, with the number of the line where it is. `end` is the length of the
     /// video, when it is known. The rows are those of the file as it was read.
-    pub fn problems(&self, end: Option<Time>) -> Vec<(Option<usize>, Problem)> {
+    pub fn problems(&self, end: Option<Time>, fonts: &Fonts) -> Vec<(Option<usize>, Problem)> {
         let file = Self::path_of(&self.name);
         let problem = |line: usize, kind: ProblemKind| Problem { file: file.clone(), line, kind };
         let mut found: Vec<_> =
@@ -297,6 +305,7 @@ impl Video {
                 }
             };
             entry.line.check(&mut tell);
+            show::check(&entry.line, self.place(), fonts, &mut tell);
             if end.is_some_and(|end| entry.line.to.seconds() > end.seconds() + TOLERANCE) {
                 tell(("to", 0), ProblemKind::Video(Mistake::AfterTheEnd));
             }
@@ -312,6 +321,16 @@ impl Video {
             let is_wanted = !line.review && line.is_for(edition) && entry.issues.is_empty();
             (is_wanted && line.is_right()).then_some((number, line))
         })
+    }
+
+    /// What a version of the game shows.
+    pub fn in_game(&self, edition: Edition, fonts: &Fonts) -> Show {
+        Show::new(self.place(), self.accepted(edition), fonts)
+    }
+
+    /// What someone who writes sees: the lines to review too, and those with a problem when they can be drawn.
+    pub fn in_studio(&self, edition: Edition, fonts: &Fonts) -> Show {
+        Show::new(self.place(), self.lines().enumerate().filter(|(_, line)| line.is_for(edition)), fonts)
     }
 
     /// The file with what changed since it was read, or nothing when it has no reason to be there any more: no line,
@@ -399,7 +418,16 @@ mod tests {
         let video = Video::read("Imv005", text.as_bytes());
         let numbers = |edition: Edition| video.accepted(edition).map(|(number, _)| number).collect::<Vec<_>>();
         assert_eq!((numbers(Edition::English), numbers(Edition::Japanese)), (vec![0, 7], vec![0, 2, 7]));
-        let found = video.problems(Some(seconds(60.0)));
+        let shown = |show: Show| {
+            let mut lines: Vec<_> = show.spots(seconds(1.0)).iter().map(|spot| spot.line).collect();
+            lines.dedup();
+            lines
+        };
+        let fonts = Fonts::default();
+        assert_eq!(shown(video.in_game(Edition::Japanese, &fonts)), [0, 2, 7]);
+        assert_eq!(shown(video.in_studio(Edition::English, &fonts)), [0, 1, 5, 6, 7]);
+
+        let found = video.problems(Some(seconds(60.0)), &fonts);
         assert!(found.iter().all(|(_, problem)| problem.file == "videos/imv005.toml"));
         let found: Vec<_> =
             found.into_iter().map(|(line, problem)| (line.unwrap(), problem.line, problem.kind)).collect();
@@ -411,9 +439,12 @@ mod tests {
                 (4, 26, video(Mistake::BadValue("size"))),
                 (4, 27, ProblemKind::UnknownTag("tag".into())),
                 (5, 32, video(Mistake::BadValue("review"))),
+                (5, 33, ProblemKind::MissingCharacter('倫')),
+                (5, 33, video(Mistake::OffScreen)),
                 (6, 36, video(Mistake::BadValue("from"))),
                 (6, 37, video(Mistake::AfterTheEnd)),
                 (7, 42, video(Mistake::AfterTheEnd)),
+                (7, 43, ProblemKind::MissingCharacter('倫')),
             ]
         );
         assert_eq!(found.iter().filter(|(_, _, kind)| kind.is_ignored()).count(), 5);
@@ -495,6 +526,7 @@ mod tests {
             "true",
             "\u{0}",
         ];
+        let fonts = Fonts::default();
         let mut seed = 7u64;
         let mut next = |most: usize| {
             // Always the same numbers.
@@ -513,7 +545,12 @@ mod tests {
             if let Ok(same) = video.text() {
                 assert_eq!(same.unwrap_or_default(), text);
             }
-            video.problems(Some(seconds(20.0)));
+            video.problems(Some(seconds(20.0)), &fonts);
+            let show = video.in_studio(Edition::Japanese, &fonts);
+            for at in [5.0, 11.5, 13.0, 20.0] {
+                show.draw(seconds(at), (96, 54));
+                show.spots(seconds(at));
+            }
             for number in 0..video.len() {
                 let line =
                     Line { from: seconds(3.0), to: seconds(30.0), text: "New".into(), ..video.line(number).clone() };

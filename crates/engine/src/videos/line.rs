@@ -603,6 +603,25 @@ impl Line {
         is_right
     }
 
+    /// Whether all its numbers have a meaning, even if something else is wrong: someone may be writing it.
+    pub(super) fn can_be_drawn(&self) -> bool {
+        let mut is_right = true;
+        self.check(&mut |(key, _), kind| {
+            let is_drawn = matches!(
+                kind,
+                ProblemKind::Video(
+                    Mistake::Backwards
+                        | Mistake::KeyOutside
+                        | Mistake::TwoPaths
+                        | Mistake::Empty
+                        | Mistake::Missing("{box}")
+                )
+            );
+            is_right &= key == "text" || is_drawn;
+        });
+        is_right
+    }
+
     /// Tells what is wrong, and where: a key of the file, and its number when there are several.
     pub(super) fn check(&self, tell: &mut impl FnMut((&'static str, usize), ProblemKind)) {
         let (words, wrong_tags) = Words::read(&self.text);
@@ -751,7 +770,7 @@ mod tests {
             ..line("{box}a")
         };
         assert_eq!(mistakes(&line), []);
-        assert!(line.is_right());
+        assert!(line.is_right() && line.can_be_drawn());
         assert_eq!(mistakes(&Line { shapes: vec![rect()], ..self::line("") }), [], "a drawing without words");
         assert_eq!(mistakes(&self::line("{box #fff}")), []);
     }
