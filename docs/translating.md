@@ -71,11 +71,11 @@ To draw a picture yourself, choose it there and click **Save as a PNG**. Draw yo
 3. Drag the ends of the line along the sound. They stop at the images, at the other lines, and where a sound starts.
 4. Click **Next**, or press Enter, for the line after.
 
-**Style** changes the size, the colors, the outline, the background and the fades. **Place** puts the text in one of nine places of the screen and turns it. You can also drag the text on the video.
+**Style** changes the size, the colors, the outline, the background, the opacity, the blur and the fades. The dropper takes a color in the video. **Place** puts the text in one of nine places of the screen and turns it. You can also drag the text on the video, turn it with the handle above it, and drag the edges of its background.
 
-Click **Images** next to the times to count in images. The end is then the last image where the line shows. In the game, a line can come one image too early or too late.
+Click **Images** next to the times to count in images. The end is then the last image where the line shows.
 
-The wheel goes along the sound, and Ctrl + wheel zooms on it. The **⋯** next to the volume slows the video down, hides the wave, the spectrogram or your texts, and lists every shortcut. These are the ones you need most:
+The wheel goes along the sound. Ctrl + wheel zooms on it, or on the video. The **⋯** next to the volume slows the video down, hides the wave, the spectrogram or your texts, and lists every shortcut. These are the ones you need most:
 
 | Key | What it does |
 |---|---|
@@ -87,6 +87,25 @@ The wheel goes along the sound, and Ctrl + wheel zooms on it. The **⋯** next t
 | Ctrl + K | Cuts the line in two at this image |
 | Ctrl + D | Copies the line |
 | Ctrl + Delete | Deletes it |
+
+### Words on a screen, a sheet or a sign
+
+Some videos have words on a phone or a paper, which can move. Your line can cover them and move with them:
+
+1. Write the line and drag its ends. Then stop at an image where the surface is clear, and place the text there.
+2. Hide the words of the picture with a background, or click **Draw**: it adds rectangles, ovals, strokes and free shapes under your text.
+3. In **Place**, click **Track a surface** and drag a frame over it. Put the four corners on those of the surface, then click **Track**.
+4. When the surface gets lost, the page goes to that image. Put the corners back there and click **Track again**. You can correct any other image in the same way.
+
+**Track a point** is for something small, such as a corner or a letter. For a surface that moves in a straight line, skip **Track**: put the corners on two images, and the program goes from one to the other.
+
+To place a corner well, make the video larger with Ctrl + wheel, then drag it with the middle button of the mouse.
+
+The ◇ next to a setting is for what changes during the line. It keeps the value of this image, and the setting goes little by little from one ◆ to the next. Drag them along the sound to move them.
+
+In the game, a line can come one image too early or too late. **As in the game**, in the **⋯** next to the volume, shows both. Look at them where your line covers words that move fast.
+
+### Before you share them
 
 The videos are those of your game. In the English and Chinese versions, some already have subtitles, which are part of the picture: put your lines somewhere else, or give them a background. In the **⋯** menu of a line, **Versions of the game** chooses who sees it.
 

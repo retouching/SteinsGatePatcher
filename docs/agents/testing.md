@@ -15,7 +15,7 @@ The tests that need the game find it like the program does, or in `$STEINSGATE_D
 
 The lines of the videos are tested without the game: `videos/game/machine.rs` runs the instructions that are around a video, on small scripts that have the ones of the game. The tests compare what the backgrounds show at each picture with the table, whatever the sound, the rate of the pictures and the player do, then the plates with what `Show` draws. `the_scripts_of_the_game_play_the_videos_where_they_should` puts a line in each video of the installed game: run it on the four versions after a change in `sites.rs`. What the real game does with it can only be seen by playing.
 
-`testing.rs` makes a very small game (one scene, one font, a few pictures) for the tests of both crates. `game_with_a_phone` adds mails, words of the glossary, a page of the forums, the messages of the system and an official launcher. `game_with_videos` adds two videos, one of them with a sound: each picture is brighter than the one before, so `brightness_of_a_picture` tells which one is shown. The scene plays both. `put_squares_in_a_video` replaces one by squares that move to the left, for what follows something. It is behind the feature `testing`, which also adds the picture `system/SIGN` to the table of the captions.
+`testing.rs` makes a very small game (one scene, one font, a few pictures) for the tests of both crates. `game_with_a_phone` adds mails, words of the glossary, a page of the forums, the messages of the system and an official launcher. `game_with_videos` adds two videos, one of them with a sound: each picture is brighter than the one before, so `brightness_of_a_picture` tells which one is shown. The scene plays both. `put_squares_in_a_video` replaces one by squares that move to the left, for what follows something, and `put_squares_until` takes them away from a picture on. It is behind the feature `testing`, which also adds the picture `system/SIGN` to the table of the captions.
 
 The window is tested with egui_kittest: `Bench` opens it on the small game, finds the buttons by their accessible name and clicks them. A text that is only painted has no such name.
 
@@ -25,7 +25,7 @@ The window is tested with egui_kittest: `Bench` opens it on the small game, find
 | `files` | A file, its draft and the game when their texts are not the same |
 | `studio` | The studio when a folder moves, a disk refuses, or someone else writes |
 | `drawings` | The drawings that replace a picture of the game, none of which is ever lost |
-| `videos` | The page of the videos: playback, lines, style, place, what is dragged on the picture, and files that change outside. `videos/sound` drags the lines along the sound |
+| `videos` | The page of the videos: playback, lines, style, place, what is dragged on the picture, and files that change outside. `videos/sound` drags the lines along the sound, `videos/draw`, `videos/follow`, `videos/keys` and `videos/zoom` use the tools. `videos/settings` fails when a setting of the engine has no control in the page |
 | `buttons` | One look for all the buttons, on each page, in each dialog, in both languages and in narrow windows |
 | `sizes` | Words that are whole and that nothing covers, from the smallest window to a large screen |
 | `keyboard` | Tab, the arrows, Escape and the menus, without a mouse |

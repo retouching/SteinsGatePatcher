@@ -267,14 +267,22 @@ The bright orange belongs to the tubes, the bars, what is translated or installe
 | `page`, `line` | The picture and the heights of what is under it, then the line that is open: its times, its text, its buttons |
 | `bar`, `options`, `hearing` | The playback with its keys, what shows and how fast, the volume and the output |
 | `panel`, `style`, `place` | What **Style** and **Place** open |
-| `screen` | The words on the picture, which someone drags and turns |
+| `keys` | What a line does at one image: the diamonds next to the settings, and which keys a change goes to |
+| `screen` | The words on the picture, which someone drags and turns, and the edges of their box |
+| `draw`, `follow` | The tools that take the place of the line under the picture: the shapes, then the point or the surface that a line follows |
+| `pick` | The dropper |
+| `frame`, `zoom` | Where the screen of the game is on the window, and the part of it that shows |
 | `timeline` | The sound along the lines: moments, images, zoom, and what the mouse holds there |
 | `reel`, `edit` | The changes of the lines |
 | `overlay`, `sound`, `strip`, `scout` | What threads draw or read: the lines over the picture, the sound, the images one by one, the length and the thumbnail of each video |
 | `worker` | A thread that does what it was asked last |
 
 - Every change goes through `Studio::change_lines`, with what it is about: those that follow each other about the same thing are undone together. The ends of a line that someone moves go to the start of an image
-- A line changes its text with `Line::set_look`, `set_pos` and the others, which write the tags. What the page has no control for, such as `track`, `surface`, `keys` or the shapes, shows and stays as it is
+- A line changes its text with `Line::set_look`, `set_pos` and the others, which write the tags. `videos/settings` in the tests has the control of each setting: a new one needs its own
+- A setting changes for the whole line until it has a key at an image. Then it changes at the image that shows, and gets a key there. `Studio::give` decides it for the panels, the mouse and the arrows alike
+- `Videos::mode` is the tool that someone uses, for one line: another line closes it. While one is there, the picture has the keyboard when nothing else does
+- A search goes on in a thread with a film of its own, and its answer is one change. It is dropped with its tool. `Way::Usual` keeps what is on the side of the start when someone corrects another image
+- `Frame` has all of the screen, larger than the picture when someone looks closely, and what shows of it. The lines are drawn for the part that shows, so they stay sharp
 - The sound comes second by second, and only what shows is drawn: `Trace` asks for tiles of ten seconds of the spectrum. In a page that is too low, the sound gives its place to the picture
 - `Strip` draws small images with a film of its own. It starts from the pictures that the player keeps (`Player::shelf`)
 - `Language::shortcuts_of_the_videos` lists the keys by hand: change it with them
