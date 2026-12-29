@@ -220,6 +220,11 @@ impl Project {
         &self.folder
     }
 
+    /// The fonts that the translation adds.
+    pub fn fonts(&self) -> &Fonts {
+        &self.others.fonts
+    }
+
     /// The game that the texts come from.
     pub fn game(&self) -> &Game {
         &self.game
