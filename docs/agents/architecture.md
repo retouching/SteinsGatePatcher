@@ -95,6 +95,7 @@ A picture with translated words is the official one with a few parts in the plac
 ### Lines of the videos
 
 A video has one file, `videos/<name>.toml`, for all the versions of the game. The documentation of `videos.rs` has its format. Times are in seconds and places on a screen of 1920 × 1080, because the number of images and their size change from one version to another.
+A video has one file, `videos/<name>.toml`, for all the versions of the game. The documentation of `videos.rs` has its format. Times are in seconds and places on a screen of 1920 × 1080, because the number of images and their size change from one version to another. The agents are the only ones that use this module.
 
 | Submodule | Role |
 |---|---|
@@ -109,17 +110,17 @@ A video has one file, `videos/<name>.toml`, for all the versions of the game. Th
 | `ink`, `draw` | Fills the outlines, blurs, and lays everything on an image |
 | `game` | Shows the lines in the game. See [below](#lines-in-the-game) |
 
-`Video::read` never fails. What it cannot read is a problem of its line, with its row, and stays in the file until someone changes this key. A region with a mistake of syntax cannot be written: `text` answers `Error::BadText`. `save` writes nothing when the file is not the one that was read.
+`Video::read` never fails. What it cannot read is a problem of its line, with its row, and stays in the file until someone changes this key. A region with a mistake of syntax cannot be written: `text` answers `Error::BadText`. `save` writes nothing when the file is not the one that was read. `Line::read` and `Line::written` do the same for a line alone, without a file: there, a setting that nobody knows is a mistake.
 
 `in_game` has the lines that a version of the game shows: accepted, made for this version, without any problem. `in_studio` also has those to review, and those with a problem when their numbers can be drawn. Both give a `Show`, which is the only one that decides what is seen:
 
-- `draw`: the whole image at a time, in any size. The shapes and the boxes of all the lines are under the words of all of them
+- `draw`: the whole image at a time, in any size. The shapes and the boxes of all the lines are under the words of all of them. `draw_in` draws a part of the screen, larger
 - `spots`: the corners of each text, box and shape. `on_screen` and `in_line` take a point from the file to the screen, and back
 - `pieces`: the video cut where something appears, leaves, or starts to change in another way. In a piece, a part is `Still`, `Glides` when one drawing is enough, moved or more transparent, or is `Redrawn` at each step. `draw_part` makes these drawings
 
 A fade is only for the words, unless the line has `fade_box`: a box that covers something in the video must stay opaque. The words on a surface are drawn flat, blurred, then put on it. Their box stays sharp, and is wider by 1.5 times the blur. Without blur, the outlines go straight to their place on the image.
 
-`follow_point` and `follow_surface` put the image where the search starts on each of the others, as blurred as it, from a large blur to a small one, on 640 × 360 pixels. They get the images from `Images`, in gray and in an order that a video can be read in: forward from the start, then backward by groups of 64. The answer has the rows of the `path`, the quality of each image, and why the search ended on each side; `renew` puts the rows in a line, and keeps the side that was not searched when it starts again from a correction.
+`follow_point` and `follow_surface` put the image where the search starts on each of the others, as blurred as it, from a large blur to a small one, on 640 × 360 pixels. They get the images from `Images`, in gray and in an order that a video can be read in: forward from the start, then backward by groups of 64. The answer has the rows of the `path`, the quality of each image, and why the search ended on each side; `renew` puts the rows in a line, and keeps the side that was not searched when it starts again from a correction. `Surface::correct` puts the corners by hand on one image. Between two of these images, or one of them and the start, the correction changes little by little.
 
 The four pixels around a drawing have its color without any opacity. The game mixes the pixels when it enlarges an image, and the edges would get gray.
 
@@ -152,7 +153,7 @@ The game has no text above its videos, but it has backgrounds. `GameLines::read`
 | `decoder` | The planes of a picture, from its packet and the picture before |
 | `plain` | The same rules without any speed. The tests compare `decoder` with it |
 | `pixels` | From the planes to RGBA |
-| `film` | One picture after the other, or one alone, or a thumbnail |
+| `film` | One picture after the other, or one alone, or a thumbnail. Also the `Images` of a search, which goes backward: it keeps a `Still` every 64 pictures |
 | `sound`, `samples` | The packets of the sound, and all of them in memory |
 | `maker` | Small videos for the tests |
 
@@ -381,11 +382,16 @@ Two commands work without a window, in the language of the settings:
 
 - `mcp.rs`: the protocol, the instructions that an agent reads first (2,048 bytes at most), the open translation
 - `mcp/tools.rs`: the table of the tools. The JSON schema and the checks of the arguments come from it
-- `mcp/texts.rs`, `mcp/pictures.rs`, `mcp/translation.rs`: the tools. The texts of one screen are on one picture, with a frame around those that the agent asks for
+- `mcp/texts.rs`, `mcp/pictures.rs`, `mcp/translation.rs`, `mcp/videos.rs`: the tools. The texts of one screen are on one picture, with a frame around those that the agent asks for
+- `mcp/videos/lines.rs`: the lines of a video as JSON. It has no list of the settings: a line goes through its TOML, so a new setting of `Line` is there at once
+- `mcp/videos/sheet.rs`: the images of a video with their lines, a grid, and the colors of the video
+- `mcp/videos/track.rs`: follows a point or a surface for a line, or puts its corners by hand
 
 Each call reads the files again before its work and saves before its answer. The answers are in English, and the pictures are JPEG files. A mistake of the agent is an answer with `isError` that says what to do.
 
-The tool `guide` answers with `docs/texts.md`, which is part of the program.
+The numbers of the lines of a video are those that the agent read last. When someone else changed the file since, nothing is written, and the answer has the lines as they are now. The images are counted from 0 in the file for a screen of 720 lines, as in the studio: the other one can be ahead by a picture.
+
+The tool `guide` answers with `docs/texts.md`, which is part of the program, or with `mcp/videos.md` for the lines of the videos.
 
 ## Several programs at once
 
