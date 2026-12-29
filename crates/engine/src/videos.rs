@@ -89,7 +89,9 @@ use file::{Issue, Source};
 
 pub use file::KEYS;
 pub(crate) use game::{GameLines, SILENCE, has_room, silence};
-pub use line::{Color, Form, Key, LARGEST_BLUR, Line, Row, SIZES, Shape, ShapeKey, Surface, Track};
+pub use line::{
+    Color, FAR, Form, Key, LARGEST_ANGLE, LARGEST_BLUR, Line, MOST_POINTS, Row, SIZES, Shape, ShapeKey, Surface, Track,
+};
 pub use setting::{Aspect, Setting};
 pub use show::{Change, Layer, Part, Piece, SCREEN, Show, Spot, Step, What};
 pub use style::Look;
@@ -318,31 +320,38 @@ impl Video {
     /// Everything that someone has to look at, with the number of the line where it is. `end` is the length of the
     /// video, when it is known. The rows are those of the file as it was read.
     pub fn problems(&self, end: Option<Time>, fonts: &Fonts) -> Vec<(Option<usize>, Problem)> {
-        let file = Self::path_of(&self.name);
-        let problem = |line: usize, kind: ProblemKind| Problem { file: file.clone(), line, kind };
-        let mut found: Vec<_> =
-            self.issues.iter().map(|issue| (None, problem(issue.row, issue.kind.clone()))).collect();
-        for (number, entry) in self.entries.iter().enumerate() {
-            let first = found.len();
-            found.extend(entry.issues.iter().map(|issue| (Some(number), problem(issue.row, issue.kind.clone()))));
-            let origin = entry.origin.as_ref().map(|origin| origin.number);
-            let mut tell = |(key, at): (&'static str, usize), kind: ProblemKind| {
-                // What cannot be read has no value to look at, or to compare the end with.
-                let is_compared = kind == ProblemKind::Video(Mistake::Backwards);
-                let is_unread = |issue: &Issue| issue.key == key || is_compared && issue.key == "from";
-                if !entry.issues.iter().any(is_unread) {
-                    let row = origin.map_or(0, |origin| self.source.row_of(origin, key, at));
-                    found.push((Some(number), problem(row, kind)));
-                }
-            };
-            entry.line.check(&mut tell);
-            show::check(&entry.line, self.place(), fonts, &mut tell);
-            if end.is_some_and(|end| entry.line.to.seconds() > end.seconds() + TOLERANCE) {
-                tell(("to", 0), ProblemKind::Video(Mistake::AfterTheEnd));
+        let all = self.issues.iter().map(|issue| (None, self.problem(issue.row, issue.kind.clone())));
+        let lines = (0..self.len()).flat_map(|number| {
+            self.problems_of(number, end, fonts).into_iter().map(move |found| (Some(number), found))
+        });
+        all.chain(lines).collect()
+    }
+
+    /// The same for one of the lines. They say nothing about each other.
+    pub fn problems_of(&self, number: usize, end: Option<Time>, fonts: &Fonts) -> Vec<Problem> {
+        let entry = &self.entries[number];
+        let mut found: Vec<_> = entry.issues.iter().map(|issue| self.problem(issue.row, issue.kind.clone())).collect();
+        let origin = entry.origin.as_ref().map(|origin| origin.number);
+        let mut tell = |(key, at): (&'static str, usize), kind: ProblemKind| {
+            // What cannot be read has no value to look at, or to compare the end with.
+            let is_compared = kind == ProblemKind::Video(Mistake::Backwards);
+            let is_unread = |issue: &Issue| issue.key == key || is_compared && issue.key == "from";
+            if !entry.issues.iter().any(is_unread) {
+                let row = origin.map_or(0, |origin| self.source.row_of(origin, key, at));
+                found.push(self.problem(row, kind));
             }
-            found[first..].sort_by_key(|(_, problem)| problem.line);
+        };
+        entry.line.check(&mut tell);
+        show::check(&entry.line, self.place(), fonts, &mut tell);
+        if end.is_some_and(|end| entry.line.to.seconds() > end.seconds() + TOLERANCE) {
+            tell(("to", 0), ProblemKind::Video(Mistake::AfterTheEnd));
         }
+        found.sort_by_key(|problem| problem.line);
         found
+    }
+
+    fn problem(&self, line: usize, kind: ProblemKind) -> Problem {
+        Problem { file: Self::path_of(&self.name), line, kind }
     }
 
     /// Where a line starts in the file as it was read, or 0.

@@ -10,13 +10,13 @@ use crate::image::Pixel;
 use crate::report::ProblemKind;
 
 /// How far from the screen something can be.
-const FAR: f64 = 10_000.0;
+pub const FAR: f64 = 10_000.0;
 /// No shape drawn by hand has as many points.
-const MOST_POINTS: usize = 1000;
+pub const MOST_POINTS: usize = 1000;
 /// Sizes of the letters.
 pub const SIZES: std::ops::RangeInclusive<f64> = 4.0..=600.0;
 /// Ten turns.
-const LARGEST_ANGLE: f64 = 3600.0;
+pub const LARGEST_ANGLE: f64 = 3600.0;
 pub const LARGEST_BLUR: f64 = 100.0;
 
 #[derive(Debug, Clone, Default, PartialEq)]
