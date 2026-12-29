@@ -54,11 +54,6 @@ pub struct Region {
 }
 
 impl Source {
-    /// Whether a file is still as it was read.
-    pub fn is(&self, data: &[u8]) -> bool {
-        self.data == data
-    }
-
     /// The row of a key of a line.
     pub fn row_of(&self, region: usize, key: &str, at: usize) -> usize {
         let rows = &self.regions[region].rows;
@@ -107,6 +102,7 @@ fn read_as(name: &str, data: &[u8], is_strict: bool) -> Video {
     let mut video = Video {
         name: name.to_lowercase(),
         source: Source { data: data.to_vec(), ..Source::default() },
+        there: None,
         issues: Vec::new(),
         place: None,
         entries: Vec::new(),

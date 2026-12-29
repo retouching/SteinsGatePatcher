@@ -67,6 +67,7 @@ mod file;
 mod game;
 mod ink;
 mod line;
+mod merge;
 mod plane;
 mod show;
 mod track;
@@ -184,6 +185,8 @@ pub struct Video {
     name: String,
     /// The file as it was read.
     source: Source,
+    /// What the file has, when it is not that: the lines are back to what they were at another time.
+    there: Option<Vec<u8>>,
     /// What cannot be read outside of the lines.
     issues: Vec<Issue>,
     place: Option<[f64; 2]>,
@@ -234,6 +237,11 @@ impl Video {
     pub fn set_place(&mut self, place: [f64; 2]) {
         self.place = Some(place.map(line::hundredth));
         self.issues.retain(|issue| issue.key != file::PLACE);
+    }
+
+    /// The row that stops the lines from being changed: the file has something else where they are.
+    pub fn broken(&self) -> Option<usize> {
+        self.source.broken
     }
 
     pub fn len(&self) -> usize {
@@ -349,26 +357,59 @@ impl Video {
         Show::new(self.place(), self.lines().enumerate().filter(|(_, line)| line.is_for(edition)), fonts)
     }
 
+    /// Whether something is not as in the file.
+    pub fn is_changed(&self) -> bool {
+        self.there.is_some() || write::is_changed(self)
+    }
+
+    /// Goes back to what the lines were at another time. The file that is there is still the one that was read last.
+    pub fn go_back(&mut self, former: &Self) -> Result<()> {
+        let text = former.text()?.unwrap_or_default();
+        let there = self.there.take().unwrap_or_else(|| std::mem::take(&mut self.source.data));
+        let there = Some(there).filter(|there| there != text.as_bytes());
+        // Where the words go is not in a file that has nothing else to say.
+        *self = Self { there, place: former.place, ..Self::read(&self.name, text.as_bytes()) };
+        Ok(())
+    }
+
     /// The file with what changed since it was read, or nothing when it has no reason to be there any more: no line,
     /// and nothing that someone else wrote.
     pub fn text(&self) -> Result<Option<String>> {
         write::write(self)
     }
 
+    /// Reads the file again if someone else changed it. What changed here stays: it wins over the file for the same line,
+    /// and nothing is lost. Says whether something was read.
+    pub fn refresh(&mut self, folder: &Path) -> Result<bool> {
+        let data = self.file(folder)?;
+        if self.is_there(&data) {
+            return Ok(false);
+        }
+        let theirs = Self::read(&self.name, &data);
+        *self = if self.is_changed() {
+            let merged = merge::merge(&Self::read(&self.name, self.there()), self, theirs);
+            // What cannot be written later is not taken.
+            merged.text()?;
+            merged
+        } else {
+            theirs
+        };
+        Ok(true)
+    }
+
     /// Writes the file, or takes it away. Says no when it is not the one that was read any more: someone else changed
     /// it, and nothing is written.
     pub fn save(&mut self, folder: &Path) -> Result<bool> {
-        if !write::is_changed(self) {
+        if !self.is_changed() {
             return Ok(true);
         }
-        let path = folder.join(Self::path_of(&self.name));
-        let there = match fs::read(&path) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
-            data => data.at(&path)?,
-        };
-        if !self.source.is(&there) {
+        // Without its folder, the translation was moved or deleted. A part of it must not come back.
+        fs::metadata(folder).at(folder)?;
+        let there = self.file(folder)?;
+        if !self.is_there(&there) {
             return Ok(false);
         }
+        let path = folder.join(Self::path_of(&self.name));
         let Some(text) = self.text()? else {
             if !there.is_empty() {
                 fs::remove_file(&path).at(&path)?;
@@ -384,6 +425,24 @@ impl Video {
         }
         *self = Self::read(&self.name, text.as_bytes());
         Ok(true)
+    }
+
+    /// What the file has now.
+    fn file(&self, folder: &Path) -> Result<Vec<u8>> {
+        let path = folder.join(Self::path_of(&self.name));
+        match fs::read(&path) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+            data => data.at(&path),
+        }
+    }
+
+    /// What the file had the last time that it was read or written.
+    fn there(&self) -> &[u8] {
+        self.there.as_ref().unwrap_or(&self.source.data)
+    }
+
+    fn is_there(&self, data: &[u8]) -> bool {
+        self.there() == data
     }
 
     /// What stops the file from being written.
@@ -515,6 +574,47 @@ mod tests {
         assert!(video.save(&folder.path).unwrap());
         assert!(folder.path.join("videos/a.toml").exists());
         assert_eq!(fs::read_dir(folder.path.join("videos")).unwrap().count(), 2, "no draft is left");
+    }
+
+    #[test]
+    fn goes_back_after_the_file_was_written() {
+        let folder = Folder::temporary();
+        let path = folder.path.join("videos/a.toml");
+        let first = b"# top\n\n# about it\n[[line]] # one\nfrom = 1\nto = 2\ntext = \"One\"\n";
+        fs::create_dir(folder.path.join("videos")).unwrap();
+        fs::write(&path, first).unwrap();
+        let mut video = Video::new("a");
+        assert!(video.refresh(&folder.path).unwrap() && !video.refresh(&folder.path).unwrap());
+        let former = video.clone();
+        video.remove(0);
+        video.add(line(5.0, 6.0, "Two"));
+        let later = video.clone();
+        assert!(video.save(&folder.path).unwrap() && !video.is_changed());
+
+        video.go_back(&former).unwrap();
+        assert!(video.is_changed() && video.line(0).text == "One");
+        assert!(video.save(&folder.path).unwrap());
+        assert_eq!(fs::read(&path).unwrap(), first, "with its comments");
+        video.go_back(&later).unwrap();
+        video.go_back(&former).unwrap();
+        assert!(!video.is_changed(), "it is what the file says");
+
+        // Someone else wrote meanwhile: both changes stay.
+        video.go_back(&later).unwrap();
+        fs::write(&path, [&first[..], b"[[line]]\nfrom = 8\nto = 9\ntext = \"Mine\"\n"].concat()).unwrap();
+        assert!(!video.save(&folder.path).unwrap());
+        assert!(video.refresh(&folder.path).unwrap() && video.is_changed());
+        let texts: Vec<_> = video.lines().map(|line| line.text.as_str()).collect();
+        assert_eq!(texts, ["Two", "Mine"]);
+        assert!(video.save(&folder.path).unwrap());
+
+        // A file that cannot be read any more does not take away what was not written.
+        video.set(0, line(5.0, 7.0, "Two"));
+        fs::write(&path, b"line = 3\n").unwrap();
+        assert!(video.refresh(&folder.path).is_err() && video.len() == 2 && video.is_changed());
+        // Neither does a folder that went away, and nothing brings it back.
+        fs::remove_dir_all(&folder.path).unwrap();
+        assert!(video.save(&folder.path).is_err() && !folder.path.exists());
     }
 
     /// Files that someone damaged in all kinds of ways.
