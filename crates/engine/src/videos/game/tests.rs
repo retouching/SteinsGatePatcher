@@ -638,6 +638,8 @@ fn a_translation_can_have_nothing_but_lines() {
     let mut sounds = Archive::open(&bench.game.archive("se")).unwrap();
     assert_eq!(sounds.read(SILENCE).unwrap(), silence());
     assert_eq!(sounds.read(SILENCE + 1).unwrap(), b"a sound");
+    // Wine does not replace a file that is open.
+    drop((backgrounds, sounds));
 
     // The scene plays both videos.
     let scene = bench.parts("SG00_01.SCX");

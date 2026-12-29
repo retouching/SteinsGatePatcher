@@ -79,7 +79,7 @@ mod tests {
     #[test]
     fn starts_like_the_official_launcher() {
         let command = command(Path::new("/game"));
-        assert_eq!(command.get_program(), "/game/Game.exe");
+        assert_eq!(Path::new(command.get_program()), Path::new("/game/Game.exe"));
         assert_eq!(command.get_args().collect::<Vec<_>>(), ["mages_sgate"]);
         assert_eq!(command.get_current_dir(), Some(Path::new("/game")));
     }
