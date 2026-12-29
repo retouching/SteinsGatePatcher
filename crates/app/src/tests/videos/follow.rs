@@ -42,8 +42,7 @@ pub(super) fn corners(window: &Harness<'_, App>, image: u32) -> [[f64; 2]; 4] {
 
 /// Where the point is at an image.
 pub(super) fn point(window: &Harness<'_, App>, image: u32) -> [f64; 2] {
-    let [x, y, _] = Row::between(&line(window).track.unwrap().path, Time::of_image(image, RATE));
-    [x, y]
+    Row::between(&line(window).track.unwrap().path, Time::of_image(image, RATE))
 }
 
 /// Whether two places are the same, give or take what the mouse cannot do on this window.
@@ -214,14 +213,9 @@ fn a_line_follows_a_point() {
     wait_for_the_search(&mut window);
     window.get_by_label("Image 20 · start");
     let track = line(&window).track.unwrap();
-    let at = |track: &Track, image: u32| {
-        let [x, y, _] = Row::between(&track.path, Time::of_image(image, RATE));
-        [x, y]
-    };
+    let at = |track: &Track, image: u32| Row::between(&track.path, Time::of_image(image, RATE));
     is_close(at(&track, 20), [500.0, 500.0], 4.0);
     is_close(at(&track, 39), [395.0, 500.0], 5.0);
-    assert!(!track.turn);
-    click(&mut window, "Turn with the point");
     // A click on another image goes on from there, on its side only.
     go_to(&mut window, 30);
     let place = on_the_picture(&window, 800.0, 500.0);
@@ -230,7 +224,6 @@ fn a_line_follows_a_point() {
     let after = line(&window).track.unwrap();
     is_close(at(&after, 30), [800.0, 500.0], 4.0);
     assert_eq!(at(&after, 25), at(&track, 25));
-    assert!(after.turn);
     click(&mut window, "Previous image placed by hand");
     assert_eq!(image(&mut window), 20);
     press(&mut window, &[Key::Enter]);

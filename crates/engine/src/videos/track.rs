@@ -121,21 +121,18 @@ impl Span {
     }
 }
 
-/// Follows a point of the screen. The rows have its place, and how much it turned since the start.
+/// Follows a point of the screen. The rows have its place.
 pub fn follow_point(
     images: &mut impl Images,
     span: Span,
     place: [f64; 2],
     progress: &Progress,
-) -> Result<Followed<3>, Refusal> {
+) -> Result<Followed<2>, Refusal> {
     /// Half of the side of the square that is followed around the point.
     const AROUND: f64 = 72.0;
     let [x, y] = place;
     let around = corners([x - AROUND, y - AROUND, x + AROUND, y + AROUND]);
-    follow(images, span, &around, true, progress, |_, corners, place| {
-        let [a, _, c, _] = corners;
-        [(a[0] + c[0]) / 2.0, (a[1] + c[1]) / 2.0, place.angle.to_degrees()]
-    })
+    follow(images, span, &around, true, progress, |_, [a, _, c, _], _| [(a[0] + c[0]) / 2.0, (a[1] + c[1]) / 2.0])
 }
 
 /// Follows what is between four corners of the screen: top left, top right, bottom right, bottom left. The rows have
@@ -162,17 +159,12 @@ impl<const N: usize> Followed<N> {
 impl Track {
     /// Puts what was found in the path, which is empty for a new track. The side of the start that was not searched
     /// stays as it was.
-    pub fn renew(&mut self, found: &Followed<3>) {
-        let turned = if self.path.is_empty() {
+    pub fn renew(&mut self, found: &Followed<2>) {
+        if self.path.is_empty() {
             self.start = found.start;
-            0.0
-        } else {
-            Row::between(&self.path, found.start)[2]
-        };
+        }
         self.path.retain(|row| found.leaves(row.at));
-        let rows =
-            found.path.iter().map(|&Row { at, values: [x, y, angle] }| Row { at, values: [x, y, angle + turned] });
-        self.path.extend(rows);
+        self.path.extend(&found.path);
         self.path.sort_by_key(|row| row.at);
     }
 }

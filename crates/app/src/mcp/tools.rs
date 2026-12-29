@@ -344,7 +344,6 @@ pub const TOOLS: &[Tool] = &[
                 Kind::Choice(videos::SIDES),
                 "The images to search, before or after this one. The default is both.",
             ),
-            optional("turn", Kind::Flag, "true turns the line with the point."),
             optional(
                 "by_hand",
                 Kind::Flag,

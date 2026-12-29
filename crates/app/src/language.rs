@@ -329,8 +329,8 @@ texts! {
     white: "White", "Blanc";
     none: "None", "Aucun";
     place: "Place", "Place";
-    place_help: "Where the text is on the screen, and how it leans.",
-        "Où est le texte sur l’écran, et comment il penche.";
+    place_help: "Where the text is on the screen, and what it follows.",
+        "Où est le texte sur l’écran, et ce qu’il suit.";
     like_the_line_before: "Same as the line before", "Comme la ligne d’avant";
     first_line: "This is the first line.", "C’est la première ligne.";
     same_place: "The line is already at the same place.", "La ligne est déjà à la même place.";
@@ -338,18 +338,12 @@ texts! {
     place_for_all_help: "The lines without a {pos} tag all go there.", "Les lignes sans balise {pos} y vont toutes.";
     already_there: "The line is already at the usual place of the video.",
         "La ligne est déjà à la place habituelle de la vidéo.";
-    angle: "Angle", "Angle";
-    first_angle: "Angle at the start", "Angle au début";
-    first_angle_help: "↑ ↓: 1 degree\nWith Shift: 10", "↑ ↓\u{a0}: 1 degré\nAvec Maj\u{a0}: 10";
-    last_angle: "Angle at the end", "Angle à la fin";
-    last_angle_help: "If it is not the same, the text turns during the line.",
-        "S’il est différent, le texte tourne pendant la ligne.";
     draw: "Draw", "Dessin";
     draw_help: "Draws on the video, for example to cover a text of the picture.",
         "Dessine sur la vidéo, par exemple pour couvrir un texte de l’image.";
     tool: "Tool", "Outil";
     choose_a_shape: "Choose", "Choisir";
-    choose_a_shape_help: "To move a shape, turn it or change its size.", "Pour déplacer une forme, la tourner ou changer sa taille.";
+    choose_a_shape_help: "To move a shape or change its size.", "Pour déplacer une forme ou changer sa taille.";
     rectangle: "Rectangle", "Rectangle";
     rectangle_help: "With Shift: a square.", "Avec Maj\u{a0}: un carré.";
     oval: "Oval", "Ovale";
@@ -364,8 +358,8 @@ texts! {
     dimensions: "Size", "Taille";
     points: "Points", "Points";
     numbers: "Numbers", "Nombres";
-    numbers_help: "Place, size and angle of the shape, to the hundredth.\nEach of them can change during the line.",
-        "Place, taille et angle de la forme, au centième.\nChacun peut changer pendant la ligne.";
+    numbers_help: "Place and size of the shape, to the hundredth.\nEach of them can change during the line.",
+        "Place et taille de la forme, au centième.\nChacune peut changer pendant la ligne.";
     number_help: "↑ ↓: 1\nWith Shift: 10", "↑ ↓\u{a0}: 1\nAvec Maj\u{a0}: 10";
     written_color: "Written color", "Couleur écrite";
     written_color_help: "In the form #rrggbb.", "Sous la forme #rrvvbb.";
@@ -422,8 +416,6 @@ texts! {
         "Ce que vous corrigez à d’autres images ne bouge plus celle-ci.";
     blur_of_the_surface: "Blurred like the video", "Flou comme la vidéo";
     blur_of_the_surface_help: "The text gets blurred when the surface does.", "Le texte devient flou quand la surface l’est.";
-    turn_with_the_point: "Turn with the point", "Tourner avec le point";
-    turn: "Turn", "Tourner";
     start_of_the_path: "start", "départ";
     corrected: "corrected", "corrigée";
     lost: "lost", "perdue";
@@ -993,7 +985,7 @@ impl Language {
 
     /// What someone presses in the page of a video, and what it does.
     pub fn shortcuts_of_the_videos(self) -> impl Iterator<Item = [String; 2]> {
-        const LIST: [[[&str; 2]; 2]; 20] = [
+        const LIST: [[[&str; 2]; 2]; 19] = [
             [
                 ["Space", "Espace"],
                 ["Play or pause. In the text: Ctrl+Space", "Lecture ou pause. Dans le texte : Ctrl+Espace"],
@@ -1043,10 +1035,6 @@ impl Language {
                     "What you drag goes anywhere, without guides",
                     "Ce que vous faites glisser va n’importe où, sans repères",
                 ],
-            ],
-            [
-                ["Shift held down", "Maj maintenue"],
-                ["The text turns by 15 degrees", "Le texte tourne de 15 en 15 degrés"],
             ],
             [["Ctrl+wheel", "Ctrl+molette"], ["Zoom on the video, or on the sound", "Zoom de la vidéo, ou du son"]],
             [
@@ -1124,10 +1112,6 @@ impl Language {
         text.trim().replace(',', ".").parse().ok().filter(|value: &f64| value.is_finite())
     }
 
-    pub fn degrees(self, angle: f64) -> String {
-        self.decimal(angle) + "°"
-    }
-
     /// A place on the screen of the game, in pixels.
     pub fn coordinates(self, [x, y]: [f64; 2]) -> String {
         format!("{x:.0}, {y:.0}")
@@ -1167,7 +1151,6 @@ impl Language {
             (videos::Aspect::Place, _) => ["Y of the shape", "Y de la forme"],
             (videos::Aspect::Size, 0) => ["Width of the shape", "Largeur de la forme"],
             (videos::Aspect::Size, _) => ["Height of the shape", "Hauteur de la forme"],
-            (videos::Aspect::Angle, _) => ["Angle of the shape", "Angle de la forme"],
             (videos::Aspect::Opacity, _) => ["Opacity of the shape", "Opacité de la forme"],
             (videos::Aspect::Color, _) => ["Color of the shape", "Couleur de la forme"],
             (videos::Aspect::Points, _) => ["Points of the shape", "Points de la forme"],

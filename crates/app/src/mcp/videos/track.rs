@@ -68,9 +68,7 @@ pub fn track_video(server: &mut Server, arguments: &Arguments) -> Answer {
             if line.surface.take().is_some() {
                 out += "The line does not follow its surface any more: it cannot follow both.\n";
             }
-            let track = line.track.get_or_insert_with(Track::default);
-            track.renew(&found);
-            track.turn = arguments.flag("turn");
+            line.track.get_or_insert_with(Track::default).renew(&found);
             tell(&mut out, &found, span, reel);
         }
         _ => return Err("track_video needs `point` or `corners`, and not both.".into()),
@@ -180,10 +178,9 @@ fn tell<const N: usize>(out: &mut String, found: &Followed<N>, span: Span, reel:
         _ => writeln!(out),
     };
 
-    // The place of the corners, or of the point, comes first in a row.
-    let places = if N == 3 { 2 } else { 8 };
     if let Some(start) = found.path.iter().find(|row| row.at == found.start) {
-        let far = found.path.iter().flat_map(|row| row.values[..places].iter().zip(&start.values));
+        // What comes after the place of the corners in a row is the blur.
+        let far = found.path.iter().flat_map(|row| row.values.iter().zip(&start.values).take(8));
         let farthest = far.map(|(value, start)| (value - start).abs()).fold(0.0, f64::max);
         let _ = writeln!(out, "It moves by up to {farthest:.1} pixels from there.");
     }

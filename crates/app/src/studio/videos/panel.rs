@@ -175,7 +175,7 @@ impl View<'_> {
         match value(ui, area, id, [name, help], &shown).1? {
             Asked::Moved(by) => Some((now? + f64::from(by), About::Typing(id))),
             Asked::Written(text) => {
-                let number = t.read_number(text.trim().trim_end_matches(['°', '%']))?;
+                let number = t.read_number(text.trim().trim_end_matches('%'))?;
                 Some(((number * 100.0).round() / 100.0, About::Alone))
             }
         }

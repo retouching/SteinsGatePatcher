@@ -5,7 +5,6 @@
 //!
 //! - Times are in seconds, to the thousandth. A line shows for `from <= t < to`.
 //! - Places are on a screen of 1920 × 1080, to the hundredth of a pixel.
-//! - Angles are in degrees, clockwise.
 //!
 //! ```toml
 //! # Middle of the bottom of the words that have no {pos}
@@ -19,7 +18,7 @@
 //! only = ["japanese"]                 # the versions of the game that show it
 //! draw = [                            # shapes, under the words
 //!   { shape = "rect", at = [664, 470], size = [592, 84], color = "#ffffff" },
-//!   { shape = "oval", at = [100, 100], size = [80, 80], color = "#ffffff80", turn = 30 },
+//!   { shape = "oval", at = [100, 100], size = [80, 80], color = "#ffffff80" },
 //!   { shape = "pen", points = [[300, 600], [800, 700]], width = 14, color = "#ffd24a", opacity = 0.5 },
 //!   { shape = "polygon", points = [[0, 0], [50, 0], [0, 50]], color = "#000000" },
 //! ]
@@ -28,8 +27,7 @@
 //!
 //! [line.track]                        # follows a point
 //! start = 4.07                        # where the line was written is where it shows at this time
-//! turn = true                         # turns with the point
-//! path = [[4.07, 960, 540, 0]]        # time, x, y, and the angle, which can be left out
+//! path = [[4.07, 960, 540]]           # time, x, y
 //!
 //! [line.surface]                      # or follows a surface, never both
 //! start = 4.07
@@ -43,7 +41,6 @@
 //! box = [664, 470, 1256, 554]         # left, top, right and bottom
 //! pos = [960, 200]
 //! size = 60
-//! rot = 12
 //! blur = [2, 0]                       # along x and y, or one number for both
 //! draw = [{ number = 1, size = [592, 90] }]
 //! hold = true                         # nothing is completed until the next key
@@ -54,12 +51,12 @@
 //! Gaussian, in pixels of the surface as it is at `start`. A row of `fix` has a time, and what someone added by hand to
 //! the place of each corner. At `start`, nothing is added unless a row says so.
 //!
-//! In `draw`, a key only has what changes: `at`, `size`, `points`, `width`, `turn`, `opacity`, `color`. `number` says
+//! In `draw`, a key only has what changes: `at`, `size`, `points`, `width`, `opacity`, `color`. `number` says
 //! which shape it is, from 1. Before the first key that has a value, this value is already there.
 //!
 //! The words have these tags: `{size 40}`, `{color #ffd24a}`, `{b}` and `{i}`, which end with `{/size}` and so on or
-//! with the text, and for all of the line `{pos x y}`, `{rot angle}` or `{rot first last}`, `{box #000000}` and
-//! `{edge #ffffff}` or `{edge none}`. `{{` is a brace.
+//! with the text, and for all of the line `{pos x y}`, `{box #000000}` and `{edge #ffffff}` or `{edge none}`. `{{` is a
+//! brace.
 
 mod block;
 mod draw;
@@ -89,9 +86,7 @@ use file::{Issue, Source};
 
 pub use file::KEYS;
 pub(crate) use game::{GameLines, SILENCE, silence};
-pub use line::{
-    Color, FAR, Form, Key, LARGEST_ANGLE, LARGEST_BLUR, Line, MOST_POINTS, Row, SIZES, Shape, ShapeKey, Surface, Track,
-};
+pub use line::{Color, FAR, Form, Key, LARGEST_BLUR, Line, MOST_POINTS, Row, SIZES, Shape, ShapeKey, Surface, Track};
 pub use setting::{Aspect, Setting};
 pub use show::{Change, Layer, Part, Piece, SCREEN, Show, Spot, Step, What};
 pub use style::Look;

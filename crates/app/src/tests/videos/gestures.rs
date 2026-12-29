@@ -86,21 +86,6 @@ fn a_click_on_a_corner_changes_nothing() {
 }
 
 #[test]
-fn a_click_on_the_handle_changes_nothing() {
-    let bench = Bench::with_videos();
-    let text = "[[line]]\nfrom = 0.2\nto = 0.6\ntext = \"One\"\ndraw = [\n  { shape = \"rect\", at = [400, 300], size = [400, 200], color = \"#ffffff\", turn = 1.3 },\n]\n";
-    let mut window = open_the_lines(&bench, text);
-    click(&mut window, "Draw");
-    click(&mut window, "Choose");
-    let middle = on_the_picture(&window, 600.0, 400.0);
-    click_at(&mut window, middle);
-    let scale = 1920.0 / picture(&window).width();
-    let handle = on_the_picture(&window, 602.0, 300.0 - 30.5 * scale);
-    click_at(&mut window, handle);
-    assert_eq!(saved(&mut window, &bench), text);
-}
-
-#[test]
 fn escape_puts_back_what_the_mouse_holds() {
     let bench = Bench::with_videos();
     let mut window = open_the_lines(&bench, LINES);

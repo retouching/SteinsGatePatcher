@@ -139,7 +139,6 @@ These tags are only for the videos:
 | Tag | Meaning |
 |---|---|
 | `{pos 960 200}` | Middle of the bottom of the words |
-| `{rot 12}` `{rot 0 12}` | Turned by 12 degrees, or turning from 0 to 12 |
 | `{box #ffffff}` `{box}` | A box behind the words, of this color or black |
 | `{edge #000000}` `{edge none}` | Edge of the letters |
 | `{size 40}…{/size}` | Size of the letters. The usual one is 54 |

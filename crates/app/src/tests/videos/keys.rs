@@ -89,14 +89,6 @@ fn the_words_change_their_size_and_their_place() {
     click(&mut window, "Center");
     let places = keys(&window, |key| key.pos);
     assert!(matches!(places[..], [(6, [960.0, y]), (12, [960.0, 1000.0])] if y < 600.0), "{places:?}");
-    write_in(&mut window, "Angle at the end", "11");
-    // Two angles become two keys.
-    go_to(&mut window, 11);
-    mark(&mut window, "Angle");
-    let angles = keys(&window, |key| key.turn);
-    assert!(matches!(angles[..], [(6, 0.0), (11, middle), (17, 11.0)] if (middle - 5.0).abs() < 0.6), "{angles:?}");
-    write_in(&mut window, "Angle", "-3");
-    assert_eq!(keys(&window, |key| key.turn)[1], (11, -3.0));
     press(&mut window, &[Key::Escape]);
 
     // The mouse and the keyboard change the same keys.
@@ -134,27 +126,13 @@ fn the_edges_of_the_background_are_dragged() {
     assert_eq!(right, left + 4.0);
     undo(&mut window);
 
-    // It goes with the words, and turns with them.
+    // It goes with the words.
     let [left, top, right, bottom] = sides(&window)[0].1;
     drag(&mut window, (960.0, 510.0), (960.0, 710.0), Modifiers::ALT);
     let by = line(&window).pos().unwrap()[1] - 540.0;
     assert!((by - 200.0).abs() < 3.0);
     assert_eq!(sides(&window), [(6, [left, top + by, right, bottom + by])]);
     undo(&mut window);
-    click(&mut window, "Place");
-    write_in(&mut window, "Angle at the start", "90");
-    press(&mut window, &[Key::Escape]);
-    // The words turn around their middle. Their left is at the top now.
-    let spots = {
-        let Studio { videos, project, .. } = studio(&window);
-        let show = videos.current().video.in_studio(project.info().edition, project.fonts());
-        show.spots(line(&window).from)
-    };
-    let [first, .., last] = spots.iter().find(|spot| spot.what == sgp_engine::videos::What::Box).unwrap().corners;
-    let edge = [(first[0] + last[0]) / 2.0 + 12.0, first[1]].map(|side| side as f32);
-    drag(&mut window, (edge[0], edge[1]), (edge[0], edge[1] + 50.0), NONE);
-    let turned = sides(&window)[0].1;
-    assert!(close(&turned, [left + 50.0, top, right, bottom]), "{turned:?}");
 
     // Without a number, it is around the words again. It has no edge without a color.
     click(&mut window, "Style");

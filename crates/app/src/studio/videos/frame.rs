@@ -3,8 +3,8 @@
 use std::f32::consts::TAU;
 
 use eframe::egui::{
-    Color32, CursorIcon, Id, LayerId, Mesh, Modifiers, Order, Pos2, Rect, Shape, Stroke, StrokeKind, TextureId, Ui,
-    Vec2, pos2, vec2,
+    Color32, CursorIcon, Id, LayerId, Mesh, Order, Pos2, Rect, Shape, Stroke, StrokeKind, TextureId, Ui, Vec2, pos2,
+    vec2,
 };
 use eframe::epaint::Vertex;
 use sgp_engine::videos::SCREEN;
@@ -14,9 +14,6 @@ use crate::theme;
 
 /// How far the mouse goes before it moves something.
 const LEAST: f32 = 4.0;
-/// The handle that turns something, and how far it is from it.
-const HANDLE: f32 = 6.5;
-const STEM: f32 = 24.0;
 
 /// From the picture of the window to the screen of the game.
 #[derive(Clone, Copy)]
@@ -97,7 +94,8 @@ impl Frame {
     }
 }
 
-/// Something of a line as it is on the window: top left, top right, bottom right and bottom left, before it turned.
+/// Something of a line as it is on the window: top left, top right, bottom right and bottom left. They lean with the
+/// surface that the line follows.
 #[derive(Clone, Copy)]
 pub(super) struct Outline(pub [Pos2; 4]);
 
@@ -122,26 +120,6 @@ impl Outline {
     pub fn draw(&self, ui: &Ui, color: Color32) {
         let [a, b, c, d] = self.0;
         ui.painter().extend(Shape::dashed_line(&[a, b, c, d, a], Stroke::new(1.0, color), 5.0, 4.0));
-    }
-
-    /// Where the handle is, and where its stem starts. It goes under what has no room above.
-    pub fn end_of_the_handle(&self, picture: Rect) -> [Pos2; 2] {
-        let [a, b, c, d] = self.0;
-        let up = (a - d).normalized() * (STEM + HANDLE);
-        let (above, under) = (a.lerp(b, 0.5), d.lerp(c, 0.5));
-        if picture.shrink(HANDLE).contains(above + up) { [above + up, above] } else { [under - up, under] }
-    }
-
-    pub fn draw_the_handle(&self, ui: &Ui, picture: Rect) {
-        let [end, start] = self.end_of_the_handle(picture);
-        ui.painter().line_segment([start, end], Stroke::new(1.0, theme::HOT));
-        ui.painter().circle(end, HANDLE, theme::TEXT, Stroke::new(1.5, theme::WALL_TOP));
-    }
-
-    /// Whether a place of the window is on the handle, or between it and the rest.
-    pub fn has_the_handle(&self, picture: Rect, mouse: Pos2) -> [bool; 2] {
-        let [end, start] = self.end_of_the_handle(picture);
-        [mouse.distance(end) < 2.0 * HANDLE, distance_to(mouse, [start, end]) < 2.0 * HANDLE]
     }
 }
 
@@ -171,54 +149,9 @@ pub(super) fn stretches(along: Vec2) -> CursorIcon {
         [quarter as usize]
 }
 
-/// The angle of a place seen from another one. Straight up is 0, and it goes clockwise.
-pub(super) fn angle_from(middle: Point, [x, y]: Point) -> f64 {
-    (y - middle[1]).atan2(x - middle[0]).to_degrees() + 90.0
-}
-
-/// A place once it has turned around another one.
-pub(super) fn turned([x, y]: Point, middle: Point, angle: f64) -> Point {
-    let (sin, cos) = angle.to_radians().sin_cos();
-    let [x, y] = [x - middle[0], y - middle[1]];
-    [middle[0] + x * cos - y * sin, middle[1] + x * sin + y * cos]
-}
-
-/// The same angle between -180 and 180 degrees.
-pub(super) fn half(angle: f64) -> f64 {
-    let angle = (angle + 180.0).rem_euclid(360.0) - 180.0;
-    if angle == -180.0 { 180.0 } else { angle }
-}
-
-/// A whole number of degrees. What is nearly straight becomes straight, and Shift goes 15 degrees at a time.
-pub(super) fn straightened(angle: f64, modifiers: Modifiers) -> f64 {
-    const CLOSE: f64 = 2.5;
-    let quarter = (angle / 90.0).round() * 90.0;
-    match modifiers {
-        _ if modifiers.shift => (angle / 15.0).round() * 15.0,
-        _ if !modifiers.alt && (angle - quarter).abs() < CLOSE => quarter,
-        _ => angle.round(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn angles_become_whole() {
-        let none = Modifiers::NONE;
-        assert_eq!([1.0, 3.4, 88.0, -178.2].map(|angle| straightened(angle, none)), [0.0, 3.0, 90.0, -180.0]);
-        assert_eq!(straightened(1.2, Modifiers::ALT), 1.0);
-        assert_eq!(straightened(20.0, Modifiers::SHIFT), 15.0);
-        assert_eq!([190.0, -180.0, 360.0].map(half), [-170.0, 180.0, 0.0]);
-    }
-
-    #[test]
-    fn places_turn_clockwise() {
-        let [x, y] = turned([10.0, 0.0], [0.0, 0.0], 90.0);
-        assert!(x.abs() < 1e-9 && (y - 10.0).abs() < 1e-9, "{x} {y}");
-        assert_eq!([[0.0, -5.0], [5.0, 0.0], [0.0, 5.0]].map(|place| angle_from([0.0; 2], place)), [0.0, 90.0, 180.0]);
-    }
 
     #[test]
     fn the_window_and_the_screen_agree() {

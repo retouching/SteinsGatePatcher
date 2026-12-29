@@ -37,7 +37,7 @@ impl Agent {
 
 /// Lines that have every setting of the file. They name each field, so a new one has to come here too.
 fn every_setting() -> Vec<Line> {
-    let shape = |form: Form| Shape { form, color: Color([1, 2, 3, 128]), opacity: 0.25, turn: 30.5 };
+    let shape = |form: Form| Shape { form, color: Color([1, 2, 3, 128]), opacity: 0.25 };
     let rows = |values: [f64; 10]| {
         vec![Row { at: seconds(0.2), values }, Row { at: seconds(0.5), values: values.map(|value| value + 1.25) }]
     };
@@ -71,7 +71,6 @@ fn every_setting() -> Vec<Line> {
             bounds: Some([664.0, 470.0, 1256.0, 554.0]),
             pos: Some([960.0, 200.5]),
             size: Some(60.0),
-            turn: Some(-12.0),
             blur: Some([2.0, 0.5]),
             shapes: vec![
                 ShapeKey {
@@ -80,7 +79,6 @@ fn every_setting() -> Vec<Line> {
                     size: Some([3.0, 4.0]),
                     points: None,
                     width: None,
-                    turn: Some(5.0),
                     opacity: Some(0.75),
                     color: Some(Color([9, 8, 7, 255])),
                 },
@@ -90,7 +88,6 @@ fn every_setting() -> Vec<Line> {
                     size: None,
                     points: Some(points),
                     width: Some(7.0),
-                    turn: None,
                     opacity: None,
                     color: None,
                 },
@@ -99,11 +96,7 @@ fn every_setting() -> Vec<Line> {
     };
     let track = Some(Track {
         start: seconds(0.3),
-        turn: true,
-        path: vec![
-            Row { at: seconds(0.3), values: [960.0, 540.0, 0.0] },
-            Row { at: seconds(0.5), values: [1.0, 2.0, 3.0] },
-        ],
+        path: vec![Row { at: seconds(0.3), values: [960.0, 540.0] }, Row { at: seconds(0.5), values: [1.0, 2.0] }],
     });
     vec![on_a_surface.clone(), Line { track, surface: None, ..on_a_surface }]
 }
@@ -486,10 +479,10 @@ fn follows_something() {
     agent.call("track_video", track(json!({ "corners": corners, "side": "after" })));
     assert!((at(&agent, 30) - 840.0).abs() < 1.5 && (at(&agent, 5) - 975.0).abs() < 1.5);
 
-    let point = agent.call("track_video", track(json!({ "point": [1200, 500], "turn": true })));
+    let point = agent.call("track_video", track(json!({ "point": [1200, 500] })));
     assert_has(&point, &["does not follow its surface any more", "Found on the images 5"]);
     let line = agent.lines().line(0).clone();
-    assert!(line.surface.is_none() && line.track.is_some_and(|track| track.turn && track.path.len() > 5));
+    assert!(line.surface.is_none() && line.track.is_some_and(|track| track.path.len() > 5));
 
     let file = fs::read(agent.file_of_the_lines()).unwrap();
     let mut refused = |more: Value| agent.refusal("track_video", track(more));

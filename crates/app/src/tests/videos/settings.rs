@@ -28,27 +28,27 @@ fn settings(line: &Line) -> BTreeMap<String, Vec<String>> {
     add("only", &[("", only)]);
     add("fade", &[("", fade)]);
     add("fade_box", &[("", fade_box)]);
-    for Shape { form, color, opacity, turn } in shapes {
+    for Shape { form, color, opacity } in shapes {
         match form {
             Form::Rect { at, size } => add("draw.rect", &[("at", at), ("size", size)]),
             Form::Oval { at, size } => add("draw.oval", &[("at", at), ("size", size)]),
             Form::Pen { points, width } => add("draw.pen", &[("points", points), ("width", width)]),
             Form::Polygon { points } => add("draw.polygon", &[("points", points)]),
         }
-        add("draw", &[("color", color), ("opacity", opacity), ("turn", turn)]);
+        add("draw", &[("color", color), ("opacity", opacity)]);
     }
-    if let Some(Track { start, turn, path }) = track {
-        add("track", &[("start", start), ("turn", turn), ("path", path)]);
+    if let Some(Track { start, path }) = track {
+        add("track", &[("start", start), ("path", path)]);
     }
     if let Some(Surface { start, path, fix, blur }) = surface {
         add("surface", &[("start", start), ("path", path), ("fix", fix), ("blur", blur)]);
     }
-    for Setting { at, hold, opacity, bounds, pos, size, turn, blur, shapes } in keys {
+    for Setting { at, hold, opacity, bounds, pos, size, blur, shapes } in keys {
         add("key", &[("at", at), ("hold", hold), ("opacity", opacity), ("bounds", bounds), ("pos", pos)]);
-        add("key", &[("size", size), ("turn", turn), ("blur", blur)]);
-        for ShapeKey { number, at, size, points, width, turn, opacity, color } in shapes {
+        add("key", &[("size", size), ("blur", blur)]);
+        for ShapeKey { number, at, size, points, width, opacity, color } in shapes {
             add("key.draw", &[("number", number), ("at", at), ("size", size), ("points", points)]);
-            add("key.draw", &[("width", width), ("turn", turn), ("opacity", opacity), ("color", color)]);
+            add("key.draw", &[("width", width), ("opacity", opacity), ("color", color)]);
         }
     }
     all
@@ -116,9 +116,6 @@ const WAYS: &[(&[&str], Way)] = &[
     (&["key.pos"], |window| {
         click(window, "Place");
         mark(window, "Place: key at this image");
-    }),
-    (&["key.turn"], |window| {
-        mark(window, "Angle: key at this image");
         press(window, &[Key::Escape]);
     }),
     (&["draw.rect.at", "draw.rect.size"], |window| {
@@ -152,10 +149,8 @@ const WAYS: &[(&[&str], Way)] = &[
         click(window, "Numbers");
         write_in(window, "Opacity of the shape", "50");
     }),
-    (&["draw.turn"], |window| write_in(window, "Angle of the shape", "10")),
     (&["key.draw.number", "key.draw.points"], |window| mark(window, "Points: key at this image")),
     (&["key.draw.width"], |window| mark(window, "Width: key at this image")),
-    (&["key.draw.turn"], |window| mark(window, "Angle: key at this image")),
     (&["key.draw.opacity"], |window| mark(window, "Opacity: key at this image")),
     (&["key.draw.color"], |window| {
         mark(window, "Color: key at this image");
@@ -178,11 +173,8 @@ const WAYS: &[(&[&str], Way)] = &[
         click_at(window, place);
         wait_for_the_search(window);
     }),
-    (&["track.turn"], |window| {
-        click(window, "Turn with the point");
-        click(window, "Stop tracking");
-    }),
     (&["surface.start"], |window| {
+        click(window, "Stop tracking");
         click(window, "Place");
         click(window, "Track a surface");
         drag(window, (900.0, 300.0), (1500.0, 750.0), NONE);

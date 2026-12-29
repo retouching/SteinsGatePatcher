@@ -656,12 +656,11 @@ fn the_words_go_to_a_place() {
     assert_eq!(texts(&mut window, &bench)[0], top.replace("960", "612.25"));
     press_with(&mut window, Modifiers::COMMAND, Key::Z);
 
-    write_in(&mut window, "Angle at the start", "12,5°");
-    assert_eq!(texts(&mut window, &bench)[0], format!("{{rot 12.5}}{top}"));
-    window.get_by_role_and_label(Role::TextInput, "Angle at the end").focus();
+    window.get_by_role_and_label(Role::TextInput, "X").focus();
     window.run_steps(2);
     press_with(&mut window, Modifiers::SHIFT, Key::ArrowUp);
-    assert_eq!(texts(&mut window, &bench)[0], format!("{{rot 12.5 22.5}}{top}"));
+    assert_eq!(texts(&mut window, &bench)[0], top.replace("960", "970"));
+    press_with(&mut window, Modifiers::COMMAND, Key::Z);
     press(&mut window, &[Key::Escape]);
     press_with(&mut window, Modifiers::COMMAND, Key::ArrowDown);
     click(&mut window, "Place");
@@ -751,20 +750,6 @@ fn the_words_are_dragged_on_the_picture() {
     // A place without any word does nothing.
     drag(&mut window, (300.0, 300.0), (500.0, 500.0), Modifiers::NONE);
     assert_eq!(saved(&mut window, &bench), LINES);
-}
-
-#[test]
-fn the_handle_turns_the_words() {
-    let bench = Bench::with_videos();
-    let mut window = open_the_lines(&bench, &LINES.replace("One", "{pos 960 540}{box #000000}One"));
-    // Somewhere above the words.
-    let at = on_the_picture(&window, 960.0, 520.0);
-    window.hover_at(at);
-    window.run_steps(3);
-    let scale = 1920.0 / window.get_by_label("Text on the screen").rect().width();
-    let handle = 540.0 - 80.0 - 33.0 * scale;
-    drag(&mut window, (960.0, handle), (960.0 + 200.0, 507.0), Modifiers::NONE);
-    assert_eq!(texts(&mut window, &bench)[0], "{rot 90}{pos 960 540}{box #000000}One");
 }
 
 /// Nothing else has to be translated, and the game shows nothing that someone still has to accept.

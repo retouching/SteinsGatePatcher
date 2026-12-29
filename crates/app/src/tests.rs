@@ -1860,10 +1860,8 @@ fn visit_the_studio(window: &mut Harness<'_, App>, look: impl Fn(&mut Harness<'_
     press(window, &[Key::Escape]);
     click(window, "Place");
     look(window, "the place of a line");
-    for setting in ["Place", "Angle"] {
-        window.get_by_role_and_label(Role::CheckBox, &format!("{setting}: key at this image")).click();
-        window.run_steps(4);
-    }
+    window.get_by_role_and_label(Role::CheckBox, "Place: key at this image").click();
+    window.run_steps(4);
     look(window, "the keys of a place");
     press(window, &[Key::Escape]);
     window.get_by_label("Text on the screen").focus();
@@ -1875,7 +1873,7 @@ fn visit_the_studio(window: &mut Harness<'_, App>, look: impl Fn(&mut Harness<'_
     look(window, "a shape");
     click(window, "Numbers");
     look(window, "the numbers of a shape");
-    window.get_by_role_and_label(Role::CheckBox, "Angle: key at this image").click();
+    window.get_by_role_and_label(Role::CheckBox, "Width: key at this image").click();
     look(window, "a key of a shape");
     press(window, &[Key::Escape]);
     click(window, "More actions on the shape");
