@@ -4,6 +4,7 @@ mod bar;
 mod booth;
 mod draw;
 mod edit;
+mod follow;
 mod frame;
 mod hearing;
 mod keys;
@@ -33,6 +34,7 @@ use sgp_engine::{Movie, Project, Result};
 
 pub use self::booth::Booth;
 use self::draw::Drawing;
+use self::follow::Following;
 pub use self::hearing::{Chosen, Hearing};
 use self::pick::Picking;
 use self::reel::Reel;
@@ -70,6 +72,7 @@ enum Told {
 /// What has the place of the line under the video, for the line that is open.
 enum Mode {
     Drawing(Drawing),
+    Following(Box<Following>),
 }
 
 pub struct Videos {
@@ -399,7 +402,10 @@ impl Videos {
 
     /// The tools leave with the line that they are for.
     fn check_the_mode(&mut self) {
-        let line = self.mode.as_ref().map(|Mode::Drawing(drawing)| drawing.line);
+        let line = self.mode.as_ref().map(|mode| match mode {
+            Mode::Drawing(drawing) => drawing.line,
+            Mode::Following(following) => following.line,
+        });
         let is_there = !self.is_choosing && self.booth.is_some() && self.current().current() == line;
         if line.is_some() && !is_there {
             (self.mode, self.picking) = (None, None);

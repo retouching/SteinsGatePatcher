@@ -291,7 +291,7 @@ pub fn game_with_videos(folder: &Folder) -> crate::Game {
 /// Puts these videos in a small game.
 pub fn add_videos(folder: &Folder) {
     for (quality, size) in SIZES_OF_THE_VIDEOS {
-        let silent = Recipe { size, count: 45, keys: &[], tint: (0, 0), has_squares: false, sound: None };
+        let silent = Recipe { size, count: 45, keys: &[], tint: (0, 0), squares: 0, sound: None };
         let is_heard = |at: std::time::Duration| at.as_millis() % 1000 < 500;
         let heard = Recipe { count: 90, keys: &[60], tint: (10, -10), sound: Some(is_heard), ..silent };
         for (name, video) in [("imv005", silent), ("prologue01", heard)] {
@@ -303,8 +303,13 @@ pub fn add_videos(folder: &Folder) {
 /// Puts squares in `imv005`, for what follows something. They go to the left by 15 pixels of the screen every three
 /// pictures.
 pub fn put_squares_in_a_video(folder: &Folder) {
+    put_squares_until(folder, 45);
+}
+
+/// The same squares, which are gone from a picture on.
+pub fn put_squares_until(folder: &Folder, picture: usize) {
     for (quality, size) in SIZES_OF_THE_VIDEOS {
-        let video = Recipe { size, count: 45, keys: &[], tint: (0, 0), has_squares: true, sound: None };
+        let video = Recipe { size, count: 45, keys: &[picture], tint: (0, 0), squares: picture, sound: None };
         folder.write(&format!("STEINS;GATE/USRDIR/movie/{quality}/imv005.bk2"), video.make());
     }
 }

@@ -99,6 +99,15 @@ impl Outline {
         Self([a - along - side, b + along - side, c + along + side, d - along + side])
     }
 
+    /// Whether a place of the window is inside.
+    pub fn holds(&self, place: Pos2) -> bool {
+        let turns: [f32; 4] = std::array::from_fn(|at| {
+            let (from, to) = (self.0[at], self.0[(at + 1) % 4]);
+            (to - from).x * (place - from).y - (to - from).y * (place - from).x
+        });
+        turns.iter().all(|&turn| turn >= 0.0) || turns.iter().all(|&turn| turn <= 0.0)
+    }
+
     pub fn draw(&self, ui: &Ui, color: Color32) {
         let [a, b, c, d] = self.0;
         ui.painter().extend(Shape::dashed_line(&[a, b, c, d, a], Stroke::new(1.0, color), 5.0, 4.0));

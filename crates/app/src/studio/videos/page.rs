@@ -6,7 +6,7 @@ use eframe::egui::emath::GuiRounding;
 use eframe::egui::{Color32, Label, Pos2, Rect, Stroke, StrokeKind, TextureId, Ui, pos2, vec2};
 use eframe::epaint::RectShape;
 
-use super::{Told, line};
+use super::{Mode, Told, line};
 use crate::button;
 use crate::studio::view::{BEZEL, View};
 use crate::theme;
@@ -25,6 +25,7 @@ impl View<'_> {
     pub(in crate::studio) fn video_page(&mut self, ui: &mut Ui, area: Rect) {
         self.studio.videos.open(ui.ctx());
         self.studio.videos.check_the_mode();
+        self.studio.hear_the_search();
         let note = self.note();
         widgets::announce(ui, "about the video", note.unwrap_or_default(), false);
         let is_large = self.studio.is_large;
@@ -53,8 +54,11 @@ impl View<'_> {
         if !is_large {
             self.menu_of_the_lines(ui);
             let lines = page.with_min_y(sound.bottom() + GAP);
-            let has_tools = self.studio.videos.mode.is_some();
-            within(ui, lines, |ui| if has_tools { self.tools(ui, lines) } else { self.line_page(ui, lines) });
+            within(ui, lines, |ui| match self.studio.videos.mode {
+                Some(Mode::Drawing(_)) => self.tools(ui, lines),
+                Some(Mode::Following(_)) => self.following_page(ui, lines),
+                None => self.line_page(ui, lines),
+            });
         }
         self.messages(ui, screen.shrink(BEZEL + GAP));
     }

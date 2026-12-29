@@ -8,6 +8,7 @@ use sgp_engine::videos::{Key, Line, SCREEN, Setting, Spot, Time, Video, What};
 
 use super::Told;
 use super::bar::{Row, at};
+use super::follow::Subject;
 use super::keys::MARKS;
 use super::panel::apart;
 use super::reel::About;
@@ -92,7 +93,31 @@ impl View<'_> {
 
         ui.separator();
         self.angles(ui, number, &line);
+        ui.separator();
+        self.what_the_line_follows(ui, &line);
         self.way_through_the_keys(ui, &[Setting::Place, Setting::Angle]);
+    }
+
+    /// The way to the tools that make the line follow something.
+    fn what_the_line_follows(&mut self, ui: &mut Ui, line: &Line) {
+        let t = self.t;
+        let known = [(line.track.is_some(), Subject::Point), (line.surface.is_some(), Subject::Surface)];
+        let is_following = known.iter().any(|(is_it, _)| *is_it);
+        for (is_it, subject) in known {
+            let (new, change, help) = match subject {
+                Subject::Point => (t.follow_a_point(), t.change_the_point(), t.follow_a_point_help()),
+                Subject::Surface => (t.follow_a_surface(), t.change_the_surface(), t.follow_a_surface_help()),
+            };
+            let label = if is_it { change } else { new };
+            // What it follows comes alone. It has to leave before something else.
+            if (is_it || !is_following) && ui.add(Button::new(label).help(help)).clicked() {
+                self.studio.start_following(subject);
+                ui.close();
+            }
+        }
+        if is_following && ui.add(Button::new(t.stop_following()).help(t.stop_following_help())).clicked() {
+            self.studio.stop_following();
+        }
     }
 
     /// How the words lean at the first image and at the last one, or at this image when they have keys.

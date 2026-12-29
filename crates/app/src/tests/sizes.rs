@@ -102,6 +102,7 @@ fn every_page_can_be_read_at_every_size() {
 #[test]
 fn the_studio_can_be_read_at_every_size() {
     let bench = Bench::with_all();
+    testing::put_squares_until(&bench.folder, 31);
     let mut window = open_the_studio(&bench, SCENE, USUAL);
     visit_the_studio(&mut window, assert_readable);
 }

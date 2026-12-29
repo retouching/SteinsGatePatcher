@@ -388,6 +388,57 @@ texts! {
     remove_shape: "Delete", "Supprimer";
     done: "Done", "Terminé";
     done_help: "Enter or Escape", "Entrée ou Échap";
+    tracking_on_the_screen: "Tracking on the screen", "Suivi à l’écran";
+    follow_a_point: "Track a point", "Suivre un point";
+    follow_a_point_help: "The text moves with a point of the video.", "Le texte bouge avec un point de la vidéo.";
+    follow_a_surface: "Track a surface", "Suivre une surface";
+    follow_a_surface_help: "The text stays on a screen, a sheet or a sign that moves, turns or gets blurred.",
+        "Le texte reste posé sur un écran, une feuille ou une pancarte qui bouge, tourne ou devient floue.";
+    change_the_point: "Tracked point", "Point suivi";
+    change_the_surface: "Tracked surface", "Surface suivie";
+    stop_following: "Stop tracking", "Ne plus suivre";
+    stop_following_help: "The text stays still again.", "Le texte ne bouge plus.";
+    tracking: "Tracking", "Suivi";
+    stop: "Stop", "Arrêter";
+    stop_help: "Escape", "Échap";
+    follow_it: "Track", "Suivre";
+    follow_from_here: "Track again", "Reprendre";
+    follow_it_help: "Looks for it on the other images of the line, from this one.\nWhat was found on the side of the start stays.",
+        "La cherche dans les autres images de la ligne, depuis celle-ci.\nCe qui est trouvé du côté du départ reste.";
+    search_actions: "More actions on the tracking", "Autres actions sur le suivi";
+    only_before: "Track before this image only", "Suivre seulement avant cette image";
+    only_after: "Track after this image only", "Suivre seulement après cette image";
+    least_sure_image: "Go to the least sure image", "Aller à l’image la moins sûre";
+    range_of_the_path: "Use as start and end", "Prendre comme début et fin";
+    corners: "Corners", "Coins";
+    corners_help: "Place of the corners at this image, to the hundredth.", "Place des coins à cette image, au centième.";
+    placed_by_hand: "Placed by hand at this image", "Posés à la main à cette image";
+    placed_by_hand_help: "What you correct on other images does not move this one any more.",
+        "Ce que vous corrigez à d’autres images ne bouge plus celle-ci.";
+    blur_of_the_surface: "Blurred like the video", "Flou comme la vidéo";
+    blur_of_the_surface_help: "The text gets blurred when the surface does.", "Le texte devient flou quand la surface l’est.";
+    turn_with_the_point: "Turn with the point", "Tourner avec le point";
+    start_of_the_path: "start", "départ";
+    corrected: "corrected", "corrigée";
+    lost: "lost", "perdue";
+    placed_before: "Previous image placed by hand", "Image posée à la main précédente";
+    placed_after: "Next image placed by hand", "Image posée à la main suivante";
+    no_other_image: "There is none on this side.", "Il n’y en a pas de ce côté.";
+    remove_the_correction: "Remove", "Enlever";
+    remove_the_correction_help: "Removes what was corrected at this image.", "Enlève la correction de cette image.";
+    click_a_point: "Click what the text has to follow: a corner, a letter, a stain.",
+        "Cliquez ce que le texte doit suivre\u{a0}: un coin, une lettre, une tache.";
+    correct_the_point: "If the target moves away from the point, click the point again.",
+        "Si la cible s’écarte du point, cliquez de nouveau le point.";
+    drag_a_surface: "Drag a frame over what the text has to follow: a screen, a sheet, a sign.",
+        "Tirez un cadre sur ce que le texte doit suivre\u{a0}: un écran, une feuille, une pancarte.";
+    place_the_corners: "Put the corners on the surface, then click Track. You can also put them yourself on another image.",
+        "Posez les coins sur la surface, puis cliquez Suivre. Vous pouvez aussi les poser vous-même à une autre image.";
+    correct_the_surface: "If the frame moves away from the surface, drag a corner.",
+        "Si le cadre s’écarte de la surface, tirez un coin.";
+    nothing_to_follow: "Nothing can be tracked there: it all looks the same. Take a place with edges.",
+        "Rien à suivre à cet endroit\u{a0}: tout se ressemble. Prenez un endroit avec des bords.";
+    nothing_there: "These corners are not around something of the screen.", "Ces coins n’entourent rien à l’écran.";
     drawing_on_the_screen: "Drawing on the screen", "Dessin à l’écran";
     put_a_key: "Click: the value of this image is set here, and goes little by little to the next one.",
         "Un clic fixe la valeur de cette image. Elle va ensuite peu à peu vers la suivante.";
@@ -1093,6 +1144,79 @@ impl Language {
             (videos::Aspect::Width, _) => ["Width of the stroke", "Épaisseur du trait"],
         };
         name[usize::from(self == French)].to_owned()
+    }
+
+    /// How far a search is.
+    pub fn searching(self, image: u32, count: u32) -> String {
+        match self {
+            English => format!("Tracking: image {image} of {count}"),
+            French => format!("Suivi\u{a0}: image {image} sur {count}"),
+        }
+    }
+
+    /// The image of the screen, and what is special about it.
+    pub fn image_and_state(self, image: u32, state: Option<&str>) -> String {
+        format!("Image {image}") + &state.map_or(String::new(), |state| format!(" · {state}"))
+    }
+
+    pub fn range_of_the_path_help(self, first: u32, last: u32) -> String {
+        match self {
+            English => format!("The line goes from the image {first} to the image {last}."),
+            French => format!("La ligne va de l’image {first} à l’image {last}."),
+        }
+    }
+
+    /// How many images have what is followed, how many do not between them, the least sure of them, and where it is not
+    /// there any more: an image, after the others or before them.
+    pub fn what_was_followed(
+        self,
+        [found, lost]: [usize; 2],
+        least: Option<u32>,
+        gone: Option<(u32, bool)>,
+        is_a_point: bool,
+    ) -> String {
+        let mut said = match (self, found, lost) {
+            (English, 1, 0) => "Found on 1 image.".to_owned(),
+            (English, _, 0) => format!("Found on {found} images."),
+            (English, ..) => format!("Found on {found} images, lost on {lost}."),
+            (French, 1, 0) => "1 image trouvée.".to_owned(),
+            (French, _, 0) => format!("{found} images trouvées."),
+            (French, _, 1) => format!("{found} images trouvées, 1 perdue."),
+            (French, ..) => format!("{found} images trouvées, {lost} perdues."),
+        };
+        if let Some(image) = least {
+            said += &match self {
+                English => format!(" The least sure is {image}."),
+                French => format!(" La moins sûre est la {image}."),
+            };
+        }
+        let Some((image, is_after)) = gone else { return said };
+        said += &match (self, is_after) {
+            (English, true) => format!(" Lost from the image {image}: "),
+            (English, false) => format!(" Lost up to the image {image}: "),
+            (French, true) => format!(" Perdue à partir de l’image {image}\u{a0}: "),
+            (French, false) => format!(" Perdue jusqu’à l’image {image}\u{a0}: "),
+        };
+        said + match (self, is_a_point) {
+            (English, true) => "click the point to go on.",
+            (English, false) => "put the corners back to go on.",
+            (French, true) => "cliquez le point pour reprendre.",
+            (French, false) => "reposez les coins pour reprendre.",
+        }
+    }
+
+    /// Top left, top right, bottom right and bottom left.
+    pub fn each_corner(self) -> [&'static str; 4] {
+        match self {
+            English => ["Top left corner", "Top right corner", "Bottom right corner", "Bottom left corner"],
+            French => ["Coin haut gauche", "Coin haut droit", "Coin bas droit", "Coin bas gauche"],
+        }
+    }
+
+    /// The same as [`Self::coordinates`], to the hundredth.
+    pub fn precise_coordinates(self, place: [f64; 2]) -> String {
+        let [x, y] = place.map(|side| format!("{side:.2}").replace('.', &self.point().to_string()));
+        format!("{x} · {y}")
     }
 
     pub fn take_the_color_of(self, is_background: bool) -> &'static str {

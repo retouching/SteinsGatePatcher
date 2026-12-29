@@ -179,6 +179,7 @@ impl View<'_> {
         }
         match videos.mode {
             Some(Mode::Drawing(_)) => self.keys_of_the_drawing(ui, is_free),
+            Some(Mode::Following(_)) => self.keys_of_the_following(ui, is_free),
             None => {}
         }
     }

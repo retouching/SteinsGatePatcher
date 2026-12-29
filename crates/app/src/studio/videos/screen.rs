@@ -89,7 +89,11 @@ impl View<'_> {
         let sense = if is_ready { Sense::click_and_drag() } else { Sense::CLICK | Sense::DRAG };
         let response = ui.interact(picture, screen_id(), sense);
         let place = videos.current().current().map(|line| videos.place_of(line));
-        let name = if has_tools { t.drawing_on_the_screen() } else { t.words_on_the_screen() };
+        let name = match videos.mode {
+            Some(Mode::Drawing(_)) => t.drawing_on_the_screen(),
+            Some(Mode::Following(_)) => t.tracking_on_the_screen(),
+            None => t.words_on_the_screen(),
+        };
         response.widget_info(|| WidgetInfo::labeled(Role::GraphicsObject, is_ready, name));
         ui.ctx().accesskit_node_builder(response.id, |node| {
             node.set_description(t.words_on_the_screen_help());
@@ -107,6 +111,7 @@ impl View<'_> {
         }
         match &self.studio.videos.mode {
             Some(Mode::Drawing(_)) => self.draw(ui, &response, frame, at),
+            Some(Mode::Following(_)) => self.follow(ui, &response, frame, at),
             None if has_texts => self.words_of_the_screen(ui, &response, frame, at),
             None => self.studio.videos.held = None,
         }

@@ -169,6 +169,13 @@ fn click(window: &mut Harness<'_, App>, label: &str) {
     window.run_steps(4);
 }
 
+/// Presses a button with the keyboard, which brings it into view.
+fn enter(window: &mut Harness<'_, App>, label: &str) {
+    window.get_by_label(label).focus();
+    window.run_steps(4);
+    press(window, &[Key::Enter]);
+}
+
 fn click_at(window: &mut Harness<'_, App>, place: Pos2) {
     window.hover_at(place);
     window.run_steps(2);
@@ -177,6 +184,34 @@ fn click_at(window: &mut Harness<'_, App>, place: Pos2) {
         window.event(Event::PointerButton { pos: place, button, pressed, modifiers });
         window.run_steps(2);
     }
+}
+
+/// Runs the window until something is true. A video plays at its own pace.
+fn wait_until(window: &mut Harness<'_, App>, mut is_true: impl FnMut(&mut Harness<'_, App>) -> bool) {
+    for _ in 0..1000 {
+        window.step();
+        if is_true(window) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panic!("it never happens");
+}
+
+fn drag_at(window: &mut Harness<'_, App>, from: Pos2, to: Pos2, modifiers: Modifiers) {
+    window.hover_at(from);
+    window.run_steps(2);
+    let press = |pressed, pos| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers };
+    window.event(Event::ModifiersChanged(modifiers));
+    window.event(press(true, from));
+    window.run_steps(2);
+    window.hover_at(from.lerp(to, 0.5));
+    window.run_steps(2);
+    window.hover_at(to);
+    window.run_steps(2);
+    window.event(press(false, to));
+    window.event(Event::ModifiersChanged(Modifiers::NONE));
+    window.run_steps(4);
 }
 
 fn press(window: &mut Harness<'_, App>, keys: &[Key]) {
@@ -1571,7 +1606,8 @@ fn pictures_of_the_studio() {
         scene("videos-shape-fr", French, HD, |window| {
             open_a_line(window, 2);
             click(window, "Dessin");
-            draw_a_shape(window, ["Trait", "Dessin à l’écran"]);
+            click(window, "Trait");
+            pull_across(window, "Dessin à l’écran");
             click(window, "Nombres");
         }),
         scene("videos-dropper-fr", French, HD, |window| {
@@ -1580,6 +1616,34 @@ fn pictures_of_the_studio() {
             click(window, "Prendre une couleur dans la vidéo");
             let picture = window.get_by_label("Dessin à l’écran").rect();
             window.hover_at(picture.lerp_inside(vec2(0.3, 0.4)));
+        }),
+        scene("videos-follow-fr", French, HD, |window| {
+            follow_the_phone(window);
+            window.hover_at(window.get_by_label("Suivi à l’écran").rect().lerp_inside(vec2(0.5, 0.6)));
+        }),
+        scene("videos-follow-small-fr", French, vec2(640.0, 420.0), follow_the_phone),
+        scene("videos-corner-fr", French, HD, |window| {
+            follow_the_phone(window);
+            let picture = window.get_by_label("Suivi à l’écran").rect();
+            window.drag_at(picture.lerp_inside(vec2(0.658, 0.785)));
+            window.run_steps(2);
+            window.hover_at(picture.lerp_inside(vec2(0.66, 0.77)));
+        }),
+        scene("videos-corners-fr", French, HD, |window| {
+            follow_the_phone(window);
+            click(window, "Coins");
+        }),
+        scene("videos-followed-fr", French, HD, |window| {
+            follow_the_phone(window);
+            click(window, "Terminé");
+            click(window, "Place");
+        }),
+        scene("videos-point-fr", French, HD, |window| {
+            write_on_the_phone(window);
+            click(window, "Place");
+            click(window, "Suivre un point");
+            click_at(window, window.get_by_label("Suivi à l’écran").rect().lerp_inside(vec2(0.343, 0.08)));
+            wait_until(window, |window| window.query_by_label("Arrêter").is_none());
         }),
         scene("videos-large-fr", French, HD, |window| {
             open_a_line(window, 2);
@@ -1628,6 +1692,36 @@ fn pictures_of_the_studio() {
 const HD: Vec2 = vec2(1280.0, 720.0);
 
 /// Opens a line of the first video that has some, a little after its start.
+/// Writes a line over the message that a phone sends, in one of the videos.
+fn write_on_the_phone(window: &mut Harness<'_, App>) {
+    let studio = window.state_mut().studio.as_mut().unwrap();
+    studio.open(Part::Videos);
+    let videos = &mut studio.videos;
+    let row = *videos.rows.iter().find(|&&row| videos.reel(row).movie.name == "imv005").unwrap();
+    videos.open_lines(row);
+    for image in [40, 60] {
+        wait_for_the_studio(window);
+        window.state_mut().studio.as_mut().unwrap().videos.booth().unwrap().go_to(image);
+        wait_for_the_studio(window);
+        if image == 40 {
+            click(window, "Nouvelle ligne");
+            write(window, "{pos 960 532}{size 46}{color #e81010}{box #ffffff}Envoi du mail…");
+        }
+    }
+}
+
+/// The line goes with the screen of the phone.
+fn follow_the_phone(window: &mut Harness<'_, App>) {
+    write_on_the_phone(window);
+    click(window, "Place");
+    enter(window, "Suivre une surface");
+    let picture = window.get_by_label("Suivi à l’écran").rect();
+    let [from, to] = [(659.0, 86.0), (1264.0, 848.0)].map(|(x, y)| picture.lerp_inside(vec2(x / 1920.0, y / 1080.0)));
+    drag_at(window, from, to, Modifiers::NONE);
+    click(window, "Suivre");
+    wait_until(window, |window| window.query_by_label("Arrêter").is_none());
+}
+
 fn open_a_line(window: &mut Harness<'_, App>, line: usize) {
     let studio = window.state_mut().studio.as_mut().unwrap();
     studio.open(Part::Videos);
@@ -1692,21 +1786,11 @@ fn wait_for_the_studio(window: &mut Harness<'_, App>) {
     panic!("the studio never opens");
 }
 
-/// Draws a stroke across the middle of the video.
-fn draw_a_shape(window: &mut Harness<'_, App>, [stroke, picture]: [&str; 2]) {
-    click(window, stroke);
+/// Pulls the current tool across the middle of the video.
+fn pull_across(window: &mut Harness<'_, App>, picture: &str) {
     let picture = window.get_by_label(picture).rect();
-    let [from, to] = [0.3, 0.7].map(|share| picture.lerp_inside(vec2(share, 0.4)));
-    let button = PointerButton::Primary;
-    let press = |pressed, pos| Event::PointerButton { pos, button, pressed, modifiers: Modifiers::NONE };
-    window.hover_at(from);
-    window.run_steps(2);
-    window.event(press(true, from));
-    window.run_steps(2);
-    window.hover_at(to);
-    window.run_steps(2);
-    window.event(press(false, to));
-    window.run_steps(4);
+    let [from, to] = [(0.3, 0.3), (0.7, 0.6)].map(|(x, y)| picture.lerp_inside(vec2(x, y)));
+    drag_at(window, from, to, Modifiers::NONE);
 }
 
 /// Goes through what the studio shows: its parts, their texts, its messages and its dialogs.
@@ -1762,7 +1846,8 @@ fn visit_the_studio(window: &mut Harness<'_, App>, look: impl Fn(&mut Harness<'_
     look(window, "the text on the screen");
     click(window, "Draw");
     look(window, "the tools that draw");
-    draw_a_shape(window, ["Stroke", "Drawing on the screen"]);
+    click(window, "Stroke");
+    pull_across(window, "Drawing on the screen");
     look(window, "a shape");
     click(window, "Numbers");
     look(window, "the numbers of a shape");
@@ -1796,6 +1881,43 @@ fn visit_the_studio(window: &mut Harness<'_, App>, look: impl Fn(&mut Harness<'_
     click(window, "Enlarge the screen");
     look(window, "a large video");
     press(window, &[Key::Escape]);
+    click(window, "List of videos");
+    press_with(window, Modifiers::COMMAND, Key::F);
+    press_with(window, Modifiers::COMMAND, Key::A);
+    write(window, "imv005");
+    press(window, &[Key::Enter]);
+    click(window, "New line");
+    write(window, "D-Mail");
+    click(window, "Place");
+    enter(window, "Track a surface");
+    pull_across(window, "Tracking on the screen");
+    look(window, "a surface to track");
+    click(window, "Track");
+    wait_until(window, |window| window.query_by_label("Stop").is_none());
+    look(window, "a surface that is lost");
+    window.get_by_label("Track again");
+    click(window, "Corners");
+    look(window, "the corners of a surface");
+    press(window, &[Key::Escape]);
+    click(window, "More actions on the tracking");
+    look(window, "what can be done with what is tracked");
+    press(window, &[Key::Escape]);
+    click(window, "Done");
+    click(window, "Place");
+    look(window, "the place of a line with a surface");
+    enter(window, "Stop tracking");
+    enter(window, "Track a point");
+    look(window, "a point to track");
+    let place = window.get_by_label("Tracking on the screen").rect().lerp_inside(vec2(0.5, 0.4));
+    for name in ["a point on a plain image", "a point that is lost"] {
+        click_at(window, place);
+        wait_until(window, |window| window.query_by_label("Stop").is_none());
+        look(window, name);
+        window.get_by_label("Place in the video").focus();
+        press(window, &[Key::Home]);
+        wait_for_the_studio(window);
+    }
+    click(window, "Done");
     click(window, "Pictures");
     click(window, "Save as a PNG");
     look(window, "a message");

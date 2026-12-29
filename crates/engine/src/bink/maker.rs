@@ -25,8 +25,9 @@ pub(crate) struct Recipe<'a> {
     pub keys: &'a [usize],
     /// The levels of blue and of red of the pictures, from -64 to 63.
     pub tint: (i32, i32),
-    /// Squares of eight pixels, which go one pixel to the left every `PAUSE` pictures.
-    pub has_squares: bool,
+    /// How many pictures have squares of eight pixels, which go one pixel to the left every `PAUSE` pictures. One of
+    /// `keys` takes them away.
+    pub squares: usize,
     /// Whether something is heard at some time, if there is a sound.
     pub sound: Option<fn(Duration) -> bool>,
 }
@@ -147,7 +148,7 @@ impl Recipe<'_> {
                     // The usual quantiser, then the averages of the three planes. Gray is expected at the start.
                     bits.put(1, 1);
                     bits.put(1, 1);
-                    if self.has_squares {
+                    if number < self.squares {
                         let (column, row) = (place % columns, place / columns);
                         bits.averages(&squares(level(number), (column as usize, row as usize), top as usize));
                     } else {
@@ -166,7 +167,7 @@ impl Recipe<'_> {
                     }
                     // One movement across, the same everywhere, and nothing down. Then the usual quantiser.
                     bits.put(1, 1);
-                    let moves = self.has_squares && number.is_multiple_of(PAUSE) && is_first;
+                    let moves = number < self.squares && number.is_multiple_of(PAUSE) && is_first;
                     let (movement, length) = if moves { (0x0c, 5) } else { (1, 1) };
                     bits.put(movement, length);
                     bits.put(0b11, 2);

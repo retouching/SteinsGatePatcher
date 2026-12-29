@@ -19,7 +19,7 @@ impl Dice {
 }
 
 const RECIPE: Recipe =
-    Recipe { size: (192, 136), count: 130, keys: &[40, 90], tint: (10, -10), has_squares: false, sound: None };
+    Recipe { size: (192, 136), count: 130, keys: &[40, 90], tint: (10, -10), squares: 0, sound: None };
 
 fn heard(at: std::time::Duration) -> bool {
     at.as_millis() % 1000 < 500
@@ -111,7 +111,7 @@ fn keeps_pictures_to_go_back() {
 #[test]
 fn the_squares_go_to_the_left() {
     let folder = Folder::temporary();
-    folder.write("a.bk2", Recipe { count: 45, keys: &[], has_squares: true, ..RECIPE }.make());
+    folder.write("a.bk2", Recipe { count: 45, keys: &[], squares: 45, ..RECIPE }.make());
     let mut film = Film::open(&folder.path.join("a.bk2")).unwrap();
     let mut level = |number: u32, x: usize, y: usize| {
         let gray = film.gray(number).unwrap();

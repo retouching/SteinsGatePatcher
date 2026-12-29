@@ -1,6 +1,7 @@
 //! The page of the videos.
 
 mod draw;
+mod follow;
 mod keys;
 mod sound;
 
@@ -98,18 +99,6 @@ fn booth<'a>(window: &'a mut Harness<'_, App>) -> &'a mut Booth {
 
 fn image(window: &mut Harness<'_, App>) -> u32 {
     booth(window).image()
-}
-
-/// Runs the window until something is true. A video plays at its own pace.
-fn wait_until(window: &mut Harness<'_, App>, mut is_true: impl FnMut(&mut Harness<'_, App>) -> bool) {
-    for _ in 0..1000 {
-        window.step();
-        if is_true(window) {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    panic!("it never happens");
 }
 
 #[test]
@@ -664,22 +653,6 @@ fn on_the_picture(window: &Harness<'_, App>, x: f32, y: f32) -> Pos2 {
 fn drag(window: &mut Harness<'_, App>, from: (f32, f32), to: (f32, f32), modifiers: Modifiers) {
     let [from, to] = [from, to].map(|(x, y)| on_the_picture(window, x, y));
     drag_at(window, from, to, modifiers);
-}
-
-fn drag_at(window: &mut Harness<'_, App>, from: Pos2, to: Pos2, modifiers: Modifiers) {
-    window.hover_at(from);
-    window.run_steps(2);
-    let press = |pressed, pos| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers };
-    window.event(Event::ModifiersChanged(modifiers));
-    window.event(press(true, from));
-    window.run_steps(2);
-    window.hover_at(from.lerp(to, 0.5));
-    window.run_steps(2);
-    window.hover_at(to);
-    window.run_steps(2);
-    window.event(press(false, to));
-    window.event(Event::ModifiersChanged(Modifiers::NONE));
-    window.run_steps(4);
 }
 
 #[test]
