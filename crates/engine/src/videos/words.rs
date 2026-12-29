@@ -44,7 +44,7 @@ pub struct Words {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Token<'t> {
+pub enum Token<'t> {
     Char(char),
     Tag(Tag),
     /// What is between two braces and means nothing.
@@ -55,7 +55,7 @@ enum Token<'t> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Tag {
+pub enum Tag {
     Pos([f64; 2]),
     Turn([f64; 2]),
     Box(Color),
@@ -66,7 +66,7 @@ enum Tag {
 
 /// What changes some letters, up to its end or to the one of the text.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Passage {
+pub enum Passage {
     Size(f64),
     Color(Color),
     Bold,
@@ -77,7 +77,7 @@ enum Passage {
 const PASSAGES: [&str; 4] = ["size", "color", "b", "i"];
 
 impl Passage {
-    fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         PASSAGES[match self {
             Self::Size(_) => 0,
             Self::Color(_) => 1,
@@ -106,8 +106,26 @@ impl Default for Style {
     }
 }
 
+impl Style {
+    /// What a tag changes for the letters after it.
+    pub fn change(&mut self, tag: Tag) {
+        let usual = Self::default();
+        match tag {
+            Tag::Start(Passage::Size(size)) => self.size = size,
+            Tag::Start(Passage::Color(color)) => self.color = color,
+            Tag::Start(Passage::Bold) => self.is_bold = true,
+            Tag::Start(Passage::Italic) => self.is_italic = true,
+            Tag::End("size") => self.size = usual.size,
+            Tag::End("color") => self.color = usual.color,
+            Tag::End("b") => self.is_bold = false,
+            Tag::End("i") => self.is_italic = false,
+            _ => {}
+        }
+    }
+}
+
 /// The parts of a text, and where they are in it.
-fn tokens(text: &str) -> impl Iterator<Item = (Range<usize>, Token<'_>)> {
+pub fn tokens(text: &str) -> impl Iterator<Item = (Range<usize>, Token<'_>)> {
     let mut at = 0;
     std::iter::from_fn(move || {
         let rest = &text[at..];
@@ -197,29 +215,15 @@ impl Words {
                 Tag::Turn(turn) => words.turn = Some(turn),
                 Tag::Box(color) => words.back = Some(color),
                 Tag::Edge(edge) => words.edge = edge,
-                Tag::Start(passage) => {
-                    open.push(passage.name());
-                    match passage {
-                        Passage::Size(size) => style.size = size,
-                        Passage::Color(color) => style.color = color,
-                        Passage::Bold => style.is_bold = true,
-                        Passage::Italic => style.is_italic = true,
-                    }
-                }
+                Tag::Start(passage) => open.push(passage.name()),
                 Tag::End(name) => {
                     if !open.contains(&name) {
                         wrong.push(ProblemKind::UnopenedTag(name.to_owned()));
                     }
                     open.retain(|&other| other != name);
-                    let usual = Style::default();
-                    match name {
-                        "size" => style.size = usual.size,
-                        "color" => style.color = usual.color,
-                        "b" => style.is_bold = false,
-                        _ => style.is_italic = false,
-                    }
                 }
             }
+            style.change(tag);
         }
         // Accents that come after their letter are drawn with it.
         if words.letters.iter().any(|(c, _)| !c.is_ascii()) {

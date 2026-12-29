@@ -70,6 +70,7 @@ mod line;
 mod merge;
 mod plane;
 mod show;
+mod style;
 mod track;
 mod words;
 mod write;
@@ -88,8 +89,10 @@ use file::{Issue, Source};
 pub use file::KEYS;
 pub(crate) use game::{GameLines, SILENCE, silence};
 pub use line::{Color, Form, Key, Line, Row, Shape, ShapeKey, Surface, Track};
-pub use show::{Change, Layer, Part, Piece, Show, Spot, Step, What};
+pub use show::{Change, Layer, Part, Piece, SCREEN, Show, Spot, Step, What};
+pub use style::Look;
 pub use track::{End, Followed, Gray, Images, Refusal, Seen, Span, follow_point, follow_surface};
+pub use words::{Edge, Style};
 
 /// Folder of the files, in a translation.
 const FOLDER: &str = "videos";
