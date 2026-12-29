@@ -390,6 +390,10 @@ impl View<'_> {
             // The list is not on the large screen.
             self.studio.is_large = false;
             (self.studio.takes_focus, self.studio.is_list_waiting) = (false, false);
+            if self.studio.part == Part::Videos {
+                // The lines of a video have no search.
+                self.studio.videos.is_choosing = true;
+            }
             self.studio.take_the_search(ui);
         }
         if self.studio.part == Part::Videos {

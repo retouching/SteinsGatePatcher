@@ -153,6 +153,11 @@ impl View<'_> {
         // A button that the keyboard is on takes the space for itself.
         let on = ui.memory(eframe::egui::Memory::focused).filter(|_| theme::is_the_keyboard_used(ui.ctx()));
         let is_free = !is_writing && on.is_none_or(|on| free_places().contains(&on));
+        let videos = &self.studio.videos;
+        let is_held = videos.is_something_held() || videos.timeline.is_a_line_held();
+        if is_held && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape)) {
+            self.studio.take_back();
+        }
         self.keys_of_the_tools(ui, is_writing, is_free);
         self.keys_of_the_playback(ui);
         if is_free && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Space)) {

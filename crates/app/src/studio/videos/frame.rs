@@ -12,6 +12,8 @@ use sgp_engine::videos::SCREEN;
 use super::place::Point;
 use crate::theme;
 
+/// How far the mouse goes before it moves something.
+const LEAST: f32 = 4.0;
 /// The handle that turns something, and how far it is from it.
 const HANDLE: f32 = 6.5;
 const STEM: f32 = 24.0;
@@ -141,6 +143,11 @@ impl Outline {
         let [end, start] = self.end_of_the_handle(picture);
         [mouse.distance(end) < 2.0 * HANDLE, distance_to(mouse, [start, end]) < 2.0 * HANDLE]
     }
+}
+
+/// Whether the mouse has moved what it took at a place. A click moves nothing.
+pub(super) fn is_far(mouse: Pos2, from: Pos2) -> bool {
+    mouse.distance(from) >= LEAST
 }
 
 /// How far a place is from a line between two others.

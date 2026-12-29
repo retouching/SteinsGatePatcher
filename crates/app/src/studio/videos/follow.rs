@@ -10,13 +10,13 @@ use eframe::egui::{
     Context, CursorIcon, Id, InputState, Key, Modifiers, Pos2, Rect, RectAlign, Response, Sense, Stroke, Ui, vec2,
 };
 use sgp_engine::videos::{
-    Followed, Line, Refusal, Row as Known, SCREEN, Seen, Span, Surface, Time, Track, follow_point, follow_surface,
+    FAR, Followed, Line, Refusal, Row as Known, SCREEN, Seen, Span, Surface, Time, Track, follow_point, follow_surface,
 };
 use sgp_engine::{Error, Movie, Progress, Quality};
 
 use super::Mode;
 use super::bar::{Row, at};
-use super::frame::{self, Frame, Outline, stretches};
+use super::frame::{self, Frame, Outline, is_far, stretches};
 use super::keys::set_times;
 use super::panel::Settings;
 use super::place::Point;
@@ -68,6 +68,9 @@ struct Held {
     take: Take,
     from: Point,
     to: Point,
+    /// Where the mouse took it on the window.
+    mouse: Pos2,
+    has_moved: bool,
     surface: Option<Surface>,
 }
 
@@ -86,12 +89,18 @@ impl Following {
     pub fn is_something_held(&self) -> bool {
         self.held.is_some()
     }
+
+    pub fn let_go(&mut self) {
+        self.held = None;
+    }
 }
 
 /// How the last search ended.
 enum Told {
     Found(Report),
     Refused(Refusal),
+    /// What the line follows has changed meanwhile.
+    Dropped,
 }
 
 /// What there is to know about the images that were searched.
@@ -119,8 +128,8 @@ enum Wanted {
 struct Search {
     progress: Arc<Progress>,
     answer: Receiver<Result<Found, Refusal>>,
-    /// The line as it was: another one has no use for the answer.
-    line: Line,
+    /// What the line followed: once this has changed, the answer is about something else.
+    known: (Option<Track>, Option<Surface>),
     span: Span,
 }
 
@@ -158,7 +167,7 @@ impl Report {
 }
 
 /// Reads the video in a thread, from the image where the search starts.
-fn search(ctx: &Context, movie: Movie, span: Span, line: Line, wanted: Wanted) -> Search {
+fn search(ctx: &Context, movie: Movie, span: Span, line: &Line, wanted: Wanted) -> Search {
     let progress = Arc::new(Progress::default());
     let (sender, answer) = channel();
     let (ctx, for_the_thread) = (ctx.clone(), progress.clone());
@@ -177,7 +186,7 @@ fn search(ctx: &Context, movie: Movie, span: Span, line: Line, wanted: Wanted) -
             ctx.request_repaint();
         }
     });
-    Search { progress, answer, line, span }
+    Search { progress, answer, known: (line.track.clone(), line.surface.clone()), span }
 }
 
 /// When the image of the screen shows something that someone placed: the start, or a time that they corrected.
@@ -219,6 +228,7 @@ impl Studio {
         let following = Following { line, subject, corner: None, held: None, search: None, told: None };
         videos.mode = Some(Mode::Following(Box::new(following)));
         (videos.comes, videos.has_texts, videos.picking) = (true, true, None);
+        videos.work_on_the_lines();
     }
 
     fn following(&mut self) -> Option<&mut Following> {
@@ -264,18 +274,19 @@ impl Studio {
         let movie = self.videos.current().movie.clone();
         if let Some(following) = self.following() {
             (following.told, following.held) = (None, None);
-            following.search = Some(search(ctx, movie, span, line, wanted));
+            following.search = Some(search(ctx, movie, span, &line, wanted));
         }
     }
 
     /// Takes what the search has found.
     pub(super) fn hear_the_search(&mut self) {
-        let line = self.videos.current().current_line().cloned();
-        let Some(following) = self.following() else { return };
+        let videos = &mut self.videos;
+        let Some(line) = videos.reels[videos.current].current_line() else { return };
+        let Some(Mode::Following(following)) = &mut videos.mode else { return };
         let Some(search) = &following.search else { return };
-        if Some(&search.line) != line.as_ref() {
-            // It is about something that was undone, or changed by another program.
-            following.search = None;
+        if (&search.known.0, &search.known.1) != (&line.track, &line.surface) {
+            // It was undone, or changed by another program.
+            (following.search, following.told) = (None, Some(Told::Dropped));
             return;
         }
         let answer = match search.answer.try_recv() {
@@ -480,6 +491,7 @@ impl View<'_> {
         let is_known = line.track.is_some() || surface.is_some_and(|surface| surface.path.len() > 1);
         let is_narrow = area.width() < NARROW;
         let Some(following) = self.studio.following() else { return };
+        let subject = following.subject;
         let is_gone = matches!(&following.told, Some(Told::Found(Report { gone: Some(_), .. }) | Told::Refused(_)));
         let mut left = Row(area);
         if has_a_path {
@@ -494,6 +506,15 @@ impl View<'_> {
             let button = if is_narrow { button.without_words(Icon::Polygon) } else { button };
             let place = left.take(button.width(ui));
             self.opens(ui, place, ("corners", t.corners(), button), Self::numbers_of_the_corners);
+        }
+        if !has_a_path && subject == Subject::Surface {
+            // The corners have numbers, which need no mouse.
+            let button = Button::new(t.frame_in_the_middle()).help(t.frame_in_the_middle_help());
+            let button = button.unless((!is_there).then(|| t.not_at_this_image()));
+            let place = left.take(button.width(ui));
+            if at(ui, place, "frame in the middle", |ui| ui.add(button)).clicked() {
+                self.studio.frame_the_middle();
+            }
         }
         // The next step is the last button, and the orange one.
         let wants_a_search = has_a_path && (!is_known || is_gone);
@@ -586,7 +607,7 @@ impl View<'_> {
                 if let Some((asked, about)) = self.number(ui, row.take(FIELD), (id, &words, t.number_help()), (now, ""))
                 {
                     let mut corners = corners;
-                    corners[corner][axis] = asked;
+                    corners[corner][axis] = asked.clamp(-FAR, FAR);
                     self.studio.put_the_corners(about, corners);
                 }
             }
@@ -628,7 +649,7 @@ impl View<'_> {
                 response.request_focus();
                 self.studio.take_a_corner(frame, mouse, now);
             } else if is_down {
-                self.studio.pull_the_corners(frame.on_the_screen(mouse));
+                self.studio.pull_the_corners(mouse, frame.on_the_screen(mouse));
             } else {
                 self.studio.let_the_corners_go(ui.ctx());
             }
@@ -735,6 +756,7 @@ impl Studio {
         let is_a_point = following.subject == Subject::Point;
         let words = match (&following.told, is_a_point) {
             _ if !is_there => t.not_at_this_image().to_owned(),
+            (Some(Told::Dropped), _) => t.search_was_dropped().to_owned(),
             (Some(Told::Refused(Refusal::Plain)), _) => t.nothing_to_follow().to_owned(),
             (Some(Told::Refused(Refusal::BadStart)), _) => t.nothing_there().to_owned(),
             (Some(Told::Refused(Refusal::Error(error))), _) => t.error_in_the_studio(error),
@@ -760,7 +782,7 @@ impl Studio {
         let Some(surface) = line.and_then(|line| line.surface.as_ref()) else { return };
         let mut corners = surface.at(image.start).0;
         corners[corner] = [corners[corner][0] + x, corners[corner][1] + y];
-        self.put_the_corners(About::Typing("corner"), corners);
+        self.put_the_corners(About::typing("corner"), corners);
     }
 
     /// Puts the corners of the surface somewhere at the image of the screen.
@@ -787,6 +809,9 @@ impl Studio {
     }
 
     fn take_a_corner(&mut self, frame: Frame, mouse: Pos2, now: Time) {
+        if let Some(booth) = &mut self.videos.booth {
+            booth.player.pause();
+        }
         let surface = self.videos.current().current_line().and_then(|line| line.surface.clone());
         let from = on_the_screen(frame.on_the_screen(mouse));
         let Some(following) = self.following() else { return };
@@ -799,17 +824,18 @@ impl Studio {
             }
         };
         following.corner = if let Some(Take::Corner(corner)) = take { Some(corner) } else { None };
-        following.held = take.map(|take| Held { take, from, to: from, surface });
+        following.held = take.map(|take| Held { take, from, to: from, mouse, has_moved: false, surface });
         self.videos.reels[self.videos.current].settle();
     }
 
-    fn pull_the_corners(&mut self, to: Point) {
+    fn pull_the_corners(&mut self, mouse: Pos2, to: Point) {
         let Some(image) = self.videos.image_in_the_line() else { return };
         let Some(held) = self.following().and_then(|following| following.held.as_mut()) else { return };
         held.to = on_the_screen(to);
+        held.has_moved |= is_far(mouse, held.mouse);
         let by = [held.to[0] - held.from[0], held.to[1] - held.from[1]];
         let moved = |[x, y]: Point| [x + by[0], y + by[1]];
-        let Some(mut surface) = held.surface.clone().filter(|_| by != [0.0; 2]) else { return };
+        let Some(mut surface) = held.surface.clone().filter(|_| held.has_moved) else { return };
         let mut corners = surface.at(image.start).0;
         match held.take {
             Take::Corner(corner) => corners[corner] = moved(corners[corner]),
@@ -832,14 +858,27 @@ impl Studio {
                 if width.min(height) < SMALLEST {
                     return;
                 }
-                let path = vec![Known::of_surface(image.start, corners, [0.0; 2])];
-                let surface = Surface { start: image.start, path, ..Surface::default() };
-                self.change_lines(About::Alone, |reel| {
-                    reel.edit(|line| (line.track, line.surface) = (None, Some(surface)));
-                });
+                self.start_the_surface(image.start, corners);
             }
             Take::Corner(_) | Take::All => {}
         }
+    }
+
+    /// The line follows a surface, which has these corners at a time.
+    fn start_the_surface(&mut self, start: Time, corners: Corners) {
+        let surface = Surface { start, path: vec![Known::of_surface(start, corners, [0.0; 2])], ..Surface::default() };
+        self.change_lines(About::Alone, |reel| {
+            reel.edit(|line| (line.track, line.surface) = (None, Some(surface)));
+        });
+    }
+
+    /// The same without a mouse: a frame in the middle of what shows of the video.
+    fn frame_the_middle(&mut self) {
+        let Some(image) = self.videos.image_in_the_line() else { return };
+        let [left, top, right, bottom] = self.videos.zoom.part();
+        let place = |from: f64, to: f64, share: f64| (from + (to - from) * share).round();
+        let [start, end] = [0.375, 0.625].map(|share| [place(left, right, share), place(top, bottom, share)]);
+        self.start_the_surface(image.start, corners_between(start, end));
     }
 }
 

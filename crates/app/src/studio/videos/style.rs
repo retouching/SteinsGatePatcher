@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use eframe::egui::{Color32, Id, Label, Rect, ScrollArea, Ui, vec2};
-use sgp_engine::videos::{Color, Edge, Key, LARGEST_BLUR, Line, Look, SIZES, Setting, Time};
+use sgp_engine::videos::{Color, Edge, FAR, Key, LARGEST_BLUR, Line, Look, SIZES, Setting, Time};
 
 use super::Unit;
 use super::bar::Row;
@@ -166,7 +166,7 @@ impl View<'_> {
             (opacity.round() as u32, 100),
             &t.percent(opacity / 100.0),
         );
-        let slid = slid.map(|opacity| (f64::from(opacity), About::Typing("opacity")));
+        let slid = slid.map(|opacity| (f64::from(opacity), About::Typing(id)));
         let written =
             self.number(ui, row.take(FIELD), (id.with("number"), t.opacity(), t.number_help()), (Some(opacity), "%"));
         if let Some((opacity, about)) = slid.or(written) {
@@ -199,9 +199,8 @@ impl View<'_> {
             widgets::line_of(ui, shown, rail.right_center() + vec2(10.0, 0.0), NUMBER - 10.0);
             let id = Id::unique(("fade of a line", side));
             if let Some(images) = widgets::slider(ui, rail, (id, name), (images, most), &words) {
-                let about = About::Typing(if side == 0 { "fade in" } else { "fade out" });
                 let fade = Time::of_image(images, rate);
-                self.studio.change_lines(about, |reel| reel.each(|line| line.fade[side] = fade));
+                self.studio.change_lines(About::Typing(id), |reel| reel.each(|line| line.fade[side] = fade));
             }
         }
         let is_fading = line.fade != [Time::default(); 2];
@@ -225,14 +224,15 @@ impl View<'_> {
         let id = Id::unique(("side of the box", side));
         let Some(asked) = value(ui, area, id, [name, t.side_of_the_box_help()], &shown).1 else { return };
         let (number, about) = match asked {
-            Asked::Moved(by) => (Some(sides[side] + f64::from(by)), About::Typing("box")),
+            Asked::Moved(by) => (Some(sides[side] + f64::from(by)), About::Typing(id)),
             Asked::Written(text) if text.trim().is_empty() => {
                 let everywhere = |line: &mut Line| line.take_keys(&[Setting::Box], line.from..line.to);
                 return self.studio.change_lines(About::Alone, |reel| reel.edit(everywhere));
             }
             Asked::Written(text) => (t.read_number(&text), About::Alone),
         };
-        if let Some(number) = number {
+        // The opposite side can be pushed one pixel further.
+        if let Some(number) = number.map(|number| number.clamp(1.0 - FAR, FAR - 1.0)) {
             self.studio.put_the_box(about, with_side(sides, side, number));
         }
     }

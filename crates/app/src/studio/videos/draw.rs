@@ -5,11 +5,11 @@ use eframe::egui::{
     Color32, CursorIcon, Id, InputState, Key, Modifiers, Pos2, Rect, RectAlign, Response, Role, Sense, Stroke,
     StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
-use sgp_engine::videos::{Aspect, Color, Form, Setting, Shape, Show, Time};
+use sgp_engine::videos::{Aspect, Color, FAR, Form, LARGEST_ANGLE, MOST_POINTS, Setting, Shape, Show, Time};
 
 use super::Mode;
 use super::bar::{Row, at};
-use super::frame::{self, Frame, Outline, angle_from, distance_to, half, straightened, turned};
+use super::frame::{self, Frame, Outline, angle_from, distance_to, half, is_far, straightened, turned};
 use super::keys::{MARKS, difference};
 use super::panel::{PLACE, Settings, swatches, value};
 use super::place::Point;
@@ -66,6 +66,9 @@ enum Take {
 struct Held {
     take: Take,
     from: Point,
+    /// The same place on the window.
+    mouse: Pos2,
+    has_moved: bool,
     /// The shape before, or nothing until one is drawn.
     shape: Option<Shape>,
     /// All the places of the pen.
@@ -90,6 +93,10 @@ impl Drawing {
         self.held.is_some()
     }
 
+    pub fn let_go(&mut self) {
+        self.held = None;
+    }
+
     fn new(line: usize, shape: Option<usize>) -> Self {
         let tool = if shape.is_some() { Tool::Choose } else { Tool::Rect };
         let (color, opacity, width) = (Color::WHITE, 1.0, 14.0);
@@ -107,6 +114,7 @@ impl Studio {
         }
         videos.mode = Some(Mode::Drawing(Drawing::new(line, shape)));
         (videos.comes, videos.has_texts, videos.picking) = (true, true, None);
+        videos.work_on_the_lines();
     }
 
     fn drawing(&mut self) -> Option<&mut Drawing> {
@@ -143,14 +151,14 @@ impl Studio {
         if let Some(drawing) = self.drawing() {
             drawing.opacity = opacity;
         }
-        self.change_the_shape(About::Typing("opacity of a shape"), |shape| shape.opacity = opacity);
+        self.change_the_shape(About::typing("opacity of a shape"), |shape| shape.opacity = opacity);
     }
 
     fn set_width_of_the_pen(&mut self, wide: f64) {
         if let Some(drawing) = self.drawing() {
             drawing.width = wide;
         }
-        self.change_the_shape(About::Typing("width of a shape"), |shape| {
+        self.change_the_shape(About::typing("width of a shape"), |shape| {
             if let Form::Pen { width, .. } = &mut shape.form {
                 *width = wide;
             }
@@ -166,6 +174,28 @@ impl Studio {
         if let Some(drawing) = self.drawing() {
             drawing.shape = last;
         }
+    }
+
+    /// Adds a shape in the middle of what shows of the video, for someone who has no mouse: the numbers and the arrows
+    /// do the rest.
+    fn add_in_the_middle(&mut self) {
+        let [left, top, right, bottom] = self.videos.zoom.part();
+        let show = self.show();
+        let (Some((_, now)), Some(drawing)) = (self.videos.here(), self.drawing()) else { return };
+        let (line, tool, width) = (drawing.line, drawing.tool, drawing.width);
+        let middle = [f64::midpoint(left, right), f64::midpoint(top, bottom)];
+        let [x, y] = show.in_line(line, now, middle).unwrap_or(middle);
+        let half = [(right - left) / 8.0, (bottom - top) / 8.0].map(|side| side.round().max(SMALLEST));
+        let start = [(x - half[0]).round(), (y - half[1]).round()];
+        let size = half.map(|side| 2.0 * side);
+        self.add_a_shape(
+            About::Alone,
+            match tool {
+                Tool::Oval => Form::Oval { at: start, size },
+                Tool::Pen => Form::Pen { points: vec![[start[0], y.round()], [start[0] + size[0], y.round()]], width },
+                Tool::Choose | Tool::Rect | Tool::Polygon => Form::Rect { at: start, size },
+            },
+        );
     }
 
     fn remove_the_shape(&mut self) {
@@ -318,18 +348,21 @@ impl View<'_> {
             }
         }
         let number = chosen.map(|(number, _)| number);
-        let button = Button::icon(Icon::More, t.shape_actions()).unless(number.is_none().then(|| t.no_shape()));
-        let more = at(ui, more, "shape", |ui| ui.add(button));
-        let Some(number) = number else { return };
+        let is_there = self.studio.is_the_line_there();
+        let more = at(ui, more, "shape", |ui| ui.add(Button::icon(Icon::More, t.shape_actions())));
         widgets::menu(&more, t.shape_actions(), RectAlign::BOTTOM_END, |ui| {
-            if widgets::menu_item(ui, number + 1 < count, t.shape_up()).clicked() {
+            if widgets::menu_item(ui, is_there, t.add_in_the_middle()).clicked() {
+                self.studio.add_in_the_middle();
+            }
+            ui.separator();
+            if widgets::menu_item(ui, number.is_some_and(|number| number + 1 < count), t.shape_up()).clicked() {
                 self.studio.move_in_the_pile(true);
             }
-            if widgets::menu_item(ui, number > 0, t.shape_down()).clicked() {
+            if widgets::menu_item(ui, number.is_some_and(|number| number > 0), t.shape_down()).clicked() {
                 self.studio.move_in_the_pile(false);
             }
             ui.separator();
-            if widgets::menu_item_with(ui, true, t.remove_shape(), &t.keys("Delete")).clicked() {
+            if widgets::menu_item_with(ui, number.is_some(), t.remove_shape(), &t.keys("Delete")).clicked() {
                 self.studio.remove_the_shape();
             }
         });
@@ -457,7 +490,7 @@ impl View<'_> {
     pub(super) fn draw(&mut self, ui: &Ui, response: &Response, frame: Frame, at: Time) {
         let by = arrows(ui, response);
         if by != [0.0; 2] {
-            self.studio.change_the_shape(About::Typing("place of a shape"), |shape| shift(shape, by));
+            self.studio.change_the_shape(About::typing("place of a shape"), |shape| shift(shape, by));
         }
         if !self.studio.is_the_line_there() {
             return;
@@ -478,7 +511,7 @@ impl View<'_> {
                 response.request_focus();
                 self.studio.take_a_shape(&show, (at, frame, mouse), point);
             } else if is_down && self.studio.drawing().is_some_and(|drawing| drawing.held.is_some()) {
-                self.studio.pull_the_shape(point, modifiers);
+                self.studio.pull_the_shape(mouse, point, modifiers);
             } else {
                 self.studio.let_the_shape_go();
             }
@@ -541,13 +574,16 @@ impl Studio {
 
     /// The mouse goes down on the picture.
     fn take_a_shape(&mut self, show: &Show, (at, frame, mouse): (Time, Frame, Pos2), point: Point) {
+        if let Some(booth) = &mut self.videos.booth {
+            booth.player.pause();
+        }
         let chosen = self.chosen_shape();
         let Some(drawing) = self.drawing() else { return };
         let (line, tool) = (drawing.line, drawing.tool);
         let on_the_window = |point: Point| show.on_screen(line, at, point).map(|place| frame.on_the_window(place));
         let over = chosen.as_ref().filter(|_| drawing.points.is_empty());
         let over = over.and_then(|(_, shape)| part_of(&outline(shape, &on_the_window)?, frame, mouse));
-        let held = |take, shape| Some(Held { take, from: point, shape, path: vec![point] });
+        let held = |take, shape| Some(Held { take, from: point, mouse, has_moved: false, shape, path: vec![point] });
         if let Some(part) = over {
             drawing.held = held(part, chosen.map(|(_, shape)| shape));
         } else if tool == Tool::Polygon {
@@ -588,7 +624,7 @@ impl Studio {
         shapes.find(|(_, shape)| touches(shape, point))
     }
 
-    fn pull_the_shape(&mut self, point: Point, modifiers: Modifiers) {
+    fn pull_the_shape(&mut self, mouse: Pos2, point: Point, modifiers: Modifiers) {
         let Some(drawing) = self.drawing() else { return };
         let (tool, wide) = (drawing.tool, drawing.width);
         let Some(held) = &mut drawing.held else { return };
@@ -600,7 +636,7 @@ impl Studio {
                 if held.path.last().is_none_or(|last| (point[0] - last[0]).hypot(point[1] - last[1]) > 2.0) {
                     held.path.push(point.map(f64::round));
                 }
-                (held.path.len() > 1).then(|| Form::Pen { points: thin(&held.path, 1.6), width: wide })
+                (held.path.len() > 1).then(|| Form::Pen { points: stroke(&held.path), width: wide })
             } else {
                 rect_between(from, point, modifiers.shift).map(|(at, size)| match tool {
                     Tool::Oval => Form::Oval { at, size },
@@ -617,7 +653,8 @@ impl Studio {
             }
             return;
         }
-        let Some(before) = held.shape.clone() else { return };
+        held.has_moved |= is_far(mouse, held.mouse);
+        let Some(before) = held.shape.clone().filter(|_| held.has_moved) else { return };
         let by = [point[0] - from[0], point[1] - from[1]];
         let after = match take {
             Take::Draw => return,
@@ -781,6 +818,17 @@ fn touches(shape: &Shape, point: Point) -> bool {
     }
 }
 
+/// The points of a stroke that the mouse has drawn, with as many of them as a line can have.
+fn stroke(path: &[Point]) -> Vec<Point> {
+    let mut close = 1.6;
+    let mut points = thin(path, close);
+    while points.len() > MOST_POINTS {
+        close *= 1.5;
+        points = thin(path, close);
+    }
+    points
+}
+
 /// The same stroke with fewer points: those that are this close to a straight line leave.
 fn thin(points: &[Point], close: f64) -> Vec<Point> {
     let (Some(&first), Some(&last)) = (points.first(), points.last()) else { return Vec::new() };
@@ -819,10 +867,10 @@ fn fields_of(shape: &Shape, what: Aspect) -> Vec<f64> {
 
 fn write_a_field(shape: &mut Shape, what: Aspect, side: usize, value: f64) {
     match (what, &mut shape.form) {
-        (Aspect::Place, Form::Rect { at, .. } | Form::Oval { at, .. }) => at[side] = value,
-        (Aspect::Size, Form::Rect { size, .. } | Form::Oval { size, .. }) => size[side] = value.max(1.0),
-        (Aspect::Width, Form::Pen { width, .. }) => *width = value.max(1.0),
-        (Aspect::Angle, _) => shape.turn = value,
+        (Aspect::Place, Form::Rect { at, .. } | Form::Oval { at, .. }) => at[side] = value.clamp(-FAR, FAR),
+        (Aspect::Size, Form::Rect { size, .. } | Form::Oval { size, .. }) => size[side] = value.clamp(1.0, FAR),
+        (Aspect::Width, Form::Pen { width, .. }) => *width = value.clamp(1.0, FAR),
+        (Aspect::Angle, _) => shape.turn = value.clamp(-LARGEST_ANGLE, LARGEST_ANGLE),
         (Aspect::Opacity, _) => shape.opacity = (value / 100.0).clamp(0.0, 1.0),
         _ => {}
     }

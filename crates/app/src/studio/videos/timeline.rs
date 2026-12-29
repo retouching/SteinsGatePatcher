@@ -160,7 +160,12 @@ impl Default for Timeline {
 
 impl Timeline {
     pub(super) fn let_go(&mut self) {
-        self.pulled = None;
+        (self.pulled, self.guide) = (None, None);
+    }
+
+    /// Whether the mouse holds lines, or something of them.
+    pub(super) fn is_a_line_held(&self) -> bool {
+        self.pulled.as_ref().is_some_and(|pulled| !matches!(pulled.grip, Grip::Place(_)))
     }
 
     /// Whether each image has its own column.
@@ -531,7 +536,7 @@ impl View<'_> {
                 Unit::Time if step < 1.0 => self.t.time(at),
                 Unit::Time => self.t.minutes(at),
             };
-            write(words, theme::FAINT.gamma_multiply(0.8), None, scale.place(at) + 1.0);
+            write(words, theme::FAINT, None, scale.place(at) + 1.0);
         }
         if scale.zoom >= USUAL * 3.0 {
             let first = Time::new(seen.start).unwrap_or_default().image(facts.rate);
@@ -627,6 +632,7 @@ impl Studio {
                 () => reel.choose(Some(line)),
             }
             reel.settle();
+            videos.work_on_the_lines();
             self.is_away = true;
         }
         let videos = &mut self.videos;
@@ -684,7 +690,13 @@ impl Studio {
                             start = end.seconds() - length;
                         }
                     }
-                    let by = start - line.from.seconds();
+                    // The lines stay together: none of them goes out of the video.
+                    let ends = pulled.lines.iter().map(|(_, line)| [line.from, line.to].map(Time::seconds));
+                    let [first, last] = ends.fold([f64::INFINITY, 0.0], |[first, last], [from, to]| {
+                        [f64::min(first, from), f64::max(last, to)]
+                    });
+                    let left = (reel.end().seconds() - last).max(0.0);
+                    let by = (start - line.from.seconds()).clamp(-first, left);
                     self.change_lines(about, |reel| {
                         for (number, line) in &pulled.lines {
                             let from = reel.on_an_image(shift(line.from, by));

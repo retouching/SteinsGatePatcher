@@ -388,7 +388,7 @@ texts! {
     click_a_shape: "Click a shape to choose it.", "Cliquez sur une forme pour la choisir.";
     not_at_this_image: "The line does not show at this image.", "La ligne ne se voit pas à cette image.";
     shape_actions: "More actions on the shape", "Autres actions sur la forme";
-    no_shape: "No shape is chosen.", "Aucune forme n’est choisie.";
+    add_in_the_middle: "Add in the middle", "Ajouter au milieu";
     shape_up: "Bring forward", "Mettre devant";
     shape_down: "Send backward", "Mettre derrière";
     remove_shape: "Delete", "Supprimer";
@@ -439,10 +439,15 @@ texts! {
         "Si le cercle s’écarte du point, cliquez de nouveau sur le point.";
     drag_a_surface: "Drag a frame over what the text has to follow: a screen, a sheet, a sign.",
         "Dessinez un cadre sur ce que le texte doit suivre\u{a0}: un écran, une feuille, une pancarte.";
+    frame_in_the_middle: "Frame in the middle", "Cadre au milieu";
+    frame_in_the_middle_help: "Its corners can then be moved with their numbers.",
+        "Ses coins se déplacent ensuite avec leurs nombres.";
     place_the_corners: "Put the corners on the surface, then click Track. You can also put them yourself on another image.",
         "Posez les coins sur la surface, puis cliquez sur Suivre. Vous pouvez aussi les poser vous-même à une autre image.";
     correct_the_surface: "If the frame moves away from the surface, drag a corner.",
         "Si le cadre s’écarte de la surface, faites glisser un coin.";
+    search_was_dropped: "What the line tracks has changed. The search has stopped.",
+        "Ce que suit la ligne a changé. La recherche s’est arrêtée.";
     nothing_to_follow: "Nothing can be tracked there: it all looks the same. Take a place with edges.",
         "Rien à suivre à cet endroit\u{a0}: tout se ressemble. Prenez un endroit avec des bords.";
     nothing_there: "These corners are not around something of the screen.", "Ces coins n’entourent rien à l’écran.";
@@ -985,7 +990,7 @@ impl Language {
 
     /// What someone presses in the page of a video, and what it does.
     pub fn shortcuts_of_the_videos(self) -> impl Iterator<Item = [String; 2]> {
-        const LIST: [[[&str; 2]; 2]; 19] = [
+        const LIST: [[[&str; 2]; 2]; 20] = [
             [
                 ["Space", "Espace"],
                 ["Play or pause. In the text: Ctrl+Space", "Lecture ou pause. Dans le texte : Ctrl+Espace"],
@@ -1020,6 +1025,7 @@ impl Language {
             [["Ctrl+↑ ↓", "Ctrl+↑ ↓"], ["Previous or next line", "Ligne précédente ou suivante"]],
             [["Ctrl+D, K, Delete", "Ctrl+D, K, Suppr"], ["Duplicate, cut, delete", "Dupliquer, couper, supprimer"]],
             [["Ctrl+Z, Y", "Ctrl+Z, Y"], ["Undo, redo", "Annuler, rétablir"]],
+            [["Escape", "Échap"], ["Put back what you are dragging", "Remettre en place ce que vous faites glisser"]],
             [["Shift or Ctrl+click", "Maj ou Ctrl+clic"], ["Choose several lines", "Choisir plusieurs lignes"]],
             [
                 ["Arrows", "Flèches"],

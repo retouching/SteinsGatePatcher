@@ -12,7 +12,7 @@ pub(super) fn moment(window: &Harness<'_, App>, (at, length): (f32, f32), up: f3
 }
 
 /// The length of `prologue01`, in seconds.
-const LENGTH: f32 = 90.0 / 29.97;
+pub(super) const LENGTH: f32 = 90.0 / 29.97;
 /// How far the lines are from the bottom, and the sound.
 const LINE: f32 = 19.0;
 const WAVE: f32 = 70.0;

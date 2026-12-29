@@ -38,7 +38,7 @@ use self::draw::Drawing;
 use self::follow::Following;
 pub use self::hearing::{Chosen, Hearing};
 use self::pick::Picking;
-use self::reel::Reel;
+use self::reel::{Reel, Refreshed};
 use self::scout::{Found, Wanted};
 use self::screen::Held;
 use self::timeline::Timeline;
@@ -75,6 +75,31 @@ enum Told {
 enum Mode {
     Drawing(Drawing),
     Following(Box<Following>),
+}
+
+impl Mode {
+    /// The number of the line.
+    fn line(&mut self) -> &mut usize {
+        match self {
+            Self::Drawing(drawing) => &mut drawing.line,
+            Self::Following(following) => &mut following.line,
+        }
+    }
+
+    fn is_something_held(&self) -> bool {
+        match self {
+            Self::Drawing(drawing) => drawing.is_something_held(),
+            Self::Following(following) => following.is_something_held(),
+        }
+    }
+
+    /// Lets go of what the mouse holds.
+    fn let_go(&mut self) {
+        match self {
+            Self::Drawing(drawing) => drawing.let_go(),
+            Self::Following(following) => following.let_go(),
+        }
+    }
 }
 
 pub struct Videos {
@@ -216,6 +241,9 @@ impl Videos {
     /// Lists the lines of a video. From what is left to look at in all of them, it opens on the first line of this kind.
     pub fn open_lines(&mut self, number: usize) {
         (self.current, self.is_choosing, self.kept) = (number, false, Filter::All);
+        // Nothing of another video goes on in this one.
+        (self.mode, self.picking, self.marked) = (None, None, None);
+        self.let_go();
         let reel = &mut self.reels[number];
         let is_wanted = |&line: &usize| match self.filter {
             Filter::All | Filter::WithLines => false,
@@ -225,6 +253,13 @@ impl Videos {
         if let Some(line) = reel.order().into_iter().find(is_wanted) {
             reel.choose(Some(line));
             self.comes = true;
+        }
+    }
+
+    /// Lists the lines of the video that is there: someone works on them.
+    fn work_on_the_lines(&mut self) {
+        if std::mem::take(&mut self.is_choosing) {
+            self.kept = Filter::All;
         }
     }
 
@@ -277,6 +312,7 @@ impl Videos {
 
     /// Closes the video, which stops and lets the sound card go. It opens again where it was.
     pub fn leave(&mut self) {
+        self.marked = None;
         if let Some(mut booth) = self.booth.take() {
             self.reels[booth.number].place = Some(booth.image());
         }
@@ -284,12 +320,7 @@ impl Videos {
 
     /// Whether the mouse has taken something on the picture.
     fn is_something_held(&self) -> bool {
-        self.held.is_some()
-            || match &self.mode {
-                Some(Mode::Drawing(drawing)) => drawing.is_something_held(),
-                Some(Mode::Following(following)) => following.is_something_held(),
-                None => false,
-            }
+        self.held.is_some() || self.mode.as_ref().is_some_and(Mode::is_something_held)
     }
 
     /// Shows the line that is open, unless the image that is there does.
@@ -400,30 +431,41 @@ impl Videos {
 
     /// Reads again the files that another program changed. One that cannot be read stops nothing else.
     pub fn refresh(&mut self, project: &Project) -> Result<()> {
-        let (mut has_changed, mut result) = (false, Ok(()));
-        for reel in &mut self.reels {
+        let (mut read, mut result) = (Vec::new(), Ok(()));
+        for (number, reel) in self.reels.iter_mut().enumerate() {
             match reel.refresh(project.folder()) {
-                Ok(false) => {}
-                Ok(true) => {
-                    has_changed = true;
+                Ok(Refreshed::Nothing) => {}
+                Ok(Refreshed::Read(open)) => {
+                    read.push((number, open));
                     reel.check(project);
                 }
                 Err(error) => result = result.and(Err(error)),
             }
         }
-        if has_changed {
-            self.let_go();
-            self.list();
-        }
+        self.take_what_was_read(&read);
         result
+    }
+
+    /// Another program has changed these videos. Each comes with the number of the line that was open in it, unless the
+    /// line has left.
+    fn take_what_was_read(&mut self, read: &[(usize, Option<usize>)]) {
+        if read.is_empty() {
+            return;
+        }
+        let own: Vec<_> = read.iter().filter(|(number, _)| *number == self.current).map(|(_, open)| *open).collect();
+        if let Some(&open) = own.last() {
+            self.let_go();
+            match (&mut self.mode, open.filter(|_| own.iter().all(Option::is_some))) {
+                (Some(mode), Some(line)) => *mode.line() = line,
+                (mode, _) => *mode = None,
+            }
+        }
+        self.list();
     }
 
     /// The tools leave with the line that they are for.
     fn check_the_mode(&mut self) {
-        let line = self.mode.as_ref().map(|mode| match mode {
-            Mode::Drawing(drawing) => drawing.line,
-            Mode::Following(following) => following.line,
-        });
+        let line = self.mode.as_mut().map(|mode| *mode.line());
         let is_there = !self.is_choosing && self.booth.is_some() && self.current().current() == line;
         if line.is_some() && !is_there {
             (self.mode, self.picking) = (None, None);
@@ -439,6 +481,7 @@ impl Videos {
     /// The lines have other numbers: what the mouse holds may be another one.
     fn let_go(&mut self) {
         self.held = None;
+        self.mode.iter_mut().for_each(Mode::let_go);
         self.timeline.let_go();
     }
 
@@ -451,26 +494,23 @@ impl Videos {
     pub fn save(&mut self, project: &Project) -> Result<()> {
         /// Nobody writes a file more often than this in a row.
         const TRIES: usize = 4;
-        let (mut result, mut has_changed) = (Ok(()), false);
-        for reel in self.reels.iter_mut().filter(|reel| reel.video.is_changed()) {
+        let (mut result, mut read) = (Ok(()), Vec::new());
+        for (number, reel) in self.reels.iter_mut().enumerate().filter(|(_, reel)| reel.video.is_changed()) {
             let mut write = || {
                 for _ in 0..TRIES {
                     if reel.video.save(project.folder())? {
                         break;
                     }
-                    if reel.refresh(project.folder())? {
+                    if let Refreshed::Read(open) = reel.refresh(project.folder())? {
                         reel.check(project);
-                        has_changed = true;
+                        read.push((number, open));
                     }
                 }
                 Ok(())
             };
             result = result.and(write());
         }
-        if has_changed {
-            self.let_go();
-            self.list();
-        }
+        self.take_what_was_read(&read);
         result
     }
 

@@ -16,7 +16,7 @@ pub(super) fn open_the_squares(bench: &Bench) -> Harness<'static, App> {
 }
 
 fn open_the_line(bench: &Bench) -> Harness<'static, App> {
-    bench.folder.write("Esperanto/videos/imv005.toml", LINE);
+    bench.folder.write(IMV, LINE);
     let mut window = open_the_videos(bench, "", USUAL);
     press_with(&mut window, Modifiers::COMMAND, Key::F);
     write(&mut window, "imv005");

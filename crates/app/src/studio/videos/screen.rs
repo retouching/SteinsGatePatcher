@@ -3,18 +3,16 @@
 use eframe::egui::{
     CursorIcon, EventFilter, Id, Key, Modifiers, Popup, Pos2, Response, Role, Sense, Stroke, Ui, WidgetInfo,
 };
-use sgp_engine::videos::{self, Line, SCREEN, Show, Spot, Time, What};
+use sgp_engine::videos::{self, Line, Show, Spot, Time, What};
 
 use super::Mode;
-use super::frame::{Frame, Outline, angle_from, distance_to, half, straightened, stretches, turned};
-use super::place::Point;
+use super::frame::{Frame, Outline, angle_from, distance_to, half, is_far, straightened, stretches, turned};
+use super::place::{Point, on_the_screen};
 use super::reel::About;
 use crate::studio::Studio;
 use crate::studio::view::View;
 use crate::theme;
 
-/// How far the mouse goes before it moves something.
-const LEAST: f32 = 4.0;
 /// How far a place attracts the words, across and down, in pixels of the screen of the game.
 const PULL: [f64; 2] = [16.0, 14.0];
 /// Around the words, inside of their outline.
@@ -240,12 +238,12 @@ impl View<'_> {
 
     /// The arrows move the words by one pixel, or by ten with Shift.
     fn keys_of_the_words(&mut self, ui: &Ui, response: &Response) {
-        let [x, y] = arrows(ui, response);
-        if [x, y] != [0.0; 2] {
+        let by = arrows(ui, response);
+        if by != [0.0; 2] {
             let videos = &mut self.studio.videos;
-            let places = videos.current().chosen().clone().into_iter().map(|line| (line, videos.place_of(line)));
-            let places: Vec<_> = places.map(|(line, place)| (line, [place[0] + x, place[1] + y])).collect();
-            self.studio.put_lines(About::Typing("place"), &places);
+            let places = videos.current().chosen().clone().into_iter();
+            let places: Vec<_> = places.map(|line| (line, videos.place_of(line))).collect();
+            self.studio.move_lines(About::typing("place"), &places, by);
         }
     }
 }
@@ -253,9 +251,16 @@ impl View<'_> {
 impl Studio {
     /// Puts lines somewhere on the screen.
     pub(super) fn put_lines(&mut self, about: About, places: &[(usize, Point)]) {
-        let on_the_screen = |[x, y]: Point| [x.round().clamp(0.0, SCREEN[0]), y.round().clamp(0.0, SCREEN[1])];
-        let key = |place| videos::Key { pos: Some(on_the_screen(place)), ..Default::default() };
+        let key = |place| videos::Key { pos: Some(place), ..Default::default() };
         self.give_each(about, places.iter().map(|&(line, place)| (line, key(place))).collect());
+    }
+
+    /// Moves lines from these places. They keep what is between them.
+    fn move_lines(&mut self, about: About, lines: &[(usize, Point)], by: Point) {
+        let places: Vec<_> = lines.iter().map(|(_, place)| *place).collect();
+        let by = on_the_screen(&places, by);
+        let moved = |&(line, [x, y]): &(usize, Point)| (line, [x + by[0], y + by[1]]);
+        self.put_lines(about, &lines.iter().map(moved).collect::<Vec<_>>());
     }
 
     /// The lines of the video, as they are drawn.
@@ -290,6 +295,7 @@ impl Studio {
             self.choose_line(|reel| reel.choose(Some(line)));
         }
         let videos = &mut self.videos;
+        videos.work_on_the_lines();
         videos.reels[videos.current].settle();
         let in_line = |point| show.in_line(line, at, point).unwrap_or(point);
         let corners = show.spots(at).into_iter().rfind(|spot| spot.line == line && spot.what == What::Text);
@@ -328,7 +334,7 @@ impl Studio {
         let videos = &mut self.videos;
         let reel = &videos.reels[videos.current];
         let Some(held) = videos.held.as_mut() else { return };
-        held.has_moved |= mouse.distance(held.from) >= LEAST;
+        held.has_moved |= is_far(mouse, held.from);
         if !held.has_moved || held.grip == Grip::Shape {
             return;
         }
@@ -360,7 +366,9 @@ impl Studio {
         }
         let mut wanted = [place[0] + now[0] - held.start[0], place[1] + now[1] - held.start[1]];
         held.guides = [None; 2];
-        if !modifiers.alt {
+        // Where a line that follows something is on the screen has nothing to do with these places.
+        let line = reel.video.line(held.line);
+        if !modifiers.alt && line.track.is_none() && line.surface.is_none() {
             let usual = reel.video.place();
             let before = held.before;
             let known = [&[960.0][..], &[usual[1], 1000.0, 540.0, 120.0]];
@@ -370,15 +378,9 @@ impl Studio {
                 wanted[axis] = held.guides[axis].unwrap_or(wanted[axis]);
             }
         }
-        let by = [wanted[0] - place[0], wanted[1] - place[1]];
-        // Where a line that follows something is on the screen has nothing to do with these places.
-        let line = reel.video.line(held.line);
-        if line.track.is_some() || line.surface.is_some() {
-            held.guides = [None; 2];
-        }
-        let places: Vec<_> =
-            held.lines.iter().map(|&(line, place, _)| (line, [place[0] + by[0], place[1] + by[1]])).collect();
-        self.put_lines(About::Held("place"), &places);
+        let by = [wanted[0].round() - place[0], wanted[1].round() - place[1]];
+        let lines: Vec<_> = held.lines.iter().map(|&(line, place, _)| (line, place)).collect();
+        self.move_lines(About::Held("place"), &lines, by);
     }
 }
 

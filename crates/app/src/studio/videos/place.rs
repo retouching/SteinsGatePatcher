@@ -4,7 +4,7 @@ use eframe::egui::{
     Align, Color32, Id, Layout, Rect, RectAlign, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, WidgetInfo, vec2,
 };
 use sgp_engine::Project;
-use sgp_engine::videos::{Key, Line, SCREEN, Setting, Spot, Time, Video, What};
+use sgp_engine::videos::{Key, LARGEST_ANGLE, Line, SCREEN, Setting, Spot, Time, Video, What};
 
 use super::Told;
 use super::bar::{Row, at};
@@ -28,8 +28,6 @@ const WIDTH: f32 = 284.0;
 const GRID: f32 = 240.0;
 const FIELD: f32 = 74.0;
 const ARROW: f32 = 16.0;
-/// The words go around this many degrees at most.
-const MOST: f64 = 3600.0;
 
 pub(super) type Point = [f64; 2];
 
@@ -64,8 +62,9 @@ impl View<'_> {
             if let Some((at, about)) =
                 self.number(ui, fields[2 * axis], (id, name, t.number_help()), (Some(place[axis]), ""))
             {
-                let mut place = place;
-                place[axis] = at.clamp(0.0, SCREEN[axis]);
+                let by = [0, 1].map(|other| if other == axis { at - place[axis] } else { 0.0 });
+                let by = on_the_screen(&[place], by);
+                let place = [place[0] + by[0], place[1] + by[1]];
                 self.studio.give(about, |_, _| Key { pos: Some(place), ..Key::default() });
             }
         }
@@ -135,7 +134,7 @@ impl View<'_> {
             let id = Id::unique(("angle of a line", side));
             if let Some((angle, about)) = self.number(ui, fields[2 * side], (id, name, help), (Some(turn[side]), "°"))
             {
-                let angle = angle.clamp(-MOST, MOST);
+                let angle = angle.clamp(-LARGEST_ANGLE, LARGEST_ANGLE);
                 let chosen = self.studio.videos.current().chosen().clone();
                 let angles = chosen.into_iter();
                 let angles = angles.map(|line| (line, turned(self.studio.videos.turn_of(line), side, angle))).collect();
@@ -227,6 +226,15 @@ impl View<'_> {
     }
 }
 
+/// How far places can go together. They stay on the screen, and one that is already out of it goes no further.
+pub(super) fn on_the_screen(places: &[Point], by: Point) -> Point {
+    [0, 1].map(|axis| {
+        let back = places.iter().map(|place| -place[axis].max(0.0)).fold(f64::NEG_INFINITY, f64::max);
+        let forth = places.iter().map(|place| (SCREEN[axis] - place[axis]).max(0.0)).fold(f64::INFINITY, f64::min);
+        by[axis].clamp(back, forth)
+    })
+}
+
 /// Two angles once the first or the last one is another one. Words that do not turn still do not.
 fn turned(mut turn: [f64; 2], side: usize, angle: f64) -> [f64; 2] {
     if side == 0 && turn[0] == turn[1] {
@@ -245,7 +253,7 @@ fn place_of(cell: usize, [left, up, right, down]: [f64; 4]) -> Point {
     let [width, height] = SCREEN;
     let x = [SIDE + left, width / 2.0, width - SIDE - right][cell % 3];
     let y = [TOP + up, (height + up - down) / 2.0, BOTTOM][cell / 3];
-    [x.round(), y.round()]
+    [x.round().clamp(0.0, width), y.round().clamp(0.0, height)]
 }
 
 /// How far the words of a line go around their place, on the left, up, on the right and down.

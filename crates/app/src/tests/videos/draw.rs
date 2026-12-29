@@ -22,10 +22,6 @@ fn open_the_tools(bench: &Bench) -> Harness<'static, App> {
     window
 }
 
-fn has_tools(window: &Harness<'_, App>) -> bool {
-    window.query_by_role_and_label(Role::RadioGroup, "Tool").is_some()
-}
-
 /// Whether numbers are the same, give or take what the mouse cannot do on this window.
 fn is_close(numbers: &[f64], wanted: &[f64]) {
     let is_it = numbers.len() == wanted.len() && numbers.iter().zip(wanted).all(|(a, b)| (a - b).abs() < 4.0);

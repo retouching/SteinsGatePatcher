@@ -1,23 +1,31 @@
 //! The page of the videos.
 
+mod agents;
 mod draw;
 mod follow;
+mod gestures;
 mod keys;
+mod limits;
 mod settings;
 mod sound;
 mod zoom;
 
 use eframe::egui::{MouseWheelSource, MouseWheelUnit, TouchPhase};
+use sgp_engine::videos::{Line, Time};
 
 use super::*;
 use crate::studio::Booth;
+
+/// The files of two videos.
+const PROLOGUE: &str = "Esperanto/videos/prologue01.toml";
+const IMV: &str = "Esperanto/videos/imv005.toml";
 
 const LINES: &str = "[[line]]\nfrom = 0.2\nto = 0.6\ntext = \"One\"\n\n[[line]]\nfrom = 1\nto = 1.4\ntext = \"Two\"\n";
 
 /// The studio on its videos. `prologue01` has these lines.
 fn open_the_videos(bench: &Bench, lines: &str, size: Vec2) -> Harness<'static, App> {
     if !lines.is_empty() {
-        bench.folder.write("Esperanto/videos/prologue01.toml", lines);
+        bench.folder.write(PROLOGUE, lines);
     }
     let mut window = open_the_studio(bench, SCENE, size);
     click(&mut window, "Videos");
@@ -71,10 +79,8 @@ fn filters_come_with_something_to_look_at() {
     let mut window = open_the_videos(&bench, LINES, USUAL);
     assert!(window.query_by_role_and_label(Role::RadioButton, "To review").is_none());
     // Someone else writes in the file: it is read again.
-    bench
-        .folder
-        .write("Esperanto/videos/prologue01.toml", LINES.replace("text = \"One\"", "text = \"One\"\nreview = true"));
-    bench.folder.write("Esperanto/videos/imv005.toml", LINES.replace("to = 0.6", "to = 0.1"));
+    bench.folder.write(PROLOGUE, LINES.replace("text = \"One\"", "text = \"One\"\nreview = true"));
+    bench.folder.write(IMV, LINES.replace("to = 0.6", "to = 0.1"));
     wait(&mut window);
     window.get_by_role_and_label(Role::RadioButton, "To review").click();
     window.run_steps(4);
@@ -85,8 +91,8 @@ fn filters_come_with_something_to_look_at() {
     assert_eq!(rows(&window, "List of videos").len(), 2);
 
     // They leave with it, and all the videos come back.
-    bench.folder.write("Esperanto/videos/prologue01.toml", LINES);
-    bench.folder.write("Esperanto/videos/imv005.toml", "");
+    bench.folder.write(PROLOGUE, LINES);
+    bench.folder.write(IMV, "");
     wait(&mut window);
     assert!(window.query_by_label("With lines").is_none());
     assert!(rows(&window, "List of videos").len() > 2);
@@ -236,17 +242,38 @@ fn the_volume_and_the_output_are_remembered() {
 fn saved(window: &mut Harness<'_, App>, bench: &Bench) -> String {
     wait(window);
     assert!(studio(window).is_saved());
-    String::from_utf8(bench.folder.read("Esperanto/videos/prologue01.toml")).unwrap()
+    String::from_utf8(bench.folder.read(PROLOGUE)).unwrap()
 }
 
 /// The studio on the lines of `prologue01`.
 fn open_the_lines(bench: &Bench, lines: &str) -> Harness<'static, App> {
     let mut window = open_the_videos(bench, lines, USUAL);
-    press_with(&mut window, Modifiers::COMMAND, Key::F);
-    write(&mut window, "prologue01");
-    press(&mut window, &[Key::Enter]);
-    wait_for_the_studio(&mut window);
+    open_a_video(&mut window, "prologue01");
     window
+}
+
+/// Goes to another video from anywhere.
+fn open_a_video(window: &mut Harness<'_, App>, name: &str) {
+    press_with(window, Modifiers::COMMAND, Key::F);
+    write(window, name);
+    press(window, &[Key::Enter]);
+    wait_for_the_studio(window);
+}
+
+/// The lines of the video that is open, as they are in the studio.
+fn all_lines(window: &Harness<'_, App>) -> Vec<Line> {
+    studio(window).videos.current().video.lines().cloned().collect()
+}
+
+/// When they start and end.
+fn times(window: &Harness<'_, App>) -> Vec<[f64; 2]> {
+    all_lines(window).iter().map(|line| [line.from, line.to].map(Time::seconds)).collect()
+}
+
+/// What is wrong with them.
+fn problems(window: &Harness<'_, App>) -> Vec<String> {
+    let problems = &studio(window).videos.current().problems;
+    problems.iter().map(|(line, problem)| format!("{line:?} {:?}", problem.kind)).collect()
 }
 
 fn lines(window: &Harness<'_, App>) -> Vec<String> {
@@ -421,7 +448,7 @@ fn someone_else_writes_in_the_same_file() {
     write(&mut window, "!");
     // Before this change is saved.
     let theirs = format!("[[line]]\nfrom = 0.05\nto = 0.1\ntext = \"Zero\"\n\n{}", LINES.replace("Two", "Deux"));
-    bench.folder.write("Esperanto/videos/prologue01.toml", &theirs);
+    bench.folder.write(PROLOGUE, &theirs);
     assert_eq!(saved(&mut window, &bench), theirs.replace("One", "One!"));
     assert_eq!(lines(&window), ["0:00.05, Zero", "0:00.20, One!", "0:01.00, Deux"]);
     // The same line is open, and the undo is about it only.
@@ -441,7 +468,7 @@ fn a_broken_file_is_not_written() {
     assert!(window.query_by_label("New line").is_none());
     press_with(&mut window, Modifiers::COMMAND, Key::D);
     assert_eq!(saved(&mut window, &bench), "line = 3\n");
-    bench.folder.write("Esperanto/videos/prologue01.toml", LINES);
+    bench.folder.write(PROLOGUE, LINES);
     wait(&mut window);
     assert_eq!(lines(&window), ["0:00.20, One", "0:01.00, Two"]);
 }
@@ -653,6 +680,19 @@ fn on_the_picture(window: &Harness<'_, App>, x: f32, y: f32) -> Pos2 {
     picture.min + vec2(x, y) * picture.width() / 1920.0
 }
 
+/// The button of the mouse goes down somewhere, or up.
+fn mouse(window: &mut Harness<'_, App>, pos: Pos2, pressed: bool) {
+    window.hover_at(pos);
+    window.run_steps(2);
+    window.event(Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
+    window.run_steps(2);
+}
+
+/// Whether the tools to draw are open.
+fn has_tools(window: &Harness<'_, App>) -> bool {
+    window.query_by_role_and_label(Role::RadioGroup, "Tool").is_some()
+}
+
 /// Turns the wheel so many times where the mouse is.
 fn wheel(window: &mut Harness<'_, App>, delta: Vec2, times: usize, modifiers: Modifiers) {
     window.event(Event::ModifiersChanged(modifiers));
@@ -729,10 +769,10 @@ fn the_handle_turns_the_words() {
 #[test]
 fn the_lines_alone_can_be_installed() {
     let bench = Bench::with_videos();
-    bench.folder.write("Esperanto/videos/prologue01.toml", LINES.replace("text", "review = true\ntext"));
+    bench.folder.write(PROLOGUE, LINES.replace("text", "review = true\ntext"));
     let mut window = open_the_studio(&bench, "", USUAL);
     assert!(window.get_by_label("Install").accesskit_node().is_disabled());
-    bench.folder.write("Esperanto/videos/prologue01.toml", LINES);
+    bench.folder.write(PROLOGUE, LINES);
     wait(&mut window);
     assert!(!window.get_by_label("Install").accesskit_node().is_disabled());
 }

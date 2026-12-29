@@ -3,7 +3,7 @@
 use sgp_engine::videos::Time;
 
 use super::Told;
-use super::reel::{About, Reel, Side};
+use super::reel::{About, Changed, Reel, Side};
 use crate::studio::{Message, Studio};
 
 impl Studio {
@@ -11,11 +11,16 @@ impl Studio {
     pub(super) fn change_lines(&mut self, about: About, change: impl FnOnce(&mut Reel)) {
         let videos = &mut self.videos;
         let reel = &mut videos.reels[videos.current];
-        if reel.video.broken().is_some() || !reel.change(about, self.now, change) {
+        if reel.video.broken().is_some() {
             return;
         }
-        reel.check(&self.project);
+        let changed = reel.change(about, self.now, change);
+        if changed == Changed::Nothing {
+            return;
+        }
+        reel.check_again(&self.project, &changed);
         videos.told = None;
+        videos.work_on_the_lines();
         if !matches!(about, About::Held(_)) {
             videos.let_go();
         }
@@ -27,6 +32,7 @@ impl Studio {
     pub(super) fn choose_line(&mut self, choose: impl FnOnce(&mut Reel)) {
         let videos = &mut self.videos;
         choose(&mut videos.reels[videos.current]);
+        videos.work_on_the_lines();
         (videos.comes, self.is_away) = (true, true);
     }
 
@@ -86,6 +92,21 @@ impl Studio {
         reel.check(&self.project);
         (videos.told, videos.comes, self.is_away) = (None, true, true);
         videos.let_go();
+        videos.list();
+        self.changed = Some(self.now);
+    }
+
+    /// Lets go of what the mouse holds, which goes back to where it was.
+    pub(super) fn take_back(&mut self) {
+        let videos = &mut self.videos;
+        videos.let_go();
+        let reel = &mut videos.reels[videos.current];
+        match reel.take_back() {
+            Ok(false) => return reel.settle(),
+            Ok(true) => {}
+            Err(error) => return self.tell(Message::Failed(error)),
+        }
+        reel.check(&self.project);
         videos.list();
         self.changed = Some(self.now);
     }

@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use eframe::egui::TextureHandle;
+use eframe::egui::{Id, TextureHandle};
 use sgp_engine::videos::{Line, Time, Video};
 use sgp_engine::{Error, Movie, Problem, Project, Result};
 
@@ -25,9 +25,33 @@ const LONGEST: f64 = 3600.0;
 pub enum About {
     Alone,
     /// Until someone stops for a moment.
-    Typing(&'static str),
+    Typing(Id),
     /// As long as the mouse holds something.
     Held(&'static str),
+}
+
+impl About {
+    /// What someone types, or changes with the arrows.
+    pub fn typing(what: &'static str) -> Self {
+        Self::Typing(Id::unique(what))
+    }
+}
+
+/// What a change has done.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Changed {
+    Nothing,
+    /// These lines are not the same, and the others still have their numbers.
+    Lines(Vec<usize>),
+    All,
+}
+
+/// What the file of the video had for the page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refreshed {
+    Nothing,
+    /// Another program changed it. The line that was open is this one now, unless it has left.
+    Read(Option<usize>),
 }
 
 pub struct Reel {
@@ -84,6 +108,22 @@ impl Reel {
     pub fn check(&mut self, project: &Project) {
         self.revision += 1;
         self.problems = self.video.problems(self.length(), project.fonts());
+    }
+
+    /// The same after a change of the lines. Those that have not changed still have the same problems.
+    pub fn check_again(&mut self, project: &Project, changed: &Changed) {
+        let lines = match changed {
+            Changed::Nothing => return,
+            Changed::Lines(lines) => lines,
+            Changed::All => return self.check(project),
+        };
+        self.revision += 1;
+        self.problems.retain(|(line, _)| line.is_none_or(|line| !lines.contains(&line)));
+        for &line in lines {
+            let found = self.video.problems_of(line, self.length(), project.fonts());
+            self.problems.extend(found.into_iter().map(|problem| (Some(line), problem)));
+        }
+        self.problems.sort_by_key(|(line, _)| *line);
     }
 
     pub fn length(&self) -> Option<Time> {
@@ -182,13 +222,20 @@ impl Reel {
         self.last = None;
     }
 
-    /// Changes the lines, and keeps what they were to go back to it. Says whether something is not the same.
-    pub fn change(&mut self, about: About, now: f64, change: impl FnOnce(&mut Self)) -> bool {
+    /// Changes the lines, and keeps what they were to go back to it. Tells what is not the same.
+    pub fn change(&mut self, about: About, now: f64, change: impl FnOnce(&mut Self)) -> Changed {
         let (former, last) = (self.moment(), self.last);
         change(self);
         let was = &former.video;
-        if was.place() == self.video.place() && was.lines().eq(self.video.lines()) {
-            return false;
+        let changed = if was.place() != self.video.place() || was.len() != self.video.len() {
+            Changed::All
+        } else {
+            let pairs = was.lines().zip(self.video.lines()).enumerate();
+            let lines: Vec<_> = pairs.filter(|(_, (was, is))| was != is).map(|(number, _)| number).collect();
+            if lines.is_empty() { Changed::Nothing } else { Changed::Lines(lines) }
+        };
+        if changed == Changed::Nothing {
+            return changed;
         }
         let is_the_same = match (about, last) {
             (About::Typing(_), Some((last, at))) => last == about && now < at + PAUSE,
@@ -203,7 +250,7 @@ impl Reel {
         }
         self.redo.clear();
         self.last = Some((about, now));
-        true
+        changed
     }
 
     fn moment(&self) -> Moment {
@@ -218,33 +265,59 @@ impl Reel {
     pub fn go(&mut self, is_back: bool) -> Result<bool> {
         let now = self.moment();
         let (from, to) = if is_back { (&mut self.undo, &mut self.redo) } else { (&mut self.redo, &mut self.undo) };
-        let Some(moment) = from.pop() else { return Ok(false) };
+        let Some(moment) = from.last() else { return Ok(false) };
         self.video.go_back(&moment.video)?;
         to.push(now);
-        (self.current, self.chosen) = (moment.current, moment.chosen);
+        self.stand_at_the_end_of(is_back);
+        Ok(true)
+    }
+
+    /// Takes the last moment of a side, once the lines are those that it has.
+    fn stand_at_the_end_of(&mut self, is_back: bool) {
+        let side = if is_back { &mut self.undo } else { &mut self.redo };
+        if let Some(moment) = side.pop() {
+            (self.current, self.chosen) = (moment.current, moment.chosen);
+        }
         self.last = None;
+    }
+
+    /// Puts back what the mouse has changed since it took something, as if it had not. Says whether it had.
+    pub fn take_back(&mut self) -> Result<bool> {
+        let is_held = matches!(self.last, Some((About::Held(_), _)));
+        let Some(moment) = self.undo.last().filter(|_| is_held) else { return Ok(false) };
+        self.video.go_back(&moment.video)?;
+        self.stand_at_the_end_of(true);
         Ok(true)
     }
 
     /// Reads the file again if another program changed it. The same line stays open.
-    pub fn refresh(&mut self, folder: &Path) -> Result<bool> {
+    pub fn refresh(&mut self, folder: &Path) -> Result<Refreshed> {
         let former: Vec<_> = self.chosen.iter().map(|&line| (line, self.video.line(line).clone())).collect();
+        let count = self.video.len();
         let others = self.undo.iter_mut().chain(&mut self.redo).map(|moment| &mut moment.video);
         if !self.video.refresh(folder, others)? {
-            return Ok(false);
+            return Ok(Refreshed::Nothing);
         }
         let video = &self.video;
         let found = |number: usize, line: &Line| {
-            let close = |is_it: fn(&Line, &Line) -> bool| {
-                let same = video.lines().enumerate().filter(|(_, other)| is_it(other, line));
+            let close = |is_it: &dyn Fn(&Line) -> bool| {
+                let same = video.lines().enumerate().filter(|(_, other)| is_it(other));
                 same.map(|(place, _)| place).min_by_key(|place| place.abs_diff(number))
             };
-            let near = || close(|a, b| a.from == b.from).or(close(|a, b| a.text == b.text && !a.text.is_empty()));
-            close(|a, b| a == b).or_else(near).or_else(|| number.min(video.len().checked_sub(1)?).into())
+            let is_rewritten = |other: &Line| other.from == line.from && video.len() == count;
+            let has_its_words = |other: &Line| other.text == line.text && !line.text.is_empty();
+            close(&|other| other == line).or_else(|| close(&is_rewritten)).or_else(|| close(&has_its_words))
         };
         let places: Vec<_> = former.iter().map(|(number, line)| (*number, found(*number, line))).collect();
-        self.current = places.iter().find(|(number, _)| Some(*number) == self.current).and_then(|(_, place)| *place);
-        self.chosen = places.into_iter().filter_map(|(_, place)| place).collect();
+        let open = places.iter().find(|(number, _)| Some(*number) == self.current).and_then(|(_, place)| *place);
+        // Another one is open when it has left: the one that starts then, or that has its place.
+        let next = |(number, line): &(usize, Line)| {
+            let starts = video.lines().position(|other| other.from == line.from);
+            starts.or_else(|| (*number).min(video.len().checked_sub(1)?).into())
+        };
+        let was_open = former.iter().find(|(number, _)| Some(*number) == self.current);
+        self.current = open.or_else(|| was_open.and_then(next));
+        self.chosen = places.into_iter().filter_map(|(_, place)| place).chain(self.current).collect();
         // The former ones can say another number of a line that is not there any more.
         for moment in self.undo.iter_mut().chain(&mut self.redo) {
             let count = moment.video.len();
@@ -252,10 +325,10 @@ impl Reel {
             moment.current = moment.current.filter(|&line| line < count).or(moment.chosen.first().copied());
         }
         self.last = None;
-        Ok(true)
+        Ok(Refreshed::Read(open))
     }
 
-    fn end(&self) -> Time {
+    pub fn end(&self) -> Time {
         self.length().or(Time::new(LONGEST)).unwrap_or_default()
     }
 
@@ -271,8 +344,8 @@ impl Reel {
         self.facts.map_or(at, |facts| Time::of_image(at.image(facts.rate), facts.rate))
     }
 
-    /// How long the shortest line shows.
-    fn least(&self) -> f64 {
+    /// How long the shortest line shows, in seconds: an image.
+    pub fn least(&self) -> f64 {
         self.facts.map_or(0.1, |facts| 1.0 / facts.rate)
     }
 
@@ -309,12 +382,12 @@ impl Reel {
     /// The same line again, just after the one that is open.
     pub fn duplicate(&mut self) {
         let Some(line) = self.current_line().cloned() else { return };
-        let end = self.end().seconds();
-        let from = line.to.seconds().min(end - 0.1).max(0.0);
-        let to = (from + line.to.seconds() - line.from.seconds()).min(end);
-        let time = |seconds: f64| self.on_an_image(Time::new(seconds).unwrap_or_default());
-        let line = self.moved(line, time(from), time(to));
-        let number = self.video.add(line);
+        let (end, least) = (self.end().seconds(), self.least());
+        let time = |seconds: f64| self.on_an_image(Time::new(seconds.min(end)).unwrap_or_default());
+        let from = time(line.to.seconds().min(end - least.max(0.1)).max(0.0));
+        let length = line.to.seconds() - line.from.seconds();
+        let to = time(from.seconds() + length.max(least));
+        let number = self.video.add(self.moved(line, from, to));
         self.choose(Some(number));
     }
 
@@ -341,15 +414,21 @@ impl Reel {
         chosen.len()
     }
 
-    /// Changes when the line starts, or when it ends. The other one stays on its side.
+    /// Changes when the line starts, or when it ends. The other one stays on its side, and an image shows at least.
     pub fn set_side(&mut self, side: Side, at: Time) {
-        let (at, end) = (self.on_an_image(at.min(self.end())), self.end());
-        let near = |by: f64| self.on_an_image(Time::new((at.seconds() + by).max(0.0)).unwrap_or(at).min(end));
-        let (before, after) = (near(-1.0), near(1.0));
+        let (end, least) = (self.end().seconds(), self.least());
+        let on_an_image =
+            |at: f64, from: f64, to: f64| self.on_an_image(Time::new(at.min(to).max(from)).unwrap_or_default());
+        let (last, asked) = (end - least, at.seconds());
+        let (at, other) = match side {
+            Side::Start => (on_an_image(asked, 0.0, last), on_an_image(asked.min(last) + 1.0, 0.0, end)),
+            Side::End => (on_an_image(asked, least, end), on_an_image(asked.min(end) - 1.0, 0.0, last)),
+        };
+        let is_before = |from: Time, to: Time| to.seconds() - from.seconds() > least / 2.0;
         self.edit(|line| {
             let (from, to) = match side {
-                Side::Start => (at, if line.to > at { line.to } else { after }),
-                Side::End => (if line.from < at { line.from } else { before }, at),
+                Side::Start => (at, if is_before(at, line.to) { line.to } else { other }),
+                Side::End => (if is_before(line.from, at) { line.from } else { other }, at),
             };
             set_times(line, from, to);
         });
@@ -358,7 +437,7 @@ impl Reel {
     /// A line at another moment, with all that it does. What it follows in the video stays where it is.
     pub fn moved(&self, mut line: Line, from: Time, to: Time) -> Line {
         let (start, by) = (line.from, from.seconds() - line.from.seconds());
-        (line.from, line.to) = (from, to);
+        let last = self.start_of_the_image(Time::new(to.seconds() - 0.0015).unwrap_or(from)).max(from);
         for key in &mut line.keys {
             let at = Time::new((key.at.seconds() + by).max(0.0)).unwrap_or_default();
             key.at = match key.at {
@@ -367,7 +446,16 @@ impl Reel {
                 was if was == self.start_of_the_image(was) => self.on_an_image(at),
                 _ => at,
             };
+            // It could also be on the image that comes after the line.
+            if key.at == to {
+                key.at = last;
+            }
         }
+        // Two of them can be on the same image then.
+        if !line.keys.is_sorted_by(|key, next| key.at < next.at) {
+            std::mem::take(&mut line.keys).into_iter().for_each(|key| line.put_key(key));
+        }
+        line.set_times(from, to);
         line
     }
 }

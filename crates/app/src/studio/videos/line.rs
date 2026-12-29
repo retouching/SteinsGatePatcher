@@ -159,6 +159,9 @@ impl View<'_> {
             Side::End => (t.line_end(), t.line_end_help()),
         };
         let (field, asked) = value(ui, area, moment_id(side), [name, help], &self.shown(side));
+        if field.has_focus() {
+            self.studio.videos.work_on_the_lines();
+        }
         match asked {
             Some(Asked::Written(text)) => self.write_moment(side, &text),
             Some(Asked::Moved(by)) => self.nudge(side, by),
@@ -199,7 +202,7 @@ impl View<'_> {
             Side::Start => line.from.first_image(facts.rate),
             Side::End => line.to.first_image(facts.rate).saturating_sub(1),
         };
-        self.studio.set_side_on(side, image.saturating_add_signed(by), About::Typing("moment"));
+        self.studio.set_side_on(side, image.saturating_add_signed(by), About::Typing(moment_id(side)));
     }
 
     /// Under a moment that someone is on, what the mouse can do with it. The keyboard has keys for all of this.
@@ -276,6 +279,7 @@ impl View<'_> {
             state.store(ui.ctx(), id);
         }
         if field.has_focus() {
+            self.studio.videos.work_on_the_lines();
             let state = TextEdit::load_state(ui.ctx(), id).and_then(|state| state.cursor.char_range());
             let place = |letter| text.char_indices().nth(letter).map_or(text.len(), |(place, _)| place);
             let part = state.map_or(0..0, |range| {
@@ -286,7 +290,7 @@ impl View<'_> {
         }
         if field.changed() {
             let text = text.replace('\r', "");
-            self.studio.change_lines(About::Typing("text"), |reel| reel.edit(|line| line.text = text));
+            self.studio.change_lines(About::Typing(id), |reel| reel.edit(|line| line.text = text));
         }
         // egui takes Shift + Enter for Enter too: the new line comes first.
         let is_next = |input: &mut InputState| {
