@@ -272,6 +272,11 @@ pub fn brightness_of_a_picture(number: usize) -> u8 {
     maker::brightness(number)
 }
 
+/// A sound that is already read, with one channel.
+pub fn sound(rate: u32, levels: &[i16]) -> std::sync::Arc<crate::bink::Sound> {
+    crate::bink::Sound::of(rate, levels).into()
+}
+
 /// The same game, whose second text is another one.
 pub fn game_that_says(folder: &Folder, text: &str) -> crate::Game {
     make(folder, text, &[])

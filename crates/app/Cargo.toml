@@ -32,11 +32,16 @@ rustls = { version = "0.23.49", default-features = false, features = ["ring", "s
 ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# The sound of the videos. They speak to the sound server through its socket, without any library of the system.
+futures = "0.3.34"
+pulseaudio = "0.3.2"
 # Only for its features: a title bar on the desktops that draw none, and no hard link to libwayland.
 winit = { version = "0.30.13", default-features = false, features = ["wayland-csd-adwaita", "wayland-dlopen"] }
 zbus = "5.19.0"
 
 [target.'cfg(windows)'.dependencies]
+# The sound of the videos.
+cpal = "0.18.2"
 # With what Windows has: its encryption, its certificates and its proxy.
 ureq = { version = "3.6.0", default-features = false, features = ["native-tls-no-default", "win-system-proxy"] }
 windows = { version = "0.62.2", features = ["UI_ViewManagement"] }

@@ -32,6 +32,8 @@ The window is tested with egui_kittest: `Bench` opens it on the small game, find
 
 `pictures()` lists the states of the window and `visit_the_studio` goes through those of the studio. `buttons` and `sizes` use both: a new page that is in them is tested too. `settle` waits for the work of the window, `wait_for_the_studio` for its drawings, and `let_it_look` for the next look at the files.
 
+`player/tests.rs` plays the small videos with outputs that are plugged in and taken away, and checks that the clock never stops. `card/pulse/tests.rs` has a sound server that is a thread. No test plays on the outputs of the computer, and none covers `card/windows.rs`: listen to a video on Windows after a change there, and change the usual output while it plays.
+
 `mcp/tests.rs` is an agent that translates the small game. `crates/app/tests/program.rs` starts the program itself and talks to it. `crates/app/tests/release.rs` compares the version with the links of the README and with the changelog. `crates/app/tests/licenses.rs` looks for each library in the list of the licenses.
 
 No test goes on the network, or talks to the Discord of the computer. Those of the updates ask a server that they open on `127.0.0.1`, whose programs are scripts. A test that clicks on **Update and relaunch** gives a file of its own to `App::program`: otherwise the program of the tests is replaced.

@@ -20,7 +20,7 @@ async-executor 1.14.1, event-listener 5.4.2, piper 0.2.5, polling 3.12.0
     By Stjepan Glavina, John Nunley
 async-signal 0.2.15, event-listener-strategy 0.5.4
     By John Nunley
-atomic-waker 1.1.2, futures-core 0.3.34, futures-io 0.3.34, futures-lite 2.7.0, futures-task 0.3.34, futures-util 0.3.34
+atomic-waker 1.1.2, futures 0.3.34, futures-channel 0.3.34, futures-core 0.3.34, futures-executor 0.3.34, futures-io 0.3.34, futures-lite 2.7.0, futures-sink 0.3.34, futures-task 0.3.34, futures-util 0.3.34
     Copyright (c) 2016 Alex Crichton
     Copyright (c) 2017 The Tokio Authors
 atspi 0.29.0, atspi-common 0.13.0, atspi-proxies 0.13.0
@@ -38,7 +38,7 @@ block-buffer 0.12.3
     Copyright (c) 2018-2025 The RustCrypto Project Developers
 blocking 1.7.0
     From https://github.com/smol-rs/blocking
-byteorder-lite 0.1.0, memchr 2.8.4
+byteorder 1.5.1, byteorder-lite 0.1.0, memchr 2.8.4
     Copyright (c) 2015 Andrew Gallant
 bytes 1.12.2
     Copyright (c) 2018 Carl Lerche
@@ -60,6 +60,8 @@ crossbeam-utils 0.8.23
     Copyright (c) 2019 The Crossbeam Project Developers
 crypto-common 0.2.2
     Copyright (c) 2021-2026 RustCrypto Developers
+dasp_sample 0.11.0
+    By mitchmindtree
 digest 0.11.3
     Copyright (c) 2017-2025 RustCrypto Developers
     Copyright (c) 2017 Artyom Pavlov
@@ -164,6 +166,8 @@ miniz_oxide 0.8.9, miniz_oxide 0.9.1
     Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC
     Copyright (c) 2017 Frommi
     Copyright (c) 2017-2024 oyvindln
+mio 1.2.6
+    Copyright (c) 2014 Carl Lerche and other MIO contributors
 native-tls 0.2.18
     Copyright (c) 2016 The rust-native-tls Developers
 nohash-hasher 0.2.0
@@ -199,6 +203,8 @@ proc-macro2 1.0.107
     By David Tolnay, Alex Crichton
 profiling 1.0.18
     By Philip Degarmo
+pulseaudio 0.3.2
+    Copyright 2023 Colin Marc <hi@colinmarc.com>
 raw-window-handle 0.6.2
     Copyright (c) 2019 Osspial
 rfd 0.18.0, sctk-adwaita 0.10.1
@@ -492,6 +498,8 @@ ab_glyph 0.2.33, ab_glyph_rasterizer 0.1.10, owned_ttf_parser 0.25.3
     By Alex Butler
 accesskit_winit 0.34.3
     By The AccessKit contributors
+cpal 0.18.2
+    From https://github.com/RustAudio/cpal
 dpi 0.1.2
     From https://github.com/rust-windowing/winit
 gethostname 1.1.0

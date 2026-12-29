@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sgp_engine::{Edition, Error, MenuKind, Mistake, Problem, ProblemKind, Section, is_held, videos};
 
+use crate::card::Silence;
 use crate::system::Choice;
 use crate::update::{Failure, Release, Update};
 
@@ -393,6 +394,25 @@ impl Language {
             Choice::Picture => self.replace_with(),
         };
         button.trim_end_matches('…')
+    }
+
+    /// Why a video is silent.
+    #[expect(dead_code, reason = "for the page of the videos, which is not there yet")]
+    pub fn silence(self, silence: Silence) -> &'static str {
+        match (silence, self) {
+            #[cfg(target_os = "linux")]
+            (Silence::NoServer, English) => "No sound: neither PulseAudio nor PipeWire was found.",
+            #[cfg(target_os = "linux")]
+            (Silence::NoServer, French) => "Pas de son : PulseAudio et PipeWire sont introuvables.",
+            (Silence::NoOutput, English) => "No sound: no audio output is plugged in.",
+            (Silence::NoOutput, French) => "Pas de son : aucune sortie audio n’est branchée.",
+            (Silence::NoAnswer, English) => "No sound: the audio output does not answer.",
+            (Silence::NoAnswer, French) => "Pas de son : la sortie audio ne répond pas.",
+            (Silence::Refused, English) => "No sound: the audio output refused it.",
+            (Silence::Refused, French) => "Pas de son : la sortie audio l’a refusé.",
+            (Silence::Unreadable, English) => "No sound: the one of this video is damaged.",
+            (Silence::Unreadable, French) => "Pas de son : celui de cette vidéo est abîmé.",
+        }
     }
 
     pub fn section(self, section: Section) -> &'static str {

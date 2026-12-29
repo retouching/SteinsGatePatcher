@@ -58,6 +58,13 @@ impl Sound {
         }))
     }
 
+    /// A sound with one channel, for the tests.
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn of(rate: u32, levels: &[i16]) -> Self {
+        let parts = levels.chunks(rate as usize).map(|part| OnceLock::from(Box::from(part))).collect();
+        Self { rate, channels: 1, length: levels.len(), parts, damaged: AtomicUsize::new(0) }
+    }
+
     fn prepare(video: &mut Video) -> Result<Option<(Self, Decoder, Vec<usize>)>, Fault> {
         let Some(track) = video.header.track else { return Ok(None) };
         let decoder = Decoder::new(track)?;

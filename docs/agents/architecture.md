@@ -206,6 +206,8 @@ A file of the game is only replaced by renaming a complete file over it. A file 
 | `mcp` | The tools for agents |
 | `cli`, `console` | The commands `pack` and `install`, and the lines that they write |
 | `discord` | What Discord shows of the studio. `studio/activity` says what it is |
+| `player` | Plays a video of the game. No page uses it |
+| `card` | The audio outputs of the computer |
 
 The window does not repaint when nothing moves, and `tests/rest.rs` checks it. The tubes are drawn once by threads, then shown as textures. When the system asks for less motion, `theme::calm` stops the animations.
 
@@ -271,6 +273,31 @@ The versions that are already out expect this from the next ones. Without it, th
 - the answer `SteinsGatePatcher 1.2.3` to `--version`
 
 Windows gives the TLS, the certificates and the proxy. On Linux they are in the program, with rustls and `ring`.
+
+### Player
+
+`Player` plays the file of a `Movie`, and each picture is the one of its clock. It draws nothing: `Player::picture` gives the pixels, or the last ones while the right picture is being drawn, and the `wake` that it was given is called when this one is ready.
+
+| Submodule | Role |
+|---|---|
+| `pictures` | Two threads. One reads the video once and keeps whole pictures on the way, 64 MB at most. The other starts from them to draw what is asked for, and the four that follow while it plays |
+| `line` | What the player and the output share: the samples to give, and the clock |
+| `speaker` | The thread that opens the outputs, and looks for them when they are lost |
+| `voice` | The sound at another speed, without making it higher or lower |
+
+- The output is the clock while it plays: it says when each sample is heard, and the pictures follow. The clock of the computer takes over when the output is lost, or silent for 0.3 seconds, and the next output joins the video where it is. So a video never stops for its sound. When it starts, it waits one second at most for its output
+- An output is opened when the video plays, and let go 3 seconds after a pause. A lost one is opened again at once, then every second
+- `Player::set_output` takes the `Output::id` of `Cards::outputs`, or nothing for the usual output. When the chosen one is not there, the sound goes to the usual one, `is_elsewhere` is true, and the player looks for the chosen one every second
+- `silence` says why nothing is heard. `Language::silence` has the words
+- Each card has a number in its `Plug`: one that was replaced gets no more samples
+- Only `SPEEDS` other than 1 go through the pieces of `voice`. At 1, the samples are those of the video
+
+`card` has one module for each system, behind `Cards`:
+
+- Windows: WASAPI, with `cpal`. A stream on the usual output fails when Windows uses another one (`StreamInvalidated`), and `speaker` opens it again
+- Linux: the socket of PulseAudio, with `pulseaudio`. PipeWire answers there too. The server itself moves the sound when its usual output changes. It also moves it when a chosen output goes away, so `follow` asks every second whether this one is still there. Without a server, the video plays without sound: the program does not look for ALSA
+
+`outputs` and `open` can take two seconds, so they are not for the thread of the window.
 
 ### Discord
 
