@@ -18,7 +18,7 @@ use crate::error::Result as Tried;
 use crate::format::{SIDE, Source};
 use crate::game::Game;
 use crate::image::{Area, Image};
-use crate::install::official;
+use crate::install::open_official;
 use crate::mpk::Archive;
 use crate::patch::PICTURES;
 use crate::pictures::fingerprint_of;
@@ -160,7 +160,7 @@ impl Pictures {
         let (mut archives, mut known) = (BTreeMap::new(), BTreeMap::new());
         let is_its_own = |(number, picture): &(usize, &Picture)| numbered(&picture.name, edition).unwrap().0 == *number;
         for (number, picture) in TABLE.pictures.iter().enumerate().filter(is_its_own) {
-            let open = |name: &&str| official(game, name).and_then(|path| Archive::open(&path));
+            let open = |name: &&str| open_official(game, name);
             let archive = archives.entry(picture.archive()).or_insert_with_key(open);
             if archive.as_ref().is_ok_and(|archive| picture.find_in(archive).is_some()) {
                 known.insert(number, OnceLock::new());
@@ -185,7 +185,7 @@ impl Pictures {
             return Ok(is_known);
         }
         let picture = &TABLE.pictures[picture];
-        let mut archive = Archive::open(&official(game, picture.archive())?)?;
+        let mut archive = open_official(game, picture.archive())?;
         let is_known = match picture.find_in(&archive) {
             Some(entry) => picture.is(&mut archive, entry)?,
             None => false,

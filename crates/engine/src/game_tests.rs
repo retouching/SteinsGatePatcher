@@ -15,7 +15,7 @@ use crate::edition::Edition;
 use crate::format;
 use crate::glyphs::Glyphs;
 use crate::image::Image;
-use crate::install::official;
+use crate::install::{official, open_official};
 use crate::letters::{BOX_PICTURE, Letters};
 use crate::markup::{self, Piece};
 use crate::mpk::Archive;
@@ -39,7 +39,7 @@ fn official_file(name: &str) -> PathBuf {
 }
 
 fn archive(name: &str) -> Archive {
-    Archive::open(&official_file(name)).unwrap()
+    open_official(&the_game(), name).unwrap()
 }
 
 /// All the letters of a font.
@@ -349,10 +349,15 @@ fn a_full_translation_installs_and_restores() {
     let folder = Folder::temporary();
     let root = folder.path.join("STEINS;GATE");
     std::fs::create_dir_all(root.join("USRDIR")).unwrap();
-    for name in ["script", "system", "manual"] {
+    for name in ["script", "system", "manual", "bg"] {
         std::fs::copy(official_file(name), root.join(format!("USRDIR/{name}.mpk"))).unwrap();
     }
     let game = Game::open(&root).unwrap();
+    // This one is too large for the memory. The installed game can have a translation at its end.
+    let backgrounds =
+        || crate::captions::fingerprint(std::fs::File::open(root.join("USRDIR/bg.mpk")).unwrap()).unwrap();
+    crate::restore(&game).unwrap();
+    let official_backgrounds = backgrounds();
     let official = |name: &str| std::fs::read(official_file(name)).unwrap();
     let current = |name: &str| std::fs::read(root.join(format!("USRDIR/{name}.mpk"))).unwrap();
     let timer = |name: &str, start: std::time::Instant| println!("{name}: {:?}", start.elapsed());
@@ -379,6 +384,10 @@ fn a_full_translation_installs_and_restores() {
     title.pixels.as_chunks_mut::<4>().0.iter_mut().for_each(|pixel| pixel.swap(0, 2));
     std::fs::create_dir_all(translation.join("images/system")).unwrap();
     std::fs::write(translation.join("images").join(picture), title.to_png()).unwrap();
+    std::fs::create_dir(translation.join("images/bg")).unwrap();
+    let background = archive("bg").read(3).unwrap();
+    let shown = translation.join("images/bg").join(&archive("bg").entries()[0].name).with_extension("png");
+    std::fs::write(shown, &background).unwrap();
 
     let (location, found) = crate::find_translations(&translation).unwrap().remove(0);
     let start = std::time::Instant::now();
@@ -402,6 +411,12 @@ fn a_full_translation_installs_and_restores() {
     assert_eq!(installed.translation, Info { edition, ..info });
     assert!(current("script") != official("script") && current("system") != official("system"));
     println!("script.mpk: {} bytes", current("script").len());
+    let [mut before, mut after] = [archive("bg"), Archive::open(&root.join("USRDIR/bg.mpk")).unwrap()];
+    assert_eq!(before.entries().len(), after.entries().len());
+    assert!(after.read(0).unwrap() == background);
+    for entry in 1..before.entries().len() {
+        assert!(before.read_start(entry, 64).unwrap() == after.read_start(entry, 64).unwrap(), "{entry}");
+    }
     compare_strings(&mut archive("script"), &mut Archive::open(&root.join("USRDIR/script.mpk")).unwrap());
     draw_dialogues(&root.join("USRDIR"));
 
@@ -415,6 +430,7 @@ fn a_full_translation_installs_and_restores() {
     for name in ["script", "system", "manual"] {
         assert!(current(name) == official(name), "{name}");
     }
+    assert!(backgrounds() == official_backgrounds);
     assert!(!root.join("SteinsGatePatcher").exists());
 }
 

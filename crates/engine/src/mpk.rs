@@ -1,5 +1,7 @@
 //! MPK archives: every `USRDIR/*.mpk` file of the game.
 
+pub mod in_place;
+
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -38,42 +40,10 @@ pub struct Archive {
 
 impl Archive {
     pub fn open(path: &Path) -> Result<Self> {
-        let mut file = File::open(path).at(path)?;
+        let file = File::open(path).at(path)?;
         let length = file.metadata().at(path)?.len();
-        let bad = |reason: &str| Error::game_file(&file_name(path), reason);
-
-        let mut head = vec![0; HEADER];
-        file.read_exact(&mut head).map_err(|_| bad("file too short"))?;
-        if &head[..4] != b"MPK\0" || u16_at(&head, 6) != 2 {
-            return Err(bad("not an MPK 2.0 archive"));
-        }
-        let count = u64_at(&head, 8);
-        if count.saturating_mul(ENTRY as u64) > length {
-            return Err(bad("entry table longer than the file"));
-        }
-        head.resize(HEADER + count as usize * ENTRY, 0);
-        file.read_exact(&mut head[HEADER..]).map_err(|_| bad("entry table cut short"))?;
-
-        let entries = head[HEADER..]
-            .as_chunks::<ENTRY>()
-            .0
-            .iter()
-            .map(|raw| {
-                let name = raw[0x20..].split(|&b| b == 0).next().unwrap_or_default();
-                let entry = Entry {
-                    name: str::from_utf8(name).map_err(|_| bad("entry name is not text"))?.to_owned(),
-                    offset: u64_at(raw, 0x08),
-                    size: u64_at(raw, 0x10),
-                };
-                if u32_at(raw, 0) != 0 || entry.size != u64_at(raw, 0x18) {
-                    return Err(bad("compressed entries are not supported"));
-                }
-                if entry.offset.checked_add(entry.size).is_none_or(|end| end > length) {
-                    return Err(bad("entry outside of the file"));
-                }
-                Ok(entry)
-            })
-            .collect::<Result<_>>()?;
+        let head = read_head(&file, length, path)?;
+        let entries = entries_of(&head, length, path)?;
         Ok(Self { path: path.to_owned(), file, head, entries })
     }
 
@@ -127,17 +97,8 @@ impl Archive {
     /// Writes a copy of the archive to `path`, with `changes` applied to some entries.
     /// Counts the size of the official entries in `progress`.
     pub fn write_with(&mut self, mut changes: Changes, path: &Path, progress: &Progress) -> Result<()> {
-        let mut head = self.head.clone();
+        let mut head = self.head_with(&changes);
         let mut added = changes.split_off(&self.entries.len());
-        for (index, &entry) in (self.entries.len()..).zip(added.keys()) {
-            assert_eq!(index, entry, "nothing is between the entries of an archive");
-            let mut raw = [0; ENTRY];
-            raw[4..8].copy_from_slice(&(index as u32).to_le_bytes());
-            let name = format!("ADDED_{index}.PNG");
-            raw[0x20..][..name.len()].copy_from_slice(name.as_bytes());
-            head.extend(raw);
-        }
-        head[0x08..0x10].copy_from_slice(&((self.entries.len() + added.len()) as u64).to_le_bytes());
         let mut offset = align(head.len() as u64);
         let mut out = File::create(path).at(path)?;
         for index in 0..self.entries.len() + added.len() {
@@ -156,15 +117,29 @@ impl Archive {
             } else {
                 self.copy_entry(index, &mut out, path, progress)?;
             }
-            let raw = &mut head[HEADER + index * ENTRY..][..ENTRY];
-            raw[0x08..0x10].copy_from_slice(&offset.to_le_bytes());
-            raw[0x10..0x18].copy_from_slice(&size.to_le_bytes());
-            raw[0x18..0x20].copy_from_slice(&size.to_le_bytes());
+            put(&mut head, index, offset, size);
             offset = align(offset + size);
         }
         out.seek(SeekFrom::Start(0)).at(path)?;
         out.write_all(&head).at(path)?;
         out.sync_all().at(path)
+    }
+
+    /// The table with the entries that some changes add.
+    fn head_with(&self, changes: &Changes) -> Vec<u8> {
+        let mut head = self.head.clone();
+        let added = changes.range(self.entries.len()..);
+        for (index, (&entry, _)) in (self.entries.len()..).zip(added) {
+            assert_eq!(index, entry, "nothing is between the entries of an archive");
+            let mut raw = [0; ENTRY];
+            raw[4..8].copy_from_slice(&(index as u32).to_le_bytes());
+            let name = format!("ADDED_{index}.PNG");
+            raw[0x20..][..name.len()].copy_from_slice(name.as_bytes());
+            head.extend(raw);
+        }
+        let count = (head.len() - HEADER) / ENTRY;
+        head[0x08..0x10].copy_from_slice(&(count as u64).to_le_bytes());
+        head
     }
 
     fn copy_entry(&mut self, index: usize, out: &mut File, path: &Path, progress: &Progress) -> Result<()> {
@@ -181,6 +156,51 @@ impl Archive {
         }
         Ok(())
     }
+}
+
+/// Reads the start of an archive of this length: its header and its table.
+fn read_head(mut archive: impl Read, length: u64, path: &Path) -> Result<Vec<u8>> {
+    let bad = |reason: &str| Error::game_file(&file_name(path), reason);
+    let mut head = vec![0; HEADER];
+    archive.read_exact(&mut head).map_err(|_| bad("file too short"))?;
+    if &head[..4] != b"MPK\0" || u16_at(&head, 6) != 2 {
+        return Err(bad("not an MPK 2.0 archive"));
+    }
+    let count = u64_at(&head, 8);
+    if count.saturating_mul(ENTRY as u64) > length {
+        return Err(bad("entry table longer than the file"));
+    }
+    head.resize(HEADER + count as usize * ENTRY, 0);
+    archive.read_exact(&mut head[HEADER..]).map_err(|_| bad("entry table cut short"))?;
+    Ok(head)
+}
+
+fn entries_of(head: &[u8], length: u64, path: &Path) -> Result<Vec<Entry>> {
+    let bad = |reason: &str| Error::game_file(&file_name(path), reason);
+    let read = |raw: &[u8; ENTRY]| {
+        let name = raw[0x20..].split(|&b| b == 0).next().unwrap_or_default();
+        let entry = Entry {
+            name: str::from_utf8(name).map_err(|_| bad("entry name is not text"))?.to_owned(),
+            offset: u64_at(raw, 0x08),
+            size: u64_at(raw, 0x10),
+        };
+        if u32_at(raw, 0) != 0 || entry.size != u64_at(raw, 0x18) {
+            return Err(bad("compressed entries are not supported"));
+        }
+        if entry.offset.checked_add(entry.size).is_none_or(|end| end > length) {
+            return Err(bad("entry outside of the file"));
+        }
+        Ok(entry)
+    };
+    head[HEADER..].as_chunks::<ENTRY>().0.iter().map(read).collect()
+}
+
+/// Says in a table where an entry is.
+fn put(table: &mut [u8], index: usize, offset: u64, size: u64) {
+    let raw = &mut table[HEADER + index * ENTRY..][..ENTRY];
+    raw[0x08..0x10].copy_from_slice(&offset.to_le_bytes());
+    raw[0x10..0x18].copy_from_slice(&size.to_le_bytes());
+    raw[0x18..0x20].copy_from_slice(&size.to_le_bytes());
 }
 
 /// The bytes of one entry.

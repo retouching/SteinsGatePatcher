@@ -12,10 +12,9 @@ use crate::charset::{self, Alphabet, FIXED_WIDTH, FULL_WIDTH, Style};
 use crate::edition::Edition;
 use crate::error::{Error, Result};
 use crate::game::Game;
-use crate::install::official;
+use crate::install::open_official;
 use crate::launcher::{self, LAUNCHER};
 use crate::markup::{self, Message};
-use crate::mpk::Archive;
 use crate::patch::SCRIPTS;
 use crate::sc3::{Script, Tokens};
 
@@ -420,7 +419,7 @@ pub fn page_width(page: usize) -> u32 {
 impl Catalog {
     /// Reads the scripts, and lists the pictures that have words.
     pub fn read(game: &Game) -> Result<Self> {
-        let mut archive = Archive::open(&official(game, SCRIPTS)?)?;
+        let mut archive = open_official(game, SCRIPTS)?;
         let scripts = (0..archive.entries().len())
             .map(|index| Script::parse(&archive.entries()[index].name.clone(), archive.read(index)?))
             .collect::<Result<Vec<_>>>()?;

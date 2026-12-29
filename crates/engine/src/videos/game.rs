@@ -24,9 +24,8 @@ use crate::drawing::Fonts;
 use crate::edition::Edition;
 use crate::error::{Error, Result};
 use crate::game::Game;
-use crate::install::official;
+use crate::install::open_official;
 use crate::movies::{Movie, Quality};
-use crate::mpk::Archive;
 use crate::patch::BACKGROUNDS;
 use crate::report::{ProblemKind, Report};
 use crate::sc3::Script;
@@ -105,7 +104,7 @@ impl GameLines {
         // The first plates take entries that the game without a translation has too: a save that has their numbers can
         // still be loaded there.
         films.sort_by_key(|film| !sites::is_in_the_saves(film.number));
-        let backgrounds = Archive::open(&official(game, BACKGROUNDS)?)?.entries().len();
+        let backgrounds = open_official(game, BACKGROUNDS)?.entries().len();
         loop {
             let plan = plates::plan(&films);
             match changed(scripts, &plan, backgrounds)? {

@@ -16,7 +16,7 @@ use crate::error::{At, Error, Result};
 use crate::format::{Source, encode_with};
 use crate::game::Game;
 use crate::image::{Area, Image, Pixel};
-use crate::install::official;
+use crate::install::open_official;
 use crate::launcher::{LAUNCHER_SIZE, LAUNCHER_ZOOM, LauncherPage, LauncherPainter};
 use crate::letters::{Overlay, Text};
 use crate::mpk::{Archive, u32_at};
@@ -485,7 +485,7 @@ impl Screen {
 
     fn archive(&mut self, name: &'static str) -> Result<&mut Archive> {
         if !self.archives.contains_key(name) {
-            self.archives.insert(name, Archive::open(&official(&self.game, name)?)?);
+            self.archives.insert(name, open_official(&self.game, name)?);
         }
         Ok(self.archives.get_mut(name).expect("the archive was just opened"))
     }

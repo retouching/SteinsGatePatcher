@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use crate::catalog::SYSTEM;
 use crate::edition::Edition;
 use crate::error::{Error, Result};
-use crate::install::official;
+use crate::install::open_official;
 use crate::mpk::Archive;
 use crate::patch::SCRIPTS;
 use crate::sc3::Script;
@@ -54,7 +54,7 @@ impl Game {
 
     /// Which version of the game Steam installed. A translation that took its place does not change the answer.
     pub fn edition(&self) -> Result<Edition> {
-        let mut scripts = Archive::open(&official(self, SCRIPTS)?)?;
+        let mut scripts = open_official(self, SCRIPTS)?;
         let name = format!("{SYSTEM}.SCX");
         let Some(entry) = scripts.find(&name) else { return Ok(Edition::default()) };
         Ok(Edition::of(&[Script::parse(&name, scripts.read(entry)?)?]))

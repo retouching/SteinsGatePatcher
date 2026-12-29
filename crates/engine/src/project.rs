@@ -22,7 +22,7 @@ use crate::error::{At, Error, Result};
 use crate::format;
 use crate::game::Game;
 use crate::glyphs::Glyphs;
-use crate::install::{official, write_soon};
+use crate::install::{open_official, write_soon};
 use crate::launcher::LauncherPainter;
 use crate::letters::{BOX_PICTURE, Letters, Overlay};
 use crate::markup::{self, Piece};
@@ -622,7 +622,7 @@ impl Project {
     /// The pictures of an archive of the game: `system`, `manual`, `bg`, `chara` or `mask`.
     pub fn pictures(&self, archive: &str) -> Result<Vec<Picture>> {
         let Some(name) = PICTURES.into_iter().find(|&name| name == archive) else { return Ok(Vec::new()) };
-        let archive = Archive::open(&official(&self.game, name)?)?;
+        let archive = open_official(&self.game, name)?;
         let is_picture = |extension: &str| matches!(extension.to_uppercase().as_str(), "DDS" | "PNG");
         let files = archive.entries().iter().map(|entry| entry.name.as_str());
         let pictures = files.filter(|file| file.rsplit_once('.').is_some_and(|(_, extension)| is_picture(extension)));
@@ -640,7 +640,7 @@ impl Project {
         let missing = || Error::game_file(picture, "missing");
         let (folder, stem) = picture.split_once('/').ok_or_else(missing)?;
         let name = PICTURES.into_iter().find(|&name| name == folder).ok_or_else(missing)?;
-        let archive = Archive::open(&official(&self.game, name)?)?;
+        let archive = open_official(&self.game, name)?;
         let entry = captions::find(&archive, stem).ok_or_else(missing)?;
         Ok((archive, entry))
     }

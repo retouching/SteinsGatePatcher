@@ -13,7 +13,7 @@ use crate::edition::Edition;
 use crate::error::{Error, Result};
 use crate::format::{self, encode_with};
 use crate::game::Game;
-use crate::install::official;
+use crate::install::open_official;
 use crate::launcher::{self, LAUNCHER, LauncherWords};
 use crate::mpk::{Archive, Change, Changes};
 use crate::pictures::{self, Picture};
@@ -207,7 +207,7 @@ pub fn letters_of_the_game(game: &Game, own: Option<(&str, Vec<u8>)>, edition: E
             error => error,
         });
     }
-    let mut archive = Archive::open(&official(game, SYSTEM)?)?;
+    let mut archive = open_official(game, SYSTEM)?;
     let entry = archive.find_named(FONTS[0])?;
     Sheet::common(FONTS[0], archive.entry(entry), edition)
 }

@@ -12,7 +12,7 @@ use crate::error::{At, Error, Result};
 use crate::format::{self, SIDE, encode_with};
 use crate::game::Game;
 use crate::image::Image;
-use crate::install::{official, write_soon};
+use crate::install::{open_official, write_soon};
 use crate::mpk::Archive;
 use crate::patch::PICTURES;
 use crate::report::{ProblemKind, Report};
@@ -96,7 +96,7 @@ pub fn list(game: &Game, files: &Files, bridge: Option<&Bridge>, report: &mut Re
             continue;
         };
         if opened.as_ref().is_none_or(|(known, _)| *known != name) {
-            opened = Some((name, Archive::open(&official(game, name)?)?));
+            opened = Some((name, open_official(game, name)?));
         }
         let Some((_, archive)) = &mut opened else { continue };
         let Some(entry) = find(archive, stem) else {

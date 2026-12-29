@@ -8,7 +8,7 @@ use std::time::UNIX_EPOCH;
 
 use crate::error::Result;
 use crate::game::Game;
-use crate::install::official_files;
+use crate::install::official_stamps;
 use crate::translation::{Files, Location};
 
 /// Size and date of a file. Nothing if it does not exist.
@@ -50,9 +50,7 @@ impl Snapshot {
     pub fn of_a_check(game: &Game, translation: &Location) -> Result<Self> {
         let mut state = DefaultHasher::new();
         (Self::of(translation)?.0, game.root()).hash(&mut state);
-        for path in official_files(game)? {
-            stamp(&path).hash(&mut state);
-        }
+        official_stamps(game)?.hash(&mut state);
         Ok(Self(state.finish()))
     }
 }

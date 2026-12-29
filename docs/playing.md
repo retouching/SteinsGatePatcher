@@ -99,6 +99,6 @@ Press Ctrl and + to make everything in the window larger, or Ctrl and − to mak
 | This translation needs a newer version of SteinsGatePatcher | Click **Update SteinsGatePatcher…**. |
 | SteinsGatePatcher was not updated | The window says why. You can always [download the new version](https://github.com/retouching/SteinsGatePatcher/releases/latest) and use it instead of the old file. |
 | The window cannot open | The program needs OpenGL 2. Install the latest driver of your graphics card. A virtual machine or a remote desktop may not have it. |
-| Not enough disk space | Free some space on the disk of the game. It takes 200 MB for most translations, 1.4 GB for one that adds lines to the videos, and 1.7 GB for one that changes every picture. |
+| Not enough disk space | Free some space on the disk of the game. It takes 200 MB for most translations, 600 MB for one that adds lines to all the videos, and 1.7 GB for one that changes every picture. |
 
-If the power goes out during an installation, the game is not broken. Start SteinsGatePatcher again, then install or restore.
+If the power goes out during an installation, nothing is lost. Start SteinsGatePatcher again, then install or restore.

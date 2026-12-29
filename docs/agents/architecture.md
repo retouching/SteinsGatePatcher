@@ -125,7 +125,7 @@ The four pixels around a drawing have its color without any opacity. The game mi
 
 ### Lines in the game
 
-The game has no text above its videos, but it has backgrounds. `GameLines::read` gives everything that the lines change in the archives: scripts, plates that are drawn when `bg.mpk` is written, and a silent sound. Without any line to show, the three archives are not touched. With one, `bg.mpk` is written again, and takes 1.2 GB more while the translation is installed.
+The game has no text above its videos, but it has backgrounds. `GameLines::read` gives everything that the lines change in the archives: scripts, plates that are drawn when `bg.mpk` changes, and a silent sound. Without any line to show, the three archives are not touched. With one, the plates go at the end of `bg.mpk`: see [Files in the game folder](#files-in-the-game-folder).
 
 | Submodule of `videos/game` | Role |
 |---|---|
@@ -174,7 +174,7 @@ A `Snapshot` is made from the sizes and dates of the files. `of_a_check` has all
 
 ### Files that someone else holds
 
-Every file is written whole under another name, then renamed. Windows refuses it while another program reads the former file, so `install.rs` tries again every 50 ms: for 2 seconds with `write_whole`, and only 4 times with `write_soon`, which the studio uses, because its window waits meanwhile. The studio tries again by itself later.
+Every file but `bg.mpk` is written whole under another name, then renamed. Windows refuses it while another program reads the former file, so `install.rs` tries again every 50 ms: for 2 seconds with `write_whole`, and only 4 times with `write_soon`, which the studio uses, because its window waits meanwhile. The studio tries again by itself later.
 
 ### Files and drafts
 
@@ -193,14 +193,27 @@ A draft is a folder, and the only place where texts are written. The program kee
 
 Everything is in `<game>/SteinsGatePatcher/`:
 
-- `original/<archive>.mpk`, `original/Launcher.exe`: the official file, as a hard link when the file system has them
-- `new/`: the files being written
-- `installed.toml`: the translation, its share, its content, where it was, and the size, date and SHA-256 of the files that the patcher wrote
+- `original/<archive>.mpk`, `original/Launcher.exe`: the official file, as a hard link when the file system has them. `bg.mpk` has none
+- `new/`: the files being written, and `bg.toml`, which says what `bg.mpk` was before something is added to it
+- `installed.toml`: the translation, its share, its content, where it was, the size, date and SHA-256 of the files that the patcher wrote, and the SHA-256 of the new table of `bg.mpk`
 - `launcher.toml`: the name of the translation, its authors and its texts for the launcher
 - `launcher-font`: a font of the translation, when the texts of the launcher have letters that its own fonts lack
 - `launcher.log`: what the launcher did the last time
 
-A file of the game is only replaced by renaming a complete file over it. A file that does not match `installed.toml` comes from Steam and counts as official. When nothing of ours is left in the game, the folder is deleted.
+A file of the game is only replaced by renaming a complete file over it, `bg.mpk` apart. A file that does not match `installed.toml` comes from Steam and counts as official. When nothing of ours is left in the game, the folder is deleted.
+
+A copy of `bg.mpk` would take 1.2 to 1.6 GB. `mpk/in_place.rs` changes it where it is:
+
+1. `append` writes the new pictures after the end of the official file, then the start of this one, with its table, its size and its date. The game sees nothing of it.
+2. Once all of it is on the disk, `commit` writes the new table over the official one. The size and the date of `bg.mpk` change, and its official content stays where it was.
+3. `put_back` writes the official start again, then cuts the end.
+
+- `Archive::open_official` reads the official archive, whether there is something at its end or not. Everything that needs an official file goes through `install::open_official`.
+- The table has room for four more entries before the first picture. A longer one goes over the first pictures: they are kept whole with the official start, and the new table leads there.
+- The next installation does not touch what the game shows: it writes in what the one before left free, or at the end. `commit` cuts what is no longer used.
+- When the operation stops before the new table, `Before::bring_back` cuts what was added, if the table is still the one of `bg.toml`. After that, the end of the file has all that `put_back` needs, even with half of a table.
+- When Steam puts the official table back and leaves the end, `state` cuts it.
+- An older patcher does not know the end of the file. It leaves it there when it restores the game, whose scripts show nothing of it, and the next `state` of this one takes it away. The copy that it made of `bg.mpk` is replaced by the official file at the next installation.
 
 `Launcher.exe` is only replaced when its SHA-256 is one of the four official ones. An older patcher only knows the archives: it leaves our launcher and its backup when it restores the game, and the next `state` of this one puts the official launcher back.
 
