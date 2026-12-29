@@ -66,12 +66,14 @@ struct Setup {
     /// `config.dat`. Someone who has not played yet has none.
     settings: Option<Vec<u8>>,
     connected: Vec<Connected>,
+    /// How many pixels a point has.
+    scale: f32,
 }
 
 impl Default for Setup {
     fn default() -> Self {
         let texts = Texts::new(Edition::English, &LauncherWords::default());
-        Self { game: None, texts, font: None, settings: played_with(XBOX), connected: vec![xbox()] }
+        Self { game: None, texts, font: None, settings: played_with(XBOX), connected: vec![xbox()], scale: 1.5 }
     }
 }
 
@@ -108,7 +110,7 @@ impl Bench {
         };
         // Most tests need no graphics driver.
         let renderer = LazyRenderer::new(|| WgpuTestRenderer::with_render_options(Default::default()));
-        let builder = Harness::builder().with_size(SIZE).with_pixels_per_point(1.5).with_max_steps(40);
+        let builder = Harness::builder().with_size(SIZE).with_pixels_per_point(setup.scale).with_max_steps(40);
         let harness = builder.renderer(renderer).build_ui_state(show, None);
         let mut bench = Self { harness, game, settings, controllers };
         bench.wait();
@@ -480,10 +482,9 @@ fn the_pictures_for_the_studio_look_like_the_window() {
     let mut bench = Bench::new(Setup {
         game: Some(game.clone()),
         texts: Texts::new(edition, &LauncherWords::default()),
+        scale: 1.0,
         ..Setup::default()
     });
-    bench.harness.ctx.set_pixels_per_point(1.0);
-    bench.wait();
     let window = bench.harness.render().unwrap();
     let page = LauncherPage { key: "play", edition, words: Arc::default(), font: None };
     let picture = Preview::new(&game).draw(&page, 1);

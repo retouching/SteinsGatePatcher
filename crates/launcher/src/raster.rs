@@ -33,9 +33,11 @@ impl Textures {
     }
 }
 
-/// Pixels are premultiplied, and mixed like egui does: as they are written, without going through real light.
-pub fn draw(primitives: &[ClippedPrimitive], textures: &Textures, size: (usize, usize), zoom: f32) -> Image {
-    let mut picture = Picture { width: size.0, pixels: vec![[0; 4]; size.0 * size.1] };
+/// Draws over a picture. Pixels are premultiplied, and mixed like egui does: as they are written, without going through
+/// real light.
+pub fn draw(primitives: &[ClippedPrimitive], textures: &Textures, image: &mut Image, zoom: f32) {
+    let size = (image.width, image.height);
+    let mut picture = Picture { width: size.0, pixels: image.pixels.as_chunks_mut().0 };
     for ClippedPrimitive { clip_rect, primitive } in primitives {
         let Primitive::Mesh(mesh) = primitive else { continue };
         let Some(texture) = textures.0.get(&mesh.texture_id) else { continue };
@@ -44,13 +46,11 @@ pub fn draw(primitives: &[ClippedPrimitive], textures: &Textures, size: (usize, 
         let [top, bottom] = [clip_rect.min.y, clip_rect.max.y].map(|at| side(at, size.1));
         picture.mesh(mesh, texture, [left, top, right, bottom], zoom);
     }
-    // Nothing is transparent under the sky.
-    Image { width: size.0, height: size.1, pixels: picture.pixels.into_flattened() }
 }
 
-struct Picture {
+struct Picture<'a> {
     width: usize,
-    pixels: Vec<[u8; 4]>,
+    pixels: &'a mut [[u8; 4]],
 }
 
 /// Parts of a pixel: triangles that share a side then never share a pixel, and never leave a gap.
@@ -59,7 +59,7 @@ const PARTS: f32 = 256.0;
 /// What changes along a triangle: its color, then the place in the texture.
 type Values = [f32; 6];
 
-impl Picture {
+impl Picture<'_> {
     fn mesh(&mut self, mesh: &Mesh, texture: &ColorImage, clip: [i64; 4], zoom: f32) {
         for corners in mesh.indices.as_chunks::<3>().0 {
             let corners = corners.map(|corner| mesh.vertices[corner as usize]);
@@ -230,7 +230,9 @@ mod tests {
         textures.0.insert(mesh.texture_id, texture);
         let clip_rect = Rect::from_min_max(Pos2::ZERO, pos2(8.0, 8.0));
         let primitives = [ClippedPrimitive { clip_rect, primitive: Primitive::Mesh(mesh) }];
-        draw(&primitives, &textures, (8, 8), 1.0).pixels.as_chunks::<4>().0.to_vec()
+        let mut image = Image::filled(8, 8, [0; 4]);
+        draw(&primitives, &textures, &mut image, 1.0);
+        image.pixels.as_chunks::<4>().0.to_vec()
     }
 
     /// Two triangles that share a side make a square: no pixel is drawn twice or left out.

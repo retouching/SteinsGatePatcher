@@ -1,5 +1,6 @@
 //! The window as a picture, for the studio. Nothing answers in it.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -46,7 +47,10 @@ impl fmt::Debug for Preview {
 impl LauncherPainter for Preview {
     fn texts(&self, page: &LauncherPage) -> Vec<(&'static str, [f32; 4])> {
         let texts = Texts::new(page.edition, &page.words);
-        let written = lock(&self.places).get_or_insert_with(|| Easel::new(None)).lay_out(page, &texts, 1.0).1;
+        let mut easel = lock(&self.places);
+        let easel = easel.get_or_insert_with(|| Easel::new(None));
+        easel.choose_fonts(page, &texts);
+        let written = easel.lay_out(1, |stage, faces| draw(stage, &texts, faces, page.key)).1;
         let mut names: Vec<_> = LAUNCHER_TEXTS.iter().map(|&(key, _)| (key, shown(&texts, key), false)).collect();
         let mut found = Vec::new();
         for (Rect { min, max }, text) in written {
@@ -65,9 +69,11 @@ impl LauncherPainter for Preview {
         let texts = Texts::new(page.edition, &page.words);
         let mut easel = lock(&self.pictures);
         let easel = easel.get_or_insert_with(|| Easel::new(Some(&self.game)));
-        let shapes = easel.lay_out(page, &texts, zoom as f32).0;
-        let size = (SIZE.x as usize * zoom, SIZE.y as usize * zoom);
-        raster::draw(&shapes, &easel.textures, size, zoom as f32)
+        easel.choose_fonts(page, &texts);
+        let mut picture = easel.ground(self::page(page.key) == Page::Home, zoom);
+        let shapes = easel.lay_out(zoom, |stage, faces| draw(stage, &texts, faces, page.key)).0;
+        raster::draw(&shapes, &easel.textures, &mut picture, zoom as f32);
+        picture
     }
 
     fn rest(&self) {
@@ -106,6 +112,8 @@ struct Easel {
     faces: Textures,
     textures: raster::Textures,
     fonts: Option<Chosen>,
+    /// What is behind the texts of the first page and of the settings, at each zoom.
+    grounds: BTreeMap<(bool, usize), Image>,
 }
 
 impl Easel {
@@ -116,7 +124,7 @@ impl Easel {
             faces = Textures::new(&ctx);
             faces.receive(&ctx, &Pictures::read(game).0);
         }
-        Self { ctx, faces, textures: raster::Textures::default(), fonts: None }
+        Self { ctx, faces, textures: raster::Textures::default(), fonts: None, grounds: BTreeMap::new() }
     }
 
     /// Follows the texts and the font of a translation.
@@ -131,16 +139,28 @@ impl Easel {
         }
     }
 
-    /// The shapes of a page, and where its texts are.
-    fn lay_out(&mut self, page: &LauncherPage, texts: &Texts, zoom: f32) -> (Vec<ClippedPrimitive>, Written) {
-        self.choose_fonts(page, texts);
+    /// Most of the time goes there, and it is the same for all the texts of a page.
+    fn ground(&mut self, is_home: bool, zoom: usize) -> Image {
+        if let Some(known) = self.grounds.get(&(is_home, zoom)) {
+            return known.clone();
+        }
+        let away = if is_home { 0.0 } else { 1.0 };
+        let shapes = self.lay_out(zoom, |stage, faces| pages::scenery(stage, faces, away, 1.0, Vec2::ZERO)).0;
+        let mut picture = Image::filled(SIZE.x as usize * zoom, SIZE.y as usize * zoom, [0; 4]);
+        raster::draw(&shapes, &self.textures, &mut picture, zoom as f32);
+        self.grounds.insert((is_home, zoom), picture.clone());
+        picture
+    }
+
+    /// The shapes of a drawing, and where its texts are.
+    fn lay_out(&mut self, zoom: usize, draw: impl Fn(&Stage, &Textures)) -> (Vec<ClippedPrimitive>, Written) {
         let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, SIZE));
         let mut input = RawInput { screen_rect, ..RawInput::default() };
-        input.viewports.entry(ViewportId::ROOT).or_default().native_pixels_per_point = Some(zoom);
+        input.viewports.entry(ViewportId::ROOT).or_default().native_pixels_per_point = Some(zoom as f32);
         let mut written = Written::new();
         let output = self.ctx.run_ui(input, |ui| {
             let stage = Stage::picture(ui);
-            draw(&stage, texts, &self.faces, page.key);
+            draw(&stage, &self.faces);
             written = stage.written();
         });
         self.textures.follow(output.textures_delta);
@@ -148,10 +168,9 @@ impl Easel {
     }
 }
 
+/// What goes over the ground.
 fn draw(stage: &Stage, texts: &Texts, faces: &Textures, key: &str) {
     let page = page(key);
-    let away = if page == Page::Home { 0.0 } else { 1.0 };
-    pages::scenery(stage, faces, away, 1.0, Vec2::ZERO);
     if page == Page::Home {
         if let Some(credit) = &texts.credit {
             pages::credit(stage, credit);
