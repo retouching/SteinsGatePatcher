@@ -202,6 +202,9 @@ fn summary(project: &Project, report: &Report) -> String {
     if report.pictures > 0 {
         let _ = writeln!(out, "Pictures replaced: {}.", report.pictures);
     }
+    if report.lines > 0 {
+        let _ = writeln!(out, "Lines that the videos show: {}.", report.lines);
+    }
     let problems = problems(project, report);
     if problems.is_empty() {
         out += "Nothing is wrong.\n";

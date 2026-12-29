@@ -583,7 +583,7 @@ impl View<'_> {
                 ui.label(theme::body(t.checking()));
             }
             Some(Err(error)) => readable(ui, theme::body(self.error_of(location, error)).color(theme::BAD)),
-            Some(Ok(report)) if is_empty(report) && report.problems.is_empty() => {
+            Some(Ok(report)) if report.is_empty() && report.problems.is_empty() => {
                 ui.add(Label::new(theme::body(t.nothing_to_install(0, report.to_review))).wrap());
             }
             Some(Ok(report)) => {
@@ -592,9 +592,11 @@ impl View<'_> {
                     let share = coverage.share();
                     measure(ui, t.section(*section), share as f32, &t.percent(share));
                 }
-                if report.pictures > 0 {
+                let pictures = (report.pictures > 0).then(|| t.pictures_replaced(report.pictures));
+                let lines = (report.lines > 0).then(|| t.lines_of_the_videos(report.lines));
+                for text in pictures.into_iter().chain(lines) {
                     ui.add_space(3.0);
-                    ui.label(theme::body(t.pictures_replaced(report.pictures)));
+                    ui.label(theme::body(text));
                 }
             }
         }
@@ -911,14 +913,10 @@ fn is_gone(error: &Error) -> bool {
     matches!(error, Error::Io { source, .. } if source.kind() == ErrorKind::NotFound)
 }
 
-fn is_empty(report: &Report) -> bool {
-    report.coverage().translated == 0 && report.pictures == 0
-}
-
 /// Why a translation has nothing for the game, if this is so.
 pub fn why_nothing(t: Language, report: &Report) -> Option<&'static str> {
     let is_wrong = |problem: &&Problem| problem.line > 0 && problem.kind.is_ignored();
-    is_empty(report).then(|| t.nothing_to_install(report.problems.iter().filter(is_wrong).count(), report.to_review))
+    report.is_empty().then(|| t.nothing_to_install(report.problems.iter().filter(is_wrong).count(), report.to_review))
 }
 
 /// What is said of the last thing that was done, in the place of the state of the game.

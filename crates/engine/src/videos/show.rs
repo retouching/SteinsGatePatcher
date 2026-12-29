@@ -411,6 +411,15 @@ impl Show {
         Some((canvas.finish(), [area.0, area.1]))
     }
 
+    /// Whether a part of a line has the same drawing at two times, at the same place.
+    pub(super) fn looks_the_same(&self, (line, layer): (usize, Layer), one: Time, other: Time) -> bool {
+        let look = |at: Time| self.line(line).filter(|shown| shown.line.shows_at(at))?.look(layer, at);
+        one == other
+            || look(one).zip(look(other)).is_some_and(|(one, other)| {
+                one.is_like(&other) && one.shift(&other).iter().all(|shift| shift.abs() < SAME)
+            })
+    }
+
     /// Where everything is at a time, from the lowest to the highest.
     pub fn spots(&self, at: Time) -> Vec<Spot> {
         let spots: Vec<_> = self.at(at).map(|shown| shown.spots(at)).collect();

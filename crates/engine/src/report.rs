@@ -10,6 +10,8 @@ pub struct Report {
     pub sections: Vec<(Section, Coverage)>,
     /// Pictures replaced.
     pub pictures: usize,
+    /// Lines that the videos show.
+    pub lines: usize,
     /// Texts that are written and still to review: the game keeps the original.
     pub to_review: usize,
     pub problems: Vec<Problem>,
@@ -44,6 +46,11 @@ impl Report {
             translated: sum.translated + part.translated,
             total: sum.total + part.total,
         })
+    }
+
+    /// Whether the game would stay as it is.
+    pub fn is_empty(&self) -> bool {
+        self.coverage().translated == 0 && self.pictures == 0 && self.lines == 0
     }
 
     pub(crate) fn add(&mut self, file: &str, line: usize, kind: ProblemKind) {

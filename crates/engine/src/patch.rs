@@ -15,17 +15,20 @@ use crate::format::{self, encode_with};
 use crate::game::Game;
 use crate::install::official;
 use crate::launcher::{self, LAUNCHER, LauncherWords};
-use crate::mpk::{Archive, Changes};
+use crate::mpk::{Archive, Change, Changes};
 use crate::pictures::{self, Picture};
 use crate::progress::Progress;
 use crate::report::{Problem, ProblemKind, Report};
 use crate::texts::Texts;
 use crate::translation::{Files, Info, Location};
+use crate::videos::{GameLines, SILENCE, silence};
 
 pub const SCRIPTS: &str = "script";
 pub const SYSTEM: &str = "system";
+pub const BACKGROUNDS: &str = "bg";
+pub const SOUNDS: &str = "se";
 /// Archives that hold pictures.
-pub const PICTURES: [&str; 5] = [SYSTEM, "manual", "bg", "chara", "mask"];
+pub const PICTURES: [&str; 5] = [SYSTEM, "manual", BACKGROUNDS, "chara", "mask"];
 /// The font, left-aligned then centred.
 pub const FONTS: [&str; 2] = ["FONT.PNG", "FONT2.PNG"];
 
@@ -38,6 +41,7 @@ pub struct Patch {
     texts: Texts,
     pictures: Vec<Picture>,
     fonts: Fonts,
+    lines: GameLines,
 }
 
 impl Patch {
@@ -83,15 +87,21 @@ impl Patch {
             report.add(LAUNCHER, 0, ProblemKind::UnknownLauncher);
         }
         let mut texts = Texts::build(&catalog, &files, &sheet, &fonts, &replaced, &mut report)?;
+        let backgrounds = Archive::open(&official(game, BACKGROUNDS)?)?.entries().len();
+        let scripts = (catalog.edition, &catalog.scripts[..]);
+        let lines = GameLines::read(game, &files, scripts, &fonts, backgrounds, &mut report)?;
         report.problems.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
         // The pictures and the fonts are long to read: their sizes are enough.
         let mut seal = std::mem::take(&mut texts.seal);
         for path in pictures.iter().map(|picture| &*picture.path).chain(files.list("font", &["ttf", "otf"])) {
             seal.add([path, &files.size(path)?.to_string()]);
         }
+        for path in files.list("videos", &["toml"]) {
+            seal.add([path, &String::from_utf8_lossy(&files.read(path)?)]);
+        }
         report.content = seal.close();
         progress.advance(1)?;
-        Ok(Self { report, has_a_known_launcher, files, catalog, texts, pictures, fonts })
+        Ok(Self { report, has_a_known_launcher, files, catalog, texts, pictures, fonts, lines })
     }
 
     /// Leaves in the folder of the game what the launcher has to say.
@@ -123,7 +133,15 @@ impl Patch {
             names.insert(SYSTEM);
         }
         names.extend(self.texts.words.keys().map(|&picture| TABLE.pictures[picture].archive()));
+        if !self.lines.is_empty() {
+            names.extend([SCRIPTS, BACKGROUNDS, SOUNDS]);
+        }
         names
+    }
+
+    /// What the archives take on the disk in more than those of the game, at most.
+    pub fn added_size(&self) -> u64 {
+        self.lines.size()
     }
 
     /// Changes to make to an archive. A picture that turns out to be damaged is added to `problems`.
@@ -132,6 +150,7 @@ impl Patch {
         if name == SCRIPTS {
             for (number, script) in self.catalog.scripts.iter().enumerate() {
                 let strings = move || self.texts.strings_of(&self.catalog, number);
+                let script = self.lines.script(number).unwrap_or(script);
                 changes.insert(number, Box::new(move |_| Ok(script.with_strings(&strings()?))));
             }
         }
@@ -144,6 +163,17 @@ impl Patch {
                 })
             };
             changes.insert(picture.entry, Box::new(make));
+        }
+        if name == BACKGROUNDS {
+            // No script of the game shows the pictures that they replace.
+            changes.extend(
+                self.lines.plates().map(|(entry, plate)| -> (usize, Change) {
+                    (entry, Box::new(move |_| Ok(self.lines.draw(plate))))
+                }),
+            );
+        }
+        if name == SOUNDS && archive.entries().len() > SILENCE && !self.lines.is_empty() {
+            changes.insert(SILENCE, Box::new(|_| Ok(silence())));
         }
         for (&number, words) in &self.texts.words {
             let picture = &TABLE.pictures[number];

@@ -64,6 +64,7 @@
 mod block;
 mod draw;
 mod file;
+mod game;
 mod ink;
 mod line;
 mod plane;
@@ -83,6 +84,7 @@ use crate::install::write_soon;
 use crate::report::{Problem, ProblemKind};
 use file::{Issue, Source};
 
+pub(crate) use game::{GameLines, SILENCE, silence};
 pub use line::{Color, Form, Key, Line, Row, Shape, ShapeKey, Surface, Track};
 pub use show::{Change, Layer, Part, Piece, Show, Spot, Step, What};
 pub use track::{End, Followed, Gray, Images, Refusal, Seen, Span, follow_point, follow_surface};
@@ -160,6 +162,10 @@ pub enum Mistake {
     AfterTheEnd,
     /// A part of the words is out of the screen.
     OffScreen,
+    /// The game does not show the lines of this video, because of the way it plays it.
+    NotShown,
+    /// The game would not have the time to load everything that shows with this line.
+    TooMuch,
 }
 
 impl Mistake {
@@ -314,6 +320,11 @@ impl Video {
             found[first..].sort_by_key(|(_, problem)| problem.line);
         }
         found
+    }
+
+    /// Where a line starts in the file as it was read, or 0.
+    fn row_of(&self, number: usize) -> usize {
+        self.entries[number].origin.as_ref().map_or(0, |origin| self.source.row_of(origin.number, "", 0))
     }
 
     /// The lines that a version of the game shows: those that are accepted, made for it, and without any problem.

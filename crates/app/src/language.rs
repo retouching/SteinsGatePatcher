@@ -595,6 +595,16 @@ impl Language {
         }
     }
 
+    /// The lines that show in the game.
+    pub fn lines_of_the_videos(self, count: usize) -> String {
+        match (self, count) {
+            (English, 1) => "1 line in the videos".into(),
+            (English, _) => format!("{} lines in the videos", self.number(count)),
+            (French, 1) => "1 ligne dans les vidéos".into(),
+            (French, _) => format!("{} lignes dans les vidéos", self.number(count)),
+        }
+    }
+
     /// The texts of a picture.
     pub fn words(self, count: usize, translated: usize) -> String {
         let plural = |count| if count > 1 { "s" } else { "" };
@@ -1437,6 +1447,20 @@ impl Language {
             (Mistake::AfterTheEnd, French) => "La ligne dépasse la fin de la vidéo.".into(),
             (Mistake::OffScreen, English) => "A part of the text is out of the screen.".into(),
             (Mistake::OffScreen, French) => "Une partie du texte sort de l’écran.".into(),
+            (Mistake::NotShown, English) => {
+                "The game plays this video in a way that shows no text: its lines stay in the translation only.".into()
+            }
+            (Mistake::NotShown, French) => {
+                "Le jeu joue cette vidéo d’une façon qui ne montre aucun texte : ses lignes restent dans la traduction."
+                    .into()
+            }
+            (Mistake::TooMuch, English) => {
+                "The game does not have the time to load this line: too much changes on the screen around it.".into()
+            }
+            (Mistake::TooMuch, French) => {
+                "Le jeu n’a pas le temps de charger cette ligne : trop de choses changent à l’écran autour d’elle."
+                    .into()
+            }
         }
     }
 
@@ -1726,6 +1750,8 @@ mod tests {
                 Mistake::Empty,
                 Mistake::AfterTheEnd,
                 Mistake::OffScreen,
+                Mistake::NotShown,
+                Mistake::TooMuch,
             ]
         };
         let mistakes = mistakes.map(|mistake| French.problem(&ProblemKind::Video(mistake)));

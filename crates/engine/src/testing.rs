@@ -234,7 +234,7 @@ fn scripts_of_the_phone() -> [(&'static str, Vec<u8>); 3] {
 
 /// The same game, with a phone, a glossary, message boards and a launcher.
 pub fn game_with_a_phone(folder: &Folder) -> crate::Game {
-    let game = make(folder, "I open the door.", &scripts_of_the_phone());
+    let game = make(folder, "I open the door.", &[], &scripts_of_the_phone());
     fs::write(game.root().join(LAUNCHER), OFFICIAL_LAUNCHER).unwrap();
     game
 }
@@ -249,13 +249,39 @@ pub fn says(game: &crate::Game, words: &str) -> bool {
 
 /// A folder that looks like the game, with one scene, one font and one picture.
 pub fn game(folder: &Folder) -> crate::Game {
-    make(folder, "I open the door.", &[])
+    make(folder, "I open the door.", &[], &[])
+}
+
+/// Instructions, with zeros at their end if there is an odd number of bytes.
+fn words(code: &[&[u8]]) -> Vec<u16> {
+    let mut code = code.concat();
+    code.resize(code.len().next_multiple_of(2), 0);
+    code.as_chunks().0.iter().map(|&word| u16::from_le_bytes(word)).collect()
+}
+
+const STOP_THE_VIDEO: [u8; 3] = [0x01, 0x23, 0x02];
+
+/// What plays the two videos of a small game, after the first label of its scene: `prologue01`, whose end is waited for,
+/// then `imv005`, which the third label goes round with.
+fn playing() -> [Vec<u16>; 3] {
+    let waited = [0x01, 0x22, 0x01, 0x00, 0xA0, 0x22, 0, 0, 0x81, 0, 0, 0x01, 0x23, 0x00, 0x00, 0x00];
+    let watched = [0x01, 0x22, 0x01, 0x00, 0x8A, 0, 0, 0x80, 0, 0];
+    let draw = [0x01, 0x23, 0x03];
+    let again = [0x00, 0x10, 0x01, 0xA7, 0x3B, 0, 0, 3, 0];
+    let round = words(&[&[0x00, 0x05, 0x81, 0, 0], &draw, &draw, &again, &STOP_THE_VIDEO, &[0x00, 0x00]]);
+    [words(&[&waited]), words(&[&watched]), round]
+}
+
+/// The script that empties the screen before each scene.
+fn common_script() -> Vec<u8> {
+    let reset = [0xFE, 0x28, 0x0A, 0xC0, 0xBA, 0x18, 0x14, 0x14, 0, 0x8E, 0, 0, 0x00, 0x0E];
+    script(&[(0, words(&[&STOP_THE_VIDEO, &reset]))], &[vec![0xFF]])
 }
 
 /// The same game, with two of its videos in both sizes, much smaller than the real ones. `imv005` has 45 pictures and no
 /// sound, `prologue01` has 90 and a tone that is heard half of the time. See [`brightness_of_a_picture`].
 pub fn game_with_videos(folder: &Folder) -> crate::Game {
-    let game = game(folder);
+    let game = make(folder, "I open the door.", &playing(), &[("MACROSYS.SCX", common_script())]);
     for (quality, size) in [("1280x720", (128, 72)), ("1920x1080", (192, 108))] {
         let silent = Recipe { size, count: 45, keys: &[], tint: (0, 0), sound: None };
         let heard =
@@ -279,12 +305,14 @@ pub fn sound(rate: u32, levels: &[i16]) -> std::sync::Arc<crate::bink::Sound> {
 
 /// The same game, whose second text is another one.
 pub fn game_that_says(folder: &Folder, text: &str) -> crate::Game {
-    make(folder, text, &[])
+    make(folder, text, &[], &[])
 }
 
-fn make(folder: &Folder, text: &str, others: &[(&str, Vec<u8>)]) -> crate::Game {
+/// `labels` are those of the scene after the first one.
+fn make(folder: &Folder, text: &str, labels: &[Vec<u16>], others: &[(&str, Vec<u8>)]) -> crate::Game {
     let texts = [dialogue("Rintaro", "“Who is it?”"), dialogue("", text), dialogue("Mayuri", "“Me.”")];
-    let scene = script(&[(0, stage(3))], &texts);
+    let labels: Vec<_> = [stage(3)].into_iter().chain(labels.iter().cloned()).enumerate().collect();
+    let scene = script(&labels, &texts);
     let system = system_script();
     let files = [("SG00_01.SCX", &scene[..]), ("_SYSTEM.SCX", &system)];
     let files: Vec<_> = files.into_iter().chain(others.iter().map(|(name, script)| (*name, &script[..]))).collect();
@@ -311,7 +339,7 @@ fn make(folder: &Folder, text: &str, others: &[(&str, Vec<u8>)]) -> crate::Game 
     folder.write("STEINS;GATE/USRDIR/system.mpk", archive(&files));
     let background = Image::filled(1920, 1080, [70, 90, 60, 255]).to_png();
     folder.write("STEINS;GATE/USRDIR/bg.mpk", archive(&[("BG00.PNG", &background)]));
-    for name in ["chara", "manual", "mask"] {
+    for name in ["chara", "manual", "mask", "se"] {
         folder.write(&format!("STEINS;GATE/USRDIR/{name}.mpk"), archive(&[]));
     }
     crate::Game::open(&folder.path.join("STEINS;GATE")).unwrap()

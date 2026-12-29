@@ -1,0 +1,196 @@
+//! Shows the lines of the videos in the game.
+//!
+//! The lines are drawn on plates, which are backgrounds for the game. The scripts that play the videos show them at the
+//! right times, with a silent sound as their clock.
+
+mod code;
+mod follower;
+#[cfg(test)]
+mod machine;
+mod plates;
+mod sites;
+#[cfg(test)]
+mod tests;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{Cursor, Read};
+
+use zip::ZipArchive;
+
+use super::{FOLDER, Mistake, Time, Video};
+use crate::drawing::Fonts;
+use crate::edition::Edition;
+use crate::error::{Error, Result};
+use crate::game::Game;
+use crate::movies::{Movie, Quality};
+use crate::report::{ProblemKind, Report};
+use crate::sc3::Script;
+use crate::translation::Files;
+use follower::{Action, Reel};
+use plates::{FREE, Film, Plan};
+use sites::{Failure, Reels};
+
+/// The entry of `se.mpk` that gets the silent sound.
+pub const SILENCE: usize = follower::SOUND as usize;
+/// The videos that start again and again behind a scene.
+const LOOPS: [&str; 2] = ["imv004", "imv038"];
+/// The images of a video each second, when it cannot be read.
+const USUAL_RATE: f64 = 30_000.0 / 1001.0;
+/// More than what the file of a plate takes.
+const PLATE_SIZE: u64 = 4 << 20;
+
+/// What the lines of the videos change in the archives of the game.
+#[derive(Default)]
+pub struct GameLines {
+    films: Vec<Film>,
+    plan: Plan,
+    /// The scripts that change, by their entries.
+    scripts: BTreeMap<usize, Script>,
+    /// How many entries `bg.mpk` has.
+    backgrounds: usize,
+}
+
+impl GameLines {
+    /// Reads the lines of a translation, and tells what is wrong in them.
+    pub fn read(
+        game: &Game,
+        files: &Files,
+        (edition, scripts): (Edition, &[Script]),
+        fonts: &Fonts,
+        backgrounds: usize,
+        report: &mut Report,
+    ) -> Result<Self> {
+        let movies = Movie::all(game);
+        let mut films = Vec::new();
+        let mut videos: BTreeMap<usize, (&str, Video)> = BTreeMap::new();
+        for path in files.list(FOLDER, &["toml"]) {
+            let name = path[FOLDER.len() + 1..].rsplit_once('.').map_or("", |(name, _)| name);
+            let Some(movie) = movies.iter().find(|movie| movie.name.eq_ignore_ascii_case(name)) else {
+                report.add(path, 0, ProblemKind::UnknownFile);
+                continue;
+            };
+            if let Some((other, _)) = videos.get(&movie.number) {
+                report.add(path, 0, ProblemKind::SameTexts((*other).to_owned()));
+                continue;
+            }
+            let video = Video::read(movie.name, &files.read(path)?);
+            // The game cannot play a video that cannot be read: its lines are only checked.
+            let measures = measures(movie);
+            for (_, problem) in video.problems(measures.map(|(_, end)| end), fonts) {
+                report.add(path, problem.line, problem.kind);
+            }
+            report.to_review += video.lines().filter(|line| line.review && line.is_for(edition)).count();
+            if let Some(last) = video.accepted(edition).map(|(_, line)| line.to).max() {
+                let (rate, end) = measures.unwrap_or((USUAL_RATE, last));
+                let loops = LOOPS.contains(&movie.name);
+                films.push(Film { number: movie.number, show: video.in_game(edition, fonts), rate, end, loops });
+            }
+            videos.insert(movie.number, (path, video));
+        }
+        let mut leave_out = |films: &mut Vec<Film>, number: usize| {
+            films.retain(|film| film.number != number);
+            report.add(videos[&number].0, 0, ProblemKind::Video(Mistake::NotShown));
+        };
+        let unknown: Vec<_> = films.iter().map(|film| film.number).filter(|&number| !sites::is_known(number)).collect();
+        unknown.into_iter().for_each(|number| leave_out(&mut films, number));
+        loop {
+            let plan = plates::plan(&films);
+            match changed(scripts, &plan, backgrounds)? {
+                Ok(scripts) => {
+                    for &(number, line) in &plan.left_out {
+                        let (path, video) = &videos[&number];
+                        report.add(path, video.row_of(line), ProblemKind::Video(Mistake::TooMuch));
+                    }
+                    let lines =
+                        films.iter().map(|film| videos[&film.number].1.accepted(edition).count()).sum::<usize>();
+                    report.lines = lines - plan.left_out.len();
+                    return Ok(Self { films, plan, scripts, backgrounds });
+                }
+                // A version of the game that nobody knew.
+                Err(number) => leave_out(&mut films, number),
+            }
+        }
+    }
+
+    /// Whether the archives stay as they are.
+    pub fn is_empty(&self) -> bool {
+        self.scripts.is_empty()
+    }
+
+    /// A script of the game with what shows the lines, if it has a part in it.
+    pub fn script(&self, entry: usize) -> Option<&Script> {
+        self.scripts.get(&entry)
+    }
+
+    /// The entries of `bg.mpk` that get a plate, with the number of their plates. The last ones come after those of the
+    /// game.
+    pub fn plates(&self) -> impl Iterator<Item = (usize, usize)> {
+        (0..self.plan.plates.len()).map(|plate| (entry_of(plate, self.backgrounds), plate))
+    }
+
+    /// Draws a plate, and makes its file.
+    pub fn draw(&self, plate: usize) -> Vec<u8> {
+        self.plan.plates[plate].draw(&self.films).to_png()
+    }
+
+    /// What the archives take on the disk in more, at most.
+    pub fn size(&self) -> u64 {
+        self.plan.plates.len() as u64 * PLATE_SIZE
+    }
+}
+
+/// The images of a video each second, and its length.
+fn measures(movie: &Movie) -> Option<(f64, Time)> {
+    let film = movie.film(Quality::Standard).ok()?;
+    let (pictures, seconds) = film.header().rate;
+    Some((f64::from(pictures) / f64::from(seconds), Time::new(film.header().duration().as_secs_f64())?))
+}
+
+/// Where a plate goes in `bg.mpk`: in the place of a picture that nothing shows, then after the last one.
+fn entry_of(plate: usize, backgrounds: usize) -> usize {
+    let free = if FREE.iter().all(|&entry| entry < backgrounds) { &FREE[..] } else { &[] };
+    free.get(plate).copied().unwrap_or_else(|| backgrounds + plate - free.len())
+}
+
+/// The scripts that show the plates, or the number of a video that they do not play as they should.
+fn changed(scripts: &[Script], plan: &Plan, backgrounds: usize) -> Result<Result<BTreeMap<usize, Script>, usize>> {
+    let mut changed = BTreeMap::new();
+    if plan.reels.is_empty() {
+        return Ok(Ok(changed));
+    }
+    let with_entries = |(number, reel): &(usize, Reel)| {
+        let mut reel = reel.clone();
+        for row in &mut reel.rows {
+            if let Action::Load(plate) = &mut row.action {
+                *plate = entry_of(*plate as usize, backgrounds) as i32;
+            }
+        }
+        (*number, reel)
+    };
+    let common = scripts.iter().find(|script| script.name.eq_ignore_ascii_case(sites::COMMON));
+    let common = common.ok_or_else(|| Error::game_file(sites::COMMON, "missing"))?;
+    let mut unplayed: BTreeSet<_> = plan.reels.iter().map(|(number, _)| *number).collect();
+    let reels = Reels::new(plan.reels.iter().map(with_entries).collect(), common.labels());
+    for (entry, script) in scripts.iter().enumerate() {
+        let mut parts = script.parts()?;
+        match reels.as_ref().map_err(|&reason| Failure::Other(reason)).and_then(|it| it.put(&script.name, &mut parts)) {
+            Ok(None) => {}
+            Ok(Some(played)) => {
+                played.iter().for_each(|number| _ = unplayed.remove(number));
+                changed.insert(entry, Script::from_parts(&script.name, &parts)?);
+            }
+            Err(Failure::Missing(number)) => return Ok(Err(number)),
+            Err(Failure::Other(reason)) => return Err(Error::game_file(&script.name, reason)),
+        }
+    }
+    Ok(unplayed.first().map_or(Ok(changed), |&number| Err(number)))
+}
+
+/// The silent sound: 300 seconds of Ogg Vorbis, which always has the same number of bytes each second.
+pub fn silence() -> Vec<u8> {
+    const ZIP: &[u8] = include_bytes!("../../assets/silence.zip");
+    let mut sound = Vec::new();
+    let mut zip = ZipArchive::new(Cursor::new(ZIP)).expect("the program has it");
+    zip.by_index(0).expect("the only file").read_to_end(&mut sound).expect("the sound is whole");
+    sound
+}

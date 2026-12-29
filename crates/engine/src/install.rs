@@ -22,7 +22,7 @@ use crate::error::{At, Error, Result, is_held};
 use crate::game::Game;
 use crate::launcher::{self, LAUNCHER};
 use crate::mpk::Archive;
-use crate::patch::{PICTURES, Patch, SCRIPTS};
+use crate::patch::{PICTURES, Patch, SCRIPTS, SOUNDS};
 use crate::progress::Progress;
 use crate::report::Report;
 use crate::snapshot::modified;
@@ -105,7 +105,7 @@ pub(crate) fn official(game: &Game, name: &str) -> Result<PathBuf> {
 /// The same for all the files that a translation can change.
 pub(crate) fn official_files(game: &Game) -> Result<Vec<PathBuf>> {
     let workspace = Workspace::open(game);
-    [SCRIPTS, LAUNCHER].into_iter().chain(PICTURES).map(|name| workspace.official(name)).collect()
+    [SCRIPTS, SOUNDS, LAUNCHER].into_iter().chain(PICTURES).map(|name| workspace.official(name)).collect()
 }
 
 /// Looks at what is installed, and removes what an interrupted operation left.
@@ -268,7 +268,7 @@ impl<'a> Workspace<'a> {
             archives.push((name, Archive::open(&self.official(name)?)?));
         }
         let total = archives.iter().flat_map(|(_, archive)| archive.entries()).map(|entry| entry.size).sum();
-        self.check_space(total + launcher.map_or(0, |launcher| launcher.len() as u64))?;
+        self.check_space(total + patch.added_size() + launcher.map_or(0, |launcher| launcher.len() as u64))?;
 
         progress.stage(PREPARED, 1.0, total);
         let problems = RefCell::new(Vec::new());
