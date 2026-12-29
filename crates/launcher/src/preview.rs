@@ -1,16 +1,20 @@
 //! The window as a picture, for the studio. Nothing answers in it.
 
-use std::sync::mpsc::{Receiver, channel};
+use std::fmt;
+use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::SystemTime;
 
 use eframe::egui;
-use egui::emath::TSTransform;
-use egui::{FontDefinitions, Pos2, Rect, Ui, Vec2, vec2};
-use sgp_engine::{Edition, Game, LauncherWords};
+use egui::epaint::ClippedPrimitive;
+use egui::{Pos2, RawInput, Rect, Vec2, ViewportId, vec2};
+use sgp_engine::{Edition, Game, Image, LAUNCHER_TEXTS, LauncherPage, LauncherPainter};
 
 use crate::controller::Controller;
 use crate::fonts;
 use crate::pages::{self, Page, SIZE, Textures};
 use crate::pictures::Pictures;
+use crate::raster;
 use crate::settings::USUAL;
 use crate::stage::{PEACH, Stage, Written};
 use crate::texts::{ACTION_NAMES, Texts, fill};
@@ -19,117 +23,182 @@ use crate::texts::{ACTION_NAMES, Texts, fill};
 const SAMPLE: &str = "Xbox One";
 const UNSET: [u8; 2] = [10, 11];
 
+/// Draws the pages, on any thread. The studio asks for the places of the texts while it draws its own window: this one
+/// does not wait for the pictures.
 pub struct Preview {
-    texts: Texts,
-    textures: Textures,
-    pictures: Receiver<(Pictures, Vec<String>)>,
+    game: Game,
+    places: Mutex<Option<Easel>>,
+    pictures: Mutex<Option<Easel>>,
 }
 
 impl Preview {
-    /// Its pictures come a moment later.
-    pub fn new(ctx: &egui::Context, game: Game, edition: Edition, words: &LauncherWords) -> Self {
-        let (sender, pictures) = channel();
-        let wake = ctx.clone();
-        std::thread::spawn(move || {
-            let _ = sender.send(Pictures::read(&game));
-            wake.request_repaint();
-        });
-        Self { texts: Texts::new(edition, words), textures: Textures::new(ctx), pictures }
+    pub fn new(game: &Game) -> Self {
+        Self { game: game.clone(), places: Mutex::default(), pictures: Mutex::default() }
     }
+}
 
-    /// Follows the texts. The fonts may have to change with them: see `add_fonts`.
-    pub fn follow(&mut self, edition: Edition, words: &LauncherWords) {
-        self.texts = Texts::new(edition, words);
+impl fmt::Debug for Preview {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Preview").field("game", &self.game).finish_non_exhaustive()
     }
+}
 
-    /// Adds the fonts of the window to those of the studio.
-    pub fn add_fonts(&self, fonts: &mut FontDefinitions, own: Option<Vec<u8>>) {
-        fonts::add(fonts, &self.texts, own.filter(|font| fonts::is_readable(&self.texts, font)));
-    }
-
-    /// Whether the texts still have the same fonts as those. A letter of another alphabet changes all of them.
-    pub fn is_western(&self) -> bool {
-        fonts::is_all_western(&self.texts)
-    }
-
-    /// The height of the picture for a width.
-    pub fn height(width: f32) -> f32 {
-        width * SIZE.y / SIZE.x
-    }
-
-    /// Draws the page where a text shows, in `place`. Gives each text of the picture, with its place.
-    pub fn show(&mut self, ui: &mut Ui, place: Rect, key: &str) -> Written {
-        if let Ok((pictures, _)) = self.pictures.try_recv() {
-            self.textures.receive(ui.ctx(), &pictures);
+impl LauncherPainter for Preview {
+    fn texts(&self, page: &LauncherPage) -> Vec<(&'static str, [f32; 4])> {
+        let texts = Texts::new(page.edition, &page.words);
+        let written = lock(&self.places).get_or_insert_with(|| Easel::new(None)).lay_out(page, &texts, 1.0).1;
+        let mut names: Vec<_> = LAUNCHER_TEXTS.iter().map(|&(key, _)| (key, shown(&texts, key), false)).collect();
+        let mut found = Vec::new();
+        for (Rect { min, max }, text) in written {
+            // Two texts can say the same thing: each one has its place.
+            let mut same: Vec<_> = names.iter_mut().filter(|(_, known, _)| known.as_ref() == Some(&text)).collect();
+            let free = same.iter().position(|(.., is_placed)| !is_placed).unwrap_or(0);
+            if let Some((key, _, is_placed)) = same.get_mut(free) {
+                *is_placed = true;
+                found.push((*key, [min.x, min.y, max.x, max.y]));
+            }
         }
-        let zoom = place.width() / SIZE.x;
-        let turn = TSTransform::new(place.min.to_vec2(), zoom);
-        let seen = turn.inverse() * ui.clip_rect();
-        let written = ui.with_visual_transform(turn, |ui| {
-            ui.set_clip_rect(seen.intersect(Rect::from_min_size(Pos2::ZERO, SIZE)));
+        found
+    }
+
+    fn draw(&self, page: &LauncherPage, zoom: usize) -> Image {
+        let texts = Texts::new(page.edition, &page.words);
+        let mut easel = lock(&self.pictures);
+        let easel = easel.get_or_insert_with(|| Easel::new(Some(&self.game)));
+        let shapes = easel.lay_out(page, &texts, zoom as f32).0;
+        let size = (SIZE.x as usize * zoom, SIZE.y as usize * zoom);
+        raster::draw(&shapes, &easel.textures, size, zoom as f32)
+    }
+
+    fn rest(&self) {
+        *lock(&self.pictures) = None;
+    }
+}
+
+/// What a thread that crashed leaves can be used again.
+fn lock(easel: &Mutex<Option<Easel>>) -> MutexGuard<'_, Option<Easel>> {
+    easel.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// What a text of the window becomes once it is written.
+fn shown(texts: &Texts, key: &str) -> Option<String> {
+    match key {
+        "translated_by" => texts.credit.clone(),
+        "new_controller" => Some(fill(&texts.new_controller, key, SAMPLE)),
+        "not_set" => pages::not_set(texts, &sample(true)),
+        _ => texts.get(key).map(str::to_owned),
+    }
+}
+
+/// A controller that nobody changed, or without some of its buttons.
+fn sample(is_incomplete: bool) -> Controller {
+    let mut controller = Controller::sample();
+    UNSET.into_iter().filter(|_| is_incomplete).for_each(|button| controller.give(button, None));
+    controller
+}
+
+/// What tells whether the fonts are still the right ones.
+type Chosen = (Edition, bool, Option<(PathBuf, Option<SystemTime>)>);
+
+/// An egui without a window.
+struct Easel {
+    ctx: egui::Context,
+    faces: Textures,
+    textures: raster::Textures,
+    fonts: Option<Chosen>,
+}
+
+impl Easel {
+    /// Reads the pictures of the game, if there is one.
+    fn new(game: Option<&Game>) -> Self {
+        let (ctx, mut faces) = (egui::Context::default(), Textures::default());
+        if let Some(game) = game {
+            faces = Textures::new(&ctx);
+            faces.receive(&ctx, &Pictures::read(game).0);
+        }
+        Self { ctx, faces, textures: raster::Textures::default(), fonts: None }
+    }
+
+    /// Follows the texts and the font of a translation.
+    fn choose_fonts(&mut self, page: &LauncherPage, texts: &Texts) {
+        let date = |path: &PathBuf| std::fs::metadata(path).and_then(|data| data.modified()).ok();
+        let own = page.font.as_ref().map(|path| (path.clone(), date(path)));
+        let chosen = Some((page.edition, fonts::is_all_western(texts), own));
+        if self.fonts != chosen {
+            let own = page.font.as_ref().and_then(|path| std::fs::read(path).ok());
+            self.ctx.set_fonts(fonts::only(texts, own.filter(|font| fonts::is_readable(texts, font))));
+            self.fonts = chosen;
+        }
+    }
+
+    /// The shapes of a page, and where its texts are.
+    fn lay_out(&mut self, page: &LauncherPage, texts: &Texts, zoom: f32) -> (Vec<ClippedPrimitive>, Written) {
+        self.choose_fonts(page, texts);
+        let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, SIZE));
+        let mut input = RawInput { screen_rect, ..RawInput::default() };
+        input.viewports.entry(ViewportId::ROOT).or_default().native_pixels_per_point = Some(zoom);
+        let mut written = Written::new();
+        let output = self.ctx.run_ui(input, |ui| {
             let stage = Stage::picture(ui);
-            self.draw(&stage, key);
-            stage.written()
+            draw(&stage, texts, &self.faces, page.key);
+            written = stage.written();
         });
-        written.inner.into_iter().map(|(place, text)| (turn * place, text)).collect()
+        self.textures.follow(output.textures_delta);
+        (self.ctx.tessellate(output.shapes, output.pixels_per_point), written)
     }
+}
 
-    fn draw(&self, stage: &Stage, key: &str) {
-        let page = page(key);
-        let away = if page == Page::Home { 0.0 } else { 1.0 };
-        pages::scenery(stage, &self.textures, away, 1.0, Vec2::ZERO);
-        let texts = &self.texts;
-        if page == Page::Home {
-            if let Some(credit) = &texts.credit {
-                pages::credit(stage, credit);
-            }
-            pages::home(stage, texts, true);
-            match key {
-                "not_started" => pages::problem(stage, &texts.not_started),
-                "closed" => pages::problem(stage, &texts.closed),
-                _ => {}
-            }
-            return;
+fn draw(stage: &Stage, texts: &Texts, faces: &Textures, key: &str) {
+    let page = page(key);
+    let away = if page == Page::Home { 0.0 } else { 1.0 };
+    pages::scenery(stage, faces, away, 1.0, Vec2::ZERO);
+    if page == Page::Home {
+        if let Some(credit) = &texts.credit {
+            pages::credit(stage, credit);
         }
-        // Without a controller, there is nothing to put back.
-        let name = match key {
-            "no_controller" => texts.no_controller.as_str(),
-            "choose_controller" => &texts.choose_controller,
-            "searching" => &texts.searching,
-            _ => SAMPLE,
-        };
-        let has_usual = key != "no_settings" && (page == Page::Screen || name == SAMPLE);
-        pages::bar(stage, texts, page, has_usual);
-        if page == Page::Screen {
-            if key == "no_settings" {
-                pages::no_settings(stage, texts);
-            } else {
-                pages::screen(stage, texts, USUAL, vec2(1920.0, 1080.0), self.textures.title.as_ref());
-            }
-            if key == "not_saved" {
-                pages::sentence(&stage.moved(vec2(0.0, -40.0)), &texts.not_saved, PEACH);
-            }
-            return;
+        pages::home(stage, texts, true);
+        match key {
+            "not_started" => pages::problem(stage, &texts.not_started),
+            "closed" => pages::problem(stage, &texts.closed),
+            _ => {}
         }
-        let has_others = matches!(key, "change_controller" | "choose_controller");
-        pages::controller_name(stage, texts, name, has_others, key == "searching");
-        if name != SAMPLE {
-            return;
-        }
-        let mut controller = Controller::sample();
-        if key == "not_set" {
-            UNSET.into_iter().for_each(|button| controller.give(button, None));
-        }
-        let help = ACTION_NAMES.iter().position(|action| key.strip_suffix("_help") == Some(action));
-        let notice = match key {
-            "new_controller" => Some(fill(&texts.new_controller, key, SAMPLE)),
-            "no_new_controller" => Some(texts.no_new_controller.clone()),
-            "change_controller" => Some(texts.change_controller.clone()),
-            "search" => Some(texts.search.clone()),
-            _ => help.map(|action| texts.actions[action][1].clone()),
-        };
-        pages::controller(stage, texts, &controller, None, notice.as_deref());
+        return;
     }
+    // Without a controller, there is nothing to put back.
+    let name = match key {
+        "no_controller" => texts.no_controller.as_str(),
+        "choose_controller" => &texts.choose_controller,
+        "searching" => &texts.searching,
+        _ => SAMPLE,
+    };
+    let has_usual = key != "no_settings" && (page == Page::Screen || name == SAMPLE);
+    pages::bar(stage, texts, page, has_usual);
+    if page == Page::Screen {
+        if key == "no_settings" {
+            pages::no_settings(stage, texts);
+        } else {
+            pages::screen(stage, texts, USUAL, vec2(1920.0, 1080.0), faces.title.as_ref());
+        }
+        if key == "not_saved" {
+            pages::sentence(&stage.moved(vec2(0.0, -40.0)), &texts.not_saved, PEACH);
+        }
+        return;
+    }
+    let has_others = matches!(key, "change_controller" | "choose_controller");
+    pages::controller_name(stage, texts, name, has_others, key == "searching");
+    if name != SAMPLE {
+        return;
+    }
+    let controller = sample(key == "not_set");
+    let help = ACTION_NAMES.iter().position(|action| key.strip_suffix("_help") == Some(action));
+    let notice = match key {
+        "new_controller" => Some(fill(&texts.new_controller, key, SAMPLE)),
+        "no_new_controller" => Some(texts.no_new_controller.clone()),
+        "change_controller" => Some(texts.change_controller.clone()),
+        "search" => Some(texts.search.clone()),
+        _ => help.map(|action| texts.actions[action][1].clone()),
+    };
+    pages::controller(stage, texts, &controller, None, notice.as_deref());
 }
 
 /// The page where a text shows.

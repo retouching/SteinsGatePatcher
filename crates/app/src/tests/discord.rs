@@ -141,12 +141,13 @@ fn each_part_has_its_title() {
     let (_folder, mut window) = open_the_studio_with_a_phone();
     let title = |window: &Harness<'_, App>, language| studio(window).activity(language).place;
     assert_eq!(title(&window, Language::French), "Prologue [SG00_01] (33\u{a0}%)");
-    assert_eq!(studio(&window).activity(Language::French).progress, "Progression\u{a0}: 1\u{a0}%");
+    assert_eq!(studio(&window).activity(Language::French).progress, "Progression\u{a0}: <1\u{a0}%");
     for (part, all, menu, one) in [
         ("Menus", "Menus", "In-game menu", "In-game menu"),
         ("Phone", "Phone", "Mails", "Mails"),
         ("Glossary", "Glossary", "Terms", "Terms"),
         ("Forums", "Forums", "Page 1", "Forums [Page 1]"),
+        ("Launcher", "Launcher", "First page", "First page"),
     ] {
         click(&mut window, part);
         assert_eq!(title(&window, Language::English), format!("{all} (0%)"));

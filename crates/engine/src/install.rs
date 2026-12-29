@@ -314,7 +314,7 @@ impl<'a> Workspace<'a> {
         write_whole(toml::to_string(record).expect("plain values").as_bytes(), &self.folder.join(RECORD))?;
 
         if record.launcher.is_some() {
-            patch.words_of_the_launcher(&record.translation).write(self.game.root(), patch.files())?;
+            patch.write_for_the_launcher(self.game.root(), &record.translation)?;
         } else {
             launcher::clean(self.game.root())?;
         }

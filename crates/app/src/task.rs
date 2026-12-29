@@ -9,7 +9,7 @@ use eframe::egui::Context;
 use sgp_engine::{self as engine, Edition, Error, Game, Info, Location, Progress, Project, Report, Snapshot, State};
 
 use crate::config::Config;
-use crate::launcher::LAUNCHER;
+use crate::launcher::{self, LAUNCHER};
 use crate::update::{self, Failure, Release};
 
 #[derive(Debug, Clone)]
@@ -133,13 +133,13 @@ fn run(job: &Job, config: &Config, progress: &Progress) -> Answer {
         Job::Check(game, translation) => return alone(engine::check(game, translation, progress)),
         Job::Create(game, folder, info) => {
             let created = engine::create(game, folder, info);
-            return opened(created.and_then(|()| Project::open(game, folder, progress)));
+            return opened(created.and_then(|()| launcher::open(game, folder, progress)));
         }
         Job::Unpack(game, translation, folder) => {
             let unpacked = engine::unpack(translation, folder);
-            return opened(unpacked.and_then(|()| Project::open(game, folder, progress)));
+            return opened(unpacked.and_then(|()| launcher::open(game, folder, progress)));
         }
-        Job::Edit(game, folder) => return opened(Project::open(game, folder, progress)),
+        Job::Edit(game, folder) => return opened(launcher::open(game, folder, progress)),
         Job::Update(release, program) => {
             let update = update::install(release, program, progress);
             return Answer { update: Some(update), ..alone(Ok(Report::default())) };

@@ -467,7 +467,7 @@ mod tests {
         const RED_HAT: &[u8] = include_bytes!("../../app/assets/fonts/RedHatText-Regular.otf");
         let picture = TABLE.pictures.iter().position(|picture| picture.name == "system/SIGN").unwrap();
         let mut fonts = Fonts::default();
-        assert!([SERIF, RED_HAT].iter().all(|font| fonts.add(font.to_vec())));
+        assert!([SERIF, RED_HAT].iter().all(|font| fonts.add("font", font.to_vec())));
         // The first font has the Greek letter, and the second one has the other.
         assert_eq!(check((picture, 0), "ʻA", &fonts), None);
         assert_eq!(check((picture, 0), "λʻ", &fonts), Some(ProblemKind::NoFontForWords));

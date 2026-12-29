@@ -296,7 +296,7 @@ impl View<'_> {
         let document = &project.documents()[place.file];
         let section = document.section;
         match (section, self.studio.set_of(place)) {
-            (Section::Interface, set @ super::Set::Menu(_)) => Some(self.name_of(set)),
+            (Section::Interface | Section::Launcher, set @ super::Set::Menu(_)) => Some(self.name_of(set)),
             // The characters, which are not a scene.
             (Section::Story, set) if !document.name.contains('/') => Some(self.name_of(set)),
             // The contexts of the scenes are numbers, which say nothing.
@@ -323,6 +323,8 @@ impl View<'_> {
         let notes = match original.room {
             _ if is_an_address(original.text) => self.t.an_address().to_owned(),
             _ if !pictures.is_empty() => String::new(),
+            // The picture shows the rest.
+            _ if section == Section::Launcher => self.t.word_of_the_launcher(original.context).to_owned(),
             Some((lines, letters)) => self.t.room(lines, letters),
             None => original.notes.lines().map(|note| self.t.note(section, note)).collect::<Vec<_>>().join("\n"),
         };

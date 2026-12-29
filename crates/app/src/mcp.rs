@@ -25,6 +25,7 @@ use self::tools::{Arguments, TOOLS, Tool};
 use crate::app::is_same_version;
 use crate::config::{Config, Turns};
 use crate::language::Language;
+use crate::launcher;
 use crate::task;
 
 /// Versions of the protocol, the latest first. A server that only has tools is the same in all of them.
@@ -275,7 +276,7 @@ impl Server {
         let (game, turns) = (self.game()?, self.config.turns());
         let project = {
             let _turn = turns.game(&self.progress)?;
-            Project::open(&game, &path, &self.progress)?
+            launcher::open(&game, &path, &self.progress)?
         };
         self.open = Some(Open { project, screen: Screen::new(&game), turns });
         // The user finds it in the window.

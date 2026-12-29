@@ -23,6 +23,7 @@ use crate::format;
 use crate::game::Game;
 use crate::glyphs::Glyphs;
 use crate::install::{official, write_soon};
+use crate::launcher::LauncherPainter;
 use crate::letters::{BOX_PICTURE, Letters, Overlay};
 use crate::markup::{self, Piece};
 use crate::mpk::Archive;
@@ -154,6 +155,8 @@ pub struct Project {
     others: Others,
     /// What the screen shows behind the texts of the scripts read so far.
     shots: HashMap<usize, BTreeMap<usize, Shot>>,
+    /// What draws the window of the launcher.
+    painter: Option<Arc<dyn LauncherPainter>>,
 }
 
 /// The files of the translation that are not texts.
@@ -200,10 +203,17 @@ impl Project {
         let (speakers, menus) = (Speakers::new(&catalog), Menus::new(&catalog));
         progress.advance(1)?;
         let (game, folder, shots) = (game.clone(), location.path, HashMap::new());
-        let mut project = Self { game, folder, info, catalog, documents, letters, speakers, menus, others, shots };
+        let painter = None;
+        let mut project =
+            Self { game, folder, info, catalog, documents, letters, speakers, menus, others, shots, painter };
         project.look_for_problems()?;
         progress.advance(1)?;
         Ok(project)
+    }
+
+    /// Shows the pages of the launcher with this. Without it, there are only their texts.
+    pub fn draw_the_launcher_with(&mut self, painter: Arc<dyn LauncherPainter>) {
+        self.painter = Some(painter);
     }
 
     pub fn folder(&self) -> &Path {
@@ -787,7 +797,7 @@ impl Others {
         let mut others = Self::default();
         others.read_pictures(game, files, edition)?;
         for path in files.list("font", &["ttf", "otf"]) {
-            others.has_bad_font |= !others.fonts.add(files.read(path)?);
+            others.has_bad_font |= !others.fonts.add(path, files.read(path)?);
         }
         let own = others.pictures.iter().find(|picture| picture.archive == SYSTEM && picture.name == FONTS[0]);
         let data = own.map(|own| Ok::<_, Error>((own.path.as_str(), files.read(&own.path)?))).transpose()?;

@@ -9,6 +9,7 @@ mod game;
 mod pages;
 mod pictures;
 mod preview;
+mod raster;
 mod settings;
 mod stage;
 mod texts;

@@ -453,6 +453,9 @@ impl Language {
             MenuKind::Words => ["Terms", "Termes"],
             MenuKind::Glossary => ["Glossary screen", "Écran du glossaire"],
             MenuKind::Page(number) => return format!("Page {number}"),
+            MenuKind::LauncherHome => ["First page", "Accueil"],
+            MenuKind::LauncherScreen => ["Screen settings", "Réglages de l’écran"],
+            MenuKind::LauncherController => ["Controller settings", "Réglages de la manette"],
             MenuKind::Others => ["Other texts", "Autres textes"],
         };
         names[usize::from(self == French)].to_owned()
@@ -843,6 +846,19 @@ impl Language {
             ([number, word, page], _) if is_number(number) => format!("{} {number}, page {page}", name(word)),
             ([number, word], _) if is_number(number) => format!("{} {number}", name(word)),
             _ => self.screen_named(context).map_or_else(|| name(context), str::to_owned),
+        }
+    }
+
+    /// What a text of the launcher has to keep between braces.
+    pub fn word_of_the_launcher(self, name: Option<&str>) -> &'static str {
+        match (name, self) {
+            (Some("translated_by"), English) => "{authors} is the list of the authors.",
+            (Some("translated_by"), French) => "{authors} est la liste des auteurs.",
+            (Some("not_set"), English) => "{actions} is the list of what no button does.",
+            (Some("not_set"), French) => "{actions} est la liste de ce qu’aucun bouton ne fait.",
+            (Some("new_controller"), English) => "{controller} is the name of the controller.",
+            (Some("new_controller"), French) => "{controller} est le nom de la manette.",
+            _ => "",
         }
     }
 

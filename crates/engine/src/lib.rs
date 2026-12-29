@@ -41,7 +41,10 @@ pub use error::{Error, Result, is_held};
 pub use game::Game;
 pub use image::{Area, Image};
 pub use install::{Installed, State, check, check_whole, install, restore, state};
-pub use launcher::{LAUNCHER_LOG, LAUNCHER_TEXTS, LauncherWords, launcher_word, official_texts};
+pub use launcher::{
+    LAUNCHER_LOG, LAUNCHER_SIZE, LAUNCHER_TEXTS, LAUNCHER_ZOOM, LauncherPage, LauncherPainter, LauncherWords,
+    launcher_word, official_texts,
+};
 pub use menus::MenuKind;
 pub use po::Mistake;
 pub use progress::Progress;

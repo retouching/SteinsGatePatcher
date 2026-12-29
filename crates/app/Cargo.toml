@@ -22,6 +22,7 @@ rfd = "0.18.0"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1"
 sgp-engine = { path = "../engine" }
+sgp-launcher = { path = "../launcher" }
 sha2 = "0.11.3"
 sys-locale = "0.3.2"
 toml = "1.2.3"

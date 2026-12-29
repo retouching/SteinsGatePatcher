@@ -1,5 +1,6 @@
 //! The window, with the settings of a player and controllers that come and go.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -7,7 +8,9 @@ use eframe::egui::{self, vec2};
 use egui_kittest::wgpu::WgpuTestRenderer;
 use egui_kittest::{Harness, LazyRenderer, kittest::Queryable};
 use sgp_engine::testing::{self, Folder};
-use sgp_engine::{Edition, Game, LAUNCHER_LOG, LauncherWords};
+use sgp_engine::{
+    Edition, Game, LAUNCHER_LOG, LauncherPage, LauncherPainter, LauncherWords, Progress, Project, Section,
+};
 
 use crate::Preview;
 use crate::controller::{Connected, Found};
@@ -419,38 +422,91 @@ fn pictures_of_the_launcher() {
     }
 }
 
-/// Every text shows on the picture that the studio draws for it.
+/// A project where each text of the launcher is its own name.
+fn project(folder: &Folder) -> Project {
+    let game = testing::game_with_a_phone(folder);
+    let words = sgp_engine::LAUNCHER_TEXTS.map(|(key, _)| {
+        let word = sgp_engine::launcher_word(key).unwrap_or_default();
+        format!("msgctxt \"{key}\"\nmsgid \"\"\nmsgstr \"<{key}>{word}\"\n")
+    });
+    let translation = testing::translation(folder, "Esperanto", "");
+    folder.write("Esperanto/text/launcher.po", words.join("\n"));
+    let mut project = Project::open(&game, &translation.path, &Progress::default()).unwrap();
+    project.draw_the_launcher_with(Arc::new(Preview::new(&game)));
+    project
+}
+
+/// Every text of a page shows on the picture that the studio draws for it, and nothing else does.
 #[test]
-fn the_preview_shows_each_text() {
+fn the_pictures_for_the_studio_show_each_text() {
+    let folder = Folder::temporary();
+    let mut project = project(&folder);
+    let menus = || (0..3).map(|menu| (menu, [3, 3, 20][menu]));
+    assert_eq!(project.menus().iter().filter(|menu| menu.section == Section::Launcher).count(), 3);
+    let first = project.menus().iter().position(|menu| menu.section == Section::Launcher).unwrap();
+    for (menu, screens) in menus().map(|(menu, screens)| (first + menu, screens)) {
+        assert_eq!(project.menus()[menu].screens(), screens);
+        for screen in 0..screens {
+            for is_translated in [true, false] {
+                let preview = project.preview_of_menu(menu, screen, is_translated).unwrap();
+                let texts: BTreeSet<_> = project.menus()[menu].texts_of(screen).iter().map(|text| text.line).collect();
+                let places: BTreeSet<_> = preview.spots().iter().map(|spot| spot.place.line).collect();
+                let name = |lines: BTreeSet<usize>| {
+                    lines.into_iter().map(|line| sgp_engine::LAUNCHER_TEXTS[line].0).collect::<Vec<_>>()
+                };
+                let (places, mut texts) = (name(places), name(texts));
+                // A sentence has the names of what no button does.
+                if places.contains(&"not_set") {
+                    texts.retain(|key| !key.starts_with("zoom_"));
+                }
+                assert_eq!(places, texts, "{menu}, {screen}");
+                let (width, height) = preview.size().unwrap();
+                let is_inside = |[left, top, right, bottom]: [i32; 4]| {
+                    left >= 0 && top >= 0 && right <= width as i32 && bottom <= height as i32
+                };
+                assert!(preview.spots().iter().all(|spot| is_inside(spot.area)), "{:?}", preview.spots());
+            }
+        }
+    }
+}
+
+/// The picture for the studio is the window itself.
+#[test]
+#[ignore = "needs a graphics driver"]
+fn the_pictures_for_the_studio_look_like_the_window() {
     let folder = Folder::temporary();
     let game = testing::game(&folder);
-    let mut own = words("name = \"Esperanto\"\nauthors = [\"Okabe\"]\n");
-    own.texts = sgp_engine::LAUNCHER_TEXTS.iter().map(|(key, _)| ((*key).to_owned(), format!("<{key}>"))).collect();
-    for key in ["translated_by", "not_set", "new_controller"] {
-        own.texts.insert(key.into(), format!("<{key}> {}", sgp_engine::launcher_word(key).unwrap()));
+    let edition = Edition::Japanese;
+    let mut bench = Bench::new(Setup {
+        game: Some(game.clone()),
+        texts: Texts::new(edition, &LauncherWords::default()),
+        ..Setup::default()
+    });
+    bench.harness.ctx.set_pixels_per_point(1.0);
+    bench.wait();
+    let window = bench.harness.render().unwrap();
+    let page = LauncherPage { key: "play", edition, words: Arc::default(), font: None };
+    let picture = Preview::new(&game).draw(&page, 1);
+    assert_eq!((picture.width as u32, picture.height as u32), window.dimensions());
+    let far = window.as_raw().iter().zip(&picture.pixels).filter(|(one, other)| one.abs_diff(**other) > 24).count();
+    assert!(far < window.as_raw().len() / 500, "{far} of {}", window.as_raw().len());
+}
+
+/// Each page as the studio shows it, in `$SGP_PICTURES`, with the pictures of the game of `$STEINSGATE_DIR`.
+#[test]
+#[ignore = "draws pictures to look at, with the installed game"]
+fn pictures_for_the_studio() {
+    let folder = std::env::var_os("SGP_PICTURES").map_or_else(std::env::temp_dir, PathBuf::from);
+    let game = std::env::var_os("STEINSGATE_DIR").map(PathBuf::from).expect("STEINSGATE_DIR");
+    std::fs::create_dir_all(&folder).unwrap();
+    let preview = Preview::new(&Game::open(&game).unwrap());
+    for (key, zoom) in [("play", 1), ("play", 2), ("display", 1), ("confirm_help", 1), ("searching", 1), ("help", 2)] {
+        let page = LauncherPage { key, edition: Edition::English, words: Arc::default(), font: None };
+        let start = std::time::Instant::now();
+        let picture = preview.draw(&page, zoom);
+        let drawn = start.elapsed();
+        preview.texts(&page);
+        println!("{key} × {zoom}: drawn in {drawn:?}, places in {:?}", start.elapsed() - drawn);
+        std::fs::write(folder.join(format!("studio-{key}-{zoom}.png")), picture.to_png()).unwrap();
     }
-    let place = egui::Rect::from_min_size(egui::pos2(30.0, 40.0), vec2(520.0, 310.0));
-    let mut preview: Option<Preview> = None;
-    let show = move |ui: &mut egui::Ui, (key, seen): &mut (String, Vec<(egui::Rect, String)>)| {
-        let preview = preview.get_or_insert_with(|| {
-            let preview = Preview::new(ui.ctx(), game.clone(), Edition::Japanese, &own);
-            let mut fonts = egui::FontDefinitions::default();
-            preview.add_fonts(&mut fonts, None);
-            ui.ctx().set_fonts(fonts);
-            preview
-        });
-        if !key.is_empty() {
-            *seen = preview.show(ui, place, key);
-        }
-    };
-    let builder = Harness::builder().with_size(vec2(600.0, 400.0));
-    let mut harness = builder.build_ui_state(show, (String::new(), Vec::new()));
-    for (key, _) in sgp_engine::LAUNCHER_TEXTS {
-        harness.state_mut().0 = key.into();
-        harness.run_steps(2);
-        let (_, seen) = harness.state();
-        let is_seen = seen.iter().any(|(at, text)| text.contains(&format!("<{key}>")) && place.contains_rect(*at));
-        assert!(is_seen, "{key}: {seen:?}");
-    }
-    assert!(harness.query_by_label("<play>").is_none(), "nothing answers in a picture");
 }

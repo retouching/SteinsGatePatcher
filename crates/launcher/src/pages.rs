@@ -2,7 +2,7 @@
 
 use eframe::egui;
 use egui::{Color32, Pos2, Rect, Role, Sense, Stroke, StrokeKind, TextureHandle, Vec2, WidgetInfo, pos2, vec2};
-use sgp_engine::Image;
+use sgp_engine::{Image, LAUNCHER_SIZE};
 
 use crate::controller::{BUTTONS, Controller};
 use crate::fonts;
@@ -11,7 +11,7 @@ use crate::settings::{Display, SIZES};
 use crate::stage::{DIM, INK, ORANGE, PEACH, Stage, TAB, Touch, WHITE, lines, pale, texture};
 use crate::texts::{Texts, fill};
 
-pub const SIZE: Vec2 = vec2(1040.0, 620.0);
+pub const SIZE: Vec2 = vec2(LAUNCHER_SIZE.0 as f32, LAUNCHER_SIZE.1 as f32);
 const LEFT: f32 = 58.0;
 const RIGHT: f32 = 982.0;
 
@@ -376,18 +376,22 @@ pub fn controller(
         }
     }
     if open.is_none() {
-        let buttons = controller.buttons();
-        let without = buttons.iter().zip(&texts.actions).filter(|(button, _)| button.is_none());
-        let without: Vec<_> = without.map(|(_, [name, _])| name.as_str()).collect();
         let text = match (help, notice) {
             (Some(action), _) => texts.actions[action][1].clone(),
             (None, Some(notice)) => notice.to_owned(),
-            (None, None) if without.is_empty() => texts.help.clone(),
-            (None, None) => fill(&texts.not_set, "not_set", &without.join(", ")),
+            (None, None) => not_set(texts, controller).unwrap_or_else(|| texts.help.clone()),
         };
         sentence(stage, &text, WHITE);
     }
     clicked
+}
+
+/// Tells what no button does, if there is something.
+pub fn not_set(texts: &Texts, controller: &Controller) -> Option<String> {
+    let buttons = controller.buttons();
+    let without = buttons.iter().zip(&texts.actions).filter(|(button, _)| button.is_none());
+    let without: Vec<_> = without.map(|(_, [name, _])| name.as_str()).collect();
+    (!without.is_empty()).then(|| fill(&texts.not_set, "not_set", &without.join(", ")))
 }
 
 /// The label of a button, its line and its drawing. All of them answer.

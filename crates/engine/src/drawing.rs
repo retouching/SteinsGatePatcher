@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::io::{Read, Seek};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ab_glyph::{Font, FontArc, PxScale, ScaleFont, point};
@@ -718,8 +719,8 @@ pub struct Fonts(Vec<FontFile>);
 
 impl Fonts {
     /// Adds a TTF or OTF file, and says whether it can be read.
-    pub fn add(&mut self, data: Vec<u8>) -> bool {
-        let font = FontFile::new(data);
+    pub fn add(&mut self, path: &str, data: Vec<u8>) -> bool {
+        let font = FontFile::new(path, data);
         let is_readable = font.is_some();
         self.0.extend(font);
         is_readable
@@ -740,6 +741,12 @@ impl Fonts {
         fonts().find(|font| suits(font)).or_else(|| fonts().next())
     }
 
+    /// Path of the first font that has all these letters, or of the first of all.
+    pub fn path_for(&self, letters: &[char]) -> Option<&str> {
+        let has_them = |font: &&FontFile| letters.iter().all(|&letter| font.font.glyph_id(letter).0 != 0);
+        self.0.iter().find(has_them).or(self.0.first()).map(|font| &*font.path)
+    }
+
     /// Another one each time that the fonts are read.
     pub fn number(&self) -> Option<usize> {
         self.0.first().map(|font| font.number)
@@ -748,6 +755,8 @@ impl Fonts {
 
 #[derive(Debug, Clone)]
 struct FontFile {
+    /// In the folder of the translation.
+    path: Arc<str>,
     font: FontArc,
     /// Scale that gives its capitals the height of the game's.
     letters: PxScale,
@@ -756,11 +765,11 @@ struct FontFile {
 }
 
 impl FontFile {
-    fn new(data: Vec<u8>) -> Option<Self> {
+    fn new(path: &str, data: Vec<u8>) -> Option<Self> {
         let font = FontArc::try_from_vec(data).ok()?;
         let height = capital_height(&font)?;
         let letters = PxScale::from(CAPITALS / height * font.height_unscaled());
-        Some(Self { font, letters, number: next_number() })
+        Some(Self { path: path.into(), font, letters, number: next_number() })
     }
 
     fn draw(&self, c: char) -> Option<Drawn> {

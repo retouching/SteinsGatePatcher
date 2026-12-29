@@ -3,6 +3,8 @@
 //! The patcher leaves those of the translation in `launcher.toml`. A text that is not there shows in the language of
 //! the game.
 
+mod pages;
+
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Read};
@@ -19,6 +21,9 @@ use crate::game::Game;
 use crate::install::{FOLDER, official, remove, write_whole};
 use crate::report::ProblemKind;
 use crate::translation::{Files, Info};
+
+pub(crate) use self::pages::pages;
+pub use self::pages::{LAUNCHER_SIZE, LAUNCHER_ZOOM, LauncherPage, LauncherPainter};
 
 /// The program that Steam starts, in the folder of the game.
 pub(crate) const LAUNCHER: &str = "Launcher.exe";
@@ -177,35 +182,21 @@ impl LauncherWords {
     }
 
     /// Leaves them in the folder of the game, with a font of the translation if the launcher needs one.
-    pub(crate) fn write(&self, game: &Path, files: &Files) -> Result<()> {
+    pub(crate) fn write(&self, game: &Path, files: &Files, fonts: &Fonts) -> Result<()> {
         let folder = game.join(FOLDER);
         // Texts and lists of texts always have a TOML form.
         write_whole(toml::to_string(self).expect("plain values").as_bytes(), &folder.join(TEXTS))?;
-        match self.choose_font(files)? {
-            Some(font) => write_whole(font.as_slice(), &folder.join(FONT)),
+        match self.font_among(fonts) {
+            Some(font) => write_whole(files.read(font)?.as_slice(), &folder.join(FONT)),
             None => remove(&folder.join(FONT)),
         }
     }
 
-    /// The first font that has the letters that the launcher lacks, or the first of all.
-    fn choose_font(&self, files: &Files) -> Result<Option<Vec<u8>>> {
+    /// The font of the translation that has the letters that the launcher lacks: its path in the folder.
+    pub(crate) fn font_among<'a>(&self, fonts: &'a Fonts) -> Option<&'a str> {
         let texts = self.texts.values().chain(&self.authors);
         let rare: Vec<_> = texts.flat_map(|text| text.chars()).filter(|&letter| !is_in_the_launcher(letter)).collect();
-        if rare.is_empty() {
-            return Ok(None);
-        }
-        let mut first = None;
-        for path in files.list("font", &["ttf", "otf"]) {
-            let (data, mut font) = (files.read(path)?, Fonts::default());
-            if !font.add(data.clone()) {
-                continue;
-            }
-            if rare.iter().all(|&letter| font.have(letter)) {
-                return Ok(Some(data));
-            }
-            first = first.or(Some(data));
-        }
-        Ok(first)
+        if rare.is_empty() { None } else { fonts.path_for(&rare) }
     }
 
     /// Reads what the patcher left in the folder of the game. Nothing is there without a translation.

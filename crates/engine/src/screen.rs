@@ -17,6 +17,7 @@ use crate::format::{Source, encode_with};
 use crate::game::Game;
 use crate::image::{Area, Image, Pixel};
 use crate::install::official;
+use crate::launcher::{LAUNCHER_SIZE, LAUNCHER_ZOOM, LauncherPage, LauncherPainter};
 use crate::letters::{Overlay, Text};
 use crate::mpk::{Archive, u32_at};
 use crate::patch::{FONTS, PICTURES, SYSTEM};
@@ -86,6 +87,8 @@ pub(crate) enum Layer {
     },
     Fill(Pixel, Area),
     Text(Text),
+    /// The whole window of the launcher.
+    Launcher(Arc<dyn LauncherPainter>, LauncherPage),
     /// Around something to look at.
     Frame(Area),
 }
@@ -113,6 +116,13 @@ impl Preview {
     /// A screen, and where its texts are.
     pub(crate) fn of_screen(size: (usize, usize), layers: Vec<Layer>, spots: Vec<Spot>) -> Self {
         Self { content: Content::Sheet(Sheet { size, corner: (0, 0), layers, is_page: false }), spots }
+    }
+
+    /// The window of the launcher, and where its texts are.
+    pub(crate) fn of_launcher(painter: Arc<dyn LauncherPainter>, page: LauncherPage, spots: Vec<Spot>) -> Self {
+        let (width, height) = LAUNCHER_SIZE;
+        let size = (width * LAUNCHER_ZOOM, height * LAUNCHER_ZOOM);
+        Self::of_screen(size, vec![Layer::Launcher(painter, page)], spots)
     }
 
     /// Where the texts of a menu are, or the words of a picture.
@@ -187,6 +197,8 @@ pub struct Screen {
     number: u64,
     /// Letters that are far in a font, and the number of this one.
     rare: (usize, HashMap<u16, Cell>),
+    /// What drew the last page of the launcher.
+    painter: Option<Arc<dyn LauncherPainter>>,
 }
 
 struct Known {
@@ -215,7 +227,7 @@ impl<T: Read + Seek> Input for T {}
 impl Screen {
     pub fn new(game: &Game) -> Self {
         let (archives, known) = (HashMap::new(), Vec::new());
-        Self { game: game.clone(), archives, known, number: 0, rare: Default::default() }
+        Self { game: game.clone(), archives, known, number: 0, rare: Default::default(), painter: None }
     }
 
     /// Draws a preview as large as it can be in some room, without going beyond its real size.
@@ -239,6 +251,9 @@ impl Screen {
     /// Forgets what it kept for the next drawing.
     pub fn rest(&mut self) {
         (self.known, self.rare) = Default::default();
+        if let Some(painter) = self.painter.take() {
+            painter.rest();
+        }
     }
 
     /// The picture as it goes in the game, in a PNG file.
@@ -264,6 +279,17 @@ impl Screen {
                 }
                 Layer::Fill(color, area) => canvas.fill(*color, area.moved(-left, -top)),
                 Layer::Text(text) => self.text(&mut canvas, text, sheet.corner)?,
+                Layer::Launcher(painter, page) => {
+                    self.painter = Some(painter.clone());
+                    // A card does not need the largest picture.
+                    let is_large = room.0 > LAUNCHER_SIZE.0 && room.1 > LAUNCHER_SIZE.1;
+                    let picture = painter.draw(page, if is_large { LAUNCHER_ZOOM } else { 1 });
+                    let place = [0.0, 0.0, sheet.size.0 as f32, sheet.size.1 as f32];
+                    let Some((mut reducer, part)) = canvas.fit(picture.area(), place).reducer() else { continue };
+                    let columns = part.0 as usize..part.2 as usize;
+                    (part.1..part.3).for_each(|y| reducer.push(&picture.row(y as usize)[columns.clone()]));
+                    canvas.lay(&reducer.finish());
+                }
                 Layer::Frame(area) => frame(&mut canvas, area.moved(-left, -top)),
             }
         }

@@ -50,6 +50,10 @@ pub enum MenuKind {
     Glossary,
     /// A page of the message boards, from 1.
     Page(usize),
+    /// The three pages of the launcher.
+    LauncherHome,
+    LauncherScreen,
+    LauncherController,
     /// The texts that no screen shows.
     Others,
 }

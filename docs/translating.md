@@ -18,7 +18,7 @@ The versions do not always cut the dialogues in the same way: a sentence can tak
 
 ## Translate
 
-The parts of the game are at the top left: **Dialogue**, **Menus**, **Phone**, **Glossary**, **Forums** and **Pictures**. Each one opens where you left it.
+The parts of the game are at the top left: **Dialogue**, **Menus**, **Phone**, **Glossary**, **Forums**, **Launcher** and **Pictures**. Each one opens where you left it.
 
 ### Dialogue
 
@@ -26,7 +26,7 @@ The list has the texts of one scene. An orange dot marks what is translated, a r
 
 The original is at the bottom, and you write next to it. Above them, the studio draws the scene with its background, its characters and your text in the dialogue box. Click this screen to enlarge it.
 
-### Menus, phone, glossary and forums
+### Menus, phone, glossary, forums and launcher
 
 These parts open on small pictures of the screens of the game: the title screen, the options, a mail, a word of the glossary. They change as you write. Click one to see its texts.
 

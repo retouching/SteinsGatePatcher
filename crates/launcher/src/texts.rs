@@ -30,6 +30,18 @@ macro_rules! texts {
                 }
             }
 
+            /// A text, from its name. The one about the authors is in `credit`.
+            pub fn get(&self, key: &str) -> Option<&str> {
+                match key {
+                    $(stringify!($name) => Some(&self.$name),)*
+                    _ => {
+                        let (name, part) = key.strip_suffix("_help").map_or((key, 0), |name| (name, 1));
+                        let action = ACTION_NAMES.iter().position(|action| *action == name)?;
+                        Some(&self.actions[action][part])
+                    }
+                }
+            }
+
             /// Everything that the window can write, to choose its fonts.
             pub fn letters(&self) -> String {
                 let mut letters: String = [$(self.$name.as_str(),)*].concat();

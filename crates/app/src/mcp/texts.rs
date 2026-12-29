@@ -75,7 +75,8 @@ fn write_text(out: &mut String, project: &Project, place: Place) {
         let _ = write!(out, " {speaker}");
     }
     // Nothing else tells where a text of the interface is.
-    let is_of_the_interface = project.documents()[place.file].section == Section::Interface;
+    let section = project.documents()[place.file].section;
+    let is_of_the_interface = matches!(section, Section::Interface | Section::Launcher);
     let menu = project.menu_of(place).filter(|_| is_of_the_interface);
     let menu = menu.map(|menu| ENGLISH.menu(project.menus()[menu].kind));
     // The contexts of the scenes are numbers, which say nothing.

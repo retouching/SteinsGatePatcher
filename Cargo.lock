@@ -3454,6 +3454,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sgp-engine",
+ "sgp-launcher",
  "sha2",
  "sys-locale",
  "toml",

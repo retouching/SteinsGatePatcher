@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
+use std::path::Path;
 
 use crate::bridge::Bridge;
 use crate::captions::{self, TABLE};
@@ -72,7 +73,7 @@ impl Patch {
         progress.advance(1)?;
         let mut fonts = Fonts::default();
         for path in files.list("font", &["ttf", "otf"]) {
-            if !fonts.add(files.read(path)?) {
+            if !fonts.add(path, files.read(path)?) {
                 report.add(path, 0, ProblemKind::BadFont);
             }
         }
@@ -93,12 +94,9 @@ impl Patch {
         Ok(Self { report, has_a_known_launcher, files, catalog, texts, pictures, fonts })
     }
 
-    pub fn files(&self) -> &Files {
-        &self.files
-    }
-
-    pub fn words_of_the_launcher(&self, info: &Info) -> LauncherWords {
-        LauncherWords::new(info, self.texts.launcher.clone())
+    /// Leaves in the folder of the game what the launcher has to say.
+    pub fn write_for_the_launcher(&self, game: &Path, info: &Info) -> Result<()> {
+        LauncherWords::new(info, self.texts.launcher.clone()).write(game, &self.files, &self.fonts)
     }
 
     /// Reads the pictures to their end. The installation would be the first to find out that one is damaged.

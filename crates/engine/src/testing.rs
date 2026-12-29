@@ -8,6 +8,7 @@ use crate::charset::{Alphabet, Style};
 use crate::edition::Edition;
 use crate::format;
 use crate::image::{Area, Image};
+use crate::launcher::LAUNCHER;
 use crate::mpk::{ENTRY, HEADER, align};
 
 /// The two kinds of letters of the English version.
@@ -230,9 +231,11 @@ fn scripts_of_the_phone() -> [(&'static str, Vec<u8>); 3] {
     [("_MAIL.SCX", mails), ("_TIPS.SCX", words), ("_ATCH.SCX", boards)]
 }
 
-/// The same game, with a phone, a glossary and message boards.
+/// The same game, with a phone, a glossary, message boards and a launcher.
 pub fn game_with_a_phone(folder: &Folder) -> crate::Game {
-    make(folder, "I open the door.", &scripts_of_the_phone())
+    let game = make(folder, "I open the door.", &scripts_of_the_phone());
+    fs::write(game.root().join(LAUNCHER), OFFICIAL_LAUNCHER).unwrap();
+    game
 }
 
 /// Whether the scene of a small game has these words now. The letters that a translation adds have no number of their

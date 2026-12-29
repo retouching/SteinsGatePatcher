@@ -1,6 +1,7 @@
 //! Puts together what the game shows outside of its scenes, with the texts of the translation.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 
 use super::{Place, Project};
 use crate::captions::{self, Words};
@@ -8,6 +9,7 @@ use crate::catalog::{BOARDS, Catalog, MAILS, Section, StringId, TIPS, Target};
 use crate::charset::{Alphabet, Style};
 use crate::error::Result;
 use crate::image::Area;
+use crate::launcher::{self, LAUNCHER_ZOOM, LauncherPage, LauncherWords, launcher_word};
 use crate::letters::Letters;
 use crate::markup::Piece;
 use crate::menus::{self, Item, Layout, Look, MenuKind, Run};
@@ -41,6 +43,8 @@ enum View {
     Word(usize, usize),
     /// A page of the message boards, and one of its paragraphs.
     Page(usize, usize),
+    /// The launcher as it is when it shows a text.
+    Launcher(&'static str),
 }
 
 /// Where a text shows, in pixels of the picture.
@@ -52,10 +56,13 @@ pub struct Spot {
 }
 
 /// The menus, and the text that each string or word of a picture is.
+#[derive(Default)]
 pub(crate) struct Menus {
     pub list: Vec<Menu>,
     strings: HashMap<StringId, Place>,
     pub words: HashMap<captions::Id, Place>,
+    /// The texts of the launcher, by their names.
+    launcher: BTreeMap<&'static str, Place>,
     /// The first menu that has each text, and its first screen that shows it.
     homes: HashMap<Place, (usize, Option<usize>)>,
 }
@@ -83,8 +90,7 @@ impl Menu {
 
 impl Menus {
     pub fn new(catalog: &Catalog) -> Self {
-        let (list, strings, words, homes) = (Vec::new(), HashMap::new(), HashMap::new(), HashMap::new());
-        let mut menus = Self { list, strings, words, homes };
+        let mut menus = Self::default();
         let files = || catalog.files.iter().enumerate().filter(|(_, file)| file.section != Section::Story);
         for (file, texts) in files() {
             for (line, unit) in texts.units().enumerate() {
@@ -93,11 +99,8 @@ impl Menus {
                 match unit.target {
                     Target::Lines(lines) => _ = menus.strings.insert(lines.first, place),
                     Target::Words(ids) => menus.words.extend(ids.iter().map(|&id| (id, place))),
-                    Target::Strings(..)
-                    | Target::Title { .. }
-                    | Target::Speaker(..)
-                    | Target::Launcher(_)
-                    | Target::Nowhere => {}
+                    Target::Launcher(key) => _ = menus.launcher.insert(key, place),
+                    Target::Strings(..) | Target::Title { .. } | Target::Speaker(..) | Target::Nowhere => {}
                 }
             }
         }
@@ -112,6 +115,13 @@ impl Menus {
             menus.add(group.kind, group.section, screens);
         }
         menus.add_pages(catalog);
+        for (kind, pages) in launcher::pages() {
+            let screens = pages.into_iter().map(|(key, texts)| {
+                let texts = texts.iter().filter_map(|key| menus.launcher.get(key)).copied().collect();
+                Screen { view: View::Launcher(key), texts }
+            });
+            menus.add(kind, Section::Launcher, screens.collect());
+        }
 
         let known: HashSet<Place> = menus.list.iter().flat_map(|menu| &menu.texts).copied().collect();
         for (file, texts) in files() {
@@ -285,6 +295,7 @@ impl Project {
     /// A screen of a menu.
     pub fn preview_of_menu(&mut self, menu: usize, screen: usize, is_translated: bool) -> Result<Preview> {
         let made = match self.menus.list[menu].screens[screen].view {
+            View::Launcher(key) => return self.preview_of_launcher(key, is_translated),
             View::Layout(_) => None,
             View::Mail(number) => Some(self.mail(number)),
             View::Word(word, page) => Some(menus::word(self.catalog.edition, &self.catalog.words, word, page)),
@@ -300,6 +311,32 @@ impl Project {
             _ => made.as_ref().expect("the other screens were just made"),
         };
         Ok(self.compose(layout, shot, is_translated))
+    }
+
+    /// The window of the launcher when it shows a text.
+    fn preview_of_launcher(&self, key: &'static str, is_translated: bool) -> Result<Preview> {
+        let Some(painter) = &self.painter else {
+            return Ok(Preview::of_page(self.draw(self.menus.launcher[key], is_translated)?));
+        };
+        let texts = self
+            .menus
+            .launcher
+            .iter()
+            .filter(|_| is_translated)
+            .map(|(&key, &place)| (key.to_owned(), texts::for_the_launcher(&self.line(place).translation)));
+        let mut words = LauncherWords::new(&self.info, texts.collect());
+        if words.authors().is_none() {
+            // The window then says nothing: the translator still has to see where they go.
+            words.authors = launcher_word("translated_by").map(str::to_owned).into_iter().collect();
+        }
+        let font = words.font_among(&self.others.fonts).map(|path| self.folder.join(path));
+        let page = LauncherPage { key, edition: self.catalog.edition, words: Arc::new(words), font };
+        let spots = painter.texts(&page).into_iter().filter_map(|(key, area)| {
+            let area = area.map(|side| (side * LAUNCHER_ZOOM as f32).round() as i32);
+            Some(Spot { place: *self.menus.launcher.get(key)?, area })
+        });
+        let spots = spots.collect();
+        Ok(Preview::of_launcher(painter.clone(), page, spots))
     }
 
     /// What the screen shows behind a string of a script.

@@ -262,6 +262,13 @@ fn looks_at_the_menus() {
 
     let interface = agent.call("read_texts", json!({ "file": "interface" }));
     assert_has(&interface, &[" [Phone menu]: Open Mailbox\n"]);
+
+    let launcher = agent.call("read_texts", json!({ "file": "launcher", "count": 300 }));
+    assert_has(&launcher, &["[First page; play; First page]: Play\n", "[Screen settings; ", "[Controller settings; "]);
+    let (_, english) = agent.answer("show_texts", &json!({ "file": "launcher", "line": 1 }), false);
+    agent.call("write_texts", json!({ "file": "launcher", "texts": { "1": "Komenci" } }));
+    let (_, esperanto) = agent.answer("show_texts", &json!({ "file": "launcher", "line": 1 }), false);
+    assert_ne!(english, esperanto);
 }
 
 #[test]

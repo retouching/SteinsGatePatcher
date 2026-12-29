@@ -53,11 +53,21 @@ If Steam updates the game one day, SteinsGatePatcher may ask you for the languag
 
 Close the game, select a translation and click **Install**. The new translation replaces the one that was there.
 
-To update a translation, replace the old file with the new one, or add the new one to the list. Then click **Update**. The button is there even if the author forgot to change the version number.
+To update a translation, replace the old file with the new one, or add the new one to the list. Then click **Update**. The button is there even if the author forgot to change the version number, and when a new version of the program has a newer launcher.
 
 The tubes and the bars show how much is translated. `0.571046` means 57%, and the rest stays in the language of the game.
 
 A button like **3 problems** lists mistakes for the translator. You can play anyway.
+
+## The launcher
+
+Start the game from Steam as usual. With a translation, the window that opens before the game is the one of SteinsGatePatcher, in the language of the translation. It starts the game, and changes the screen, the quality of the videos and the buttons of the controller. It keeps the settings that you already had. What the translation does not have stays in the language of your game.
+
+It finds the controllers that are connected when it opens. If you plug one in later, click the round arrow next to its name.
+
+If an antivirus removes it, the list says **Incomplete installation**. Restore the file in the antivirus, or click **Restore the original** to have the launcher of the game again.
+
+If it has a problem, [send us](https://github.com/retouching/SteinsGatePatcher/issues) the file `SteinsGatePatcher/launcher.log`, which is in the game folder.
 
 ## Updating SteinsGatePatcher
 

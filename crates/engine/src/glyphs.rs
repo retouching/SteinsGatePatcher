@@ -297,7 +297,7 @@ mod tests {
         "Ελλάδας Å".chars().for_each(|c| needs.add(c, STYLE));
         let mut fonts = Fonts::default();
         let mut widths = |added: Option<&[u8]>| {
-            assert!(added.is_none_or(|font| fonts.add(font.to_vec())));
+            assert!(added.is_none_or(|font| fonts.add("font", font.to_vec())));
             let glyphs = Glyphs::plan(&needs, &Sheet::blank(), &fonts);
             let width = |c| glyphs.has(c, STYLE).then(|| glyphs.width(glyphs.of(c, STYLE)));
             (['Ε', 'λ', 'ά', 'ς', 'Å'].map(width), glyphs.missing)
@@ -323,8 +323,8 @@ mod tests {
     fn some_words_have_one_font() {
         let mut fonts = Fonts::default();
         assert!(fonts.number().is_none() && fonts.for_words(|_| true).is_none());
-        assert!(!fonts.add(b"not a font".to_vec()) && fonts.number().is_none());
-        assert!(FONTS.iter().all(|font| fonts.add(font.to_vec())));
+        assert!(!fonts.add("font", b"not a font".to_vec()) && fonts.number().is_none());
+        assert!(FONTS.iter().all(|font| fonts.add("font", font.to_vec())));
         let has = |c: char| move |font: &FontArc| font.glyph_id(c).0 != 0;
         let ids = |font: &FontArc| ['a', 'λ'].map(|c| font.glyph_id(c).0);
         let [latin, greek, none] = ['a', 'λ', '漢'].map(|c| ids(fonts.for_words(has(c)).unwrap()));

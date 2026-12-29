@@ -25,7 +25,7 @@
 | `patch` | Everything that a translation changes, archive by archive |
 | `install` | Installs, restores, and says what is installed. Also writes the files of the translations |
 | `snapshot` | Tells from sizes and dates whether files changed |
-| `launcher` | The texts of the launcher, in each language of the game and in the one of the translation |
+| `launcher` | The texts of the launcher, in each language of the game and in the one of the translation, and its pages for the studio |
 | `template` | Writes a new folder, from the texts of the game or from a `.sgpatch` |
 | `project` | A translation open in the studio: reads, checks, writes, searches |
 | `scene`, `letters`, `screen`, `canvas` | Draws what the game shows for a text or a picture |
@@ -76,6 +76,8 @@ When the folder of the translation is away, nothing is read nor written: the tex
 `project/menus.rs` sorts the texts that are in no scene by screen. The section of a text is the one of the first menu that shows it, whatever its file is. The studio, the report of an installation and the agents all count this way.
 
 `preview` gives what a text shows, `preview_of_menu` a screen of a menu with the place of its texts, `preview_to_point_at` a picture with the place of its words, and a `Screen` draws them on any thread. The archives are closed after each drawing: Windows does not replace a file that is open.
+
+The engine cannot draw the launcher, which is another program. `launcher::open`, in the application, gives the project a `LauncherPainter` from `crates/launcher`: it draws the pages and tells where their texts are.
 
 The PNG of a translation is checked from its first bytes. When the rest cannot be read, only its drawing tells: the studio then calls `leave_out`, and the original shows, as in the game. `import_picture` and `remove_picture` give back the drawing that they took away (`Kept`). The studio has it until the translation is closed, for whoever wants it back.
 
@@ -141,6 +143,7 @@ A file of the game is only replaced by renaming a complete file over it. A file 
 | `dialogs` | What opens in the middle of the window |
 | `button`, `widgets` | The buttons, and the other controls that several pages share |
 | `task` | One worker thread, one job at a time: `Look`, `Check`, `Install`, `Restore`, `Create`, `Unpack`, `Edit`, `Update` |
+| `launcher` | The launcher for Windows, inside the program, and what draws its pages |
 | `meter`, `nixie` | The divergence meter that shows the translated share |
 | `theme` | Colors, fonts, light |
 | `language` | Every text, in English and French |
@@ -248,7 +251,7 @@ While the studio is in front, `Presence` tells the Discord of the computer what 
 | `settings` | `config.dat`: the screen, the videos and the number of the controller |
 | `controller` | The buttons, and the controllers that are connected |
 | `game` | Starts the game, follows it, and writes `SteinsGatePatcher/launcher.log`, new each time |
-| `preview` | The window as a picture, for the studio |
+| `preview`, `raster` | The window as a picture, for the studio. `raster` replaces the graphics driver |
 
 - `config.dat` and the files of the buttons are in `My Games/mages_steam/STEINS;GATE/<eng, jpn, zhc or zht>`, next to the saves, which are never read. [game-formats.md](game-formats.md#settings) has their format. What nobody understands in them stays as it is
 - Nothing stops the game from starting: without a picture, a text or a setting, the window goes on, and the log says why

@@ -640,7 +640,8 @@ fn a_text_stays_to_review_until_it_is_accepted() {
     assert_eq!(studio(&window).current.line, 2);
 }
 
-/// The studio, open on an empty translation of a small game that has menus, a phone, a glossary and message boards.
+/// The studio, open on an empty translation of a small game that has menus, a phone, a glossary, message boards and a
+/// launcher.
 fn open_the_studio_with_a_phone() -> (Folder, Harness<'static, App>) {
     let folder = Folder::temporary();
     let game = testing::game_with_a_phone(&folder);
@@ -691,6 +692,45 @@ fn the_parts_of_the_studio_remember_their_place() {
     assert!(studio(&window).is_choosing);
     click(&mut window, "Dialogue");
     assert_eq!(place(&window), scene);
+}
+
+/// The window of the launcher is drawn again with what is typed, and its texts can be clicked too.
+#[test]
+fn the_launcher_is_translated_on_its_pages() {
+    let (_folder, mut window) = open_the_studio_with_a_phone();
+    let places = |window: &Harness<'_, App>, original: &str| {
+        let project = &studio(window).project;
+        let found = project.search(original).into_iter().filter(|&place| project.original(place).text == original);
+        found.filter(|&place| project.section_of(place) == Section::Launcher).collect::<Vec<_>>()
+    };
+    click(&mut window, "Launcher");
+    wait_for_the_studio(&mut window);
+    assert_eq!(focused(&window), "First page, 0%");
+    press(&mut window, &[Key::Enter]);
+    wait_for_the_studio(&mut window);
+    let (play, quit) = (places(&window, "Play")[0], places(&window, "Quit")[0]);
+    let spot = |window: &Harness<'_, App>, text| {
+        studio(window).spots().iter().find(|(place, _)| *place == text).map(|(_, spot)| *spot).unwrap()
+    };
+    let before = spot(&window, play);
+    write(&mut window, "Lancer la partie");
+    wait_for_the_studio(&mut window);
+    assert!(spot(&window, play).width() > before.width());
+    let screen = window.get_by_label("Enlarge the screen").rect().shrink(7.0);
+    let at = screen.lerp_inside(spot(&window, quit).center().to_vec2());
+    click_at(&mut window, at);
+    assert_eq!(studio(&window).current, quit);
+
+    // What the launcher puts in a text has to stay in it.
+    let without = places(&window, "Without a button: {actions}.")[0];
+    window.state_mut().studio.as_mut().unwrap().select(without);
+    wait_for_the_studio(&mut window);
+    write(&mut window, "Sans bouton");
+    let problem =
+        |window: &Harness<'_, App>| studio(window).project.line(studio(window).current).problem.as_deref().cloned();
+    assert_eq!(problem(&window), Some(ProblemKind::MissingWord("{actions}")));
+    write(&mut window, " : {actions}");
+    assert_eq!(problem(&window), None);
 }
 
 /// The screens of the menus show each letter that is typed, and their texts can be clicked.
@@ -1382,6 +1422,11 @@ fn pictures_of_the_studio() {
         scene("studio-glossary-fr", French, large, |window| window.get_by_label("Glossaire").click()),
         scene("studio-boards-fr", French, large, |window| window.get_by_label("Forums").click()),
         scene("studio-page-fr", French, large, |window| open_a_menu(window, "Forums", "Page 1")),
+        scene("studio-launcher-fr", French, large, |window| window.get_by_label("Launcher").click()),
+        scene("studio-launcher-home-fr", French, large, |window| open_a_menu(window, "Launcher", "Accueil")),
+        scene("studio-launcher-controller-fr", French, large, |window| {
+            open_a_menu(window, "Launcher", "Réglages de la manette");
+        }),
         scene("studio-search-fr", French, large, |window| {
             let studio = window.state_mut().studio.as_mut().unwrap();
             studio.words = "organisation".into();
@@ -1507,7 +1552,7 @@ fn visit_the_studio(window: &mut Harness<'_, App>, look: impl Fn(&mut Harness<'_
     look(window, "a translated text");
     write(window, "{tip}");
     look(window, "a text with a problem");
-    for part in ["Menus", "Phone", "Glossary", "Forums", "Pictures"] {
+    for part in ["Menus", "Phone", "Glossary", "Forums", "Launcher", "Pictures"] {
         click(window, part);
         look(window, part);
         window.get_by_role(Role::ListBox).focus();

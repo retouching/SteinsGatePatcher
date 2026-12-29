@@ -16,12 +16,13 @@ A draft is a folder with these files:
 | `text/phone/boards.po` | Forums |
 | `text/interface.po` | Messages, menus, chapter titles |
 | `text/pictures.po` | Words drawn in the pictures: title screen, options, help |
+| `text/launcher.po` | The launcher: its first page, and the settings of the screen and of the controller |
 | `images/` | Your pictures, in the place of those of the game |
 | `font/` | Fonts for the letters that the game does not have |
 | `notes.md` | Notes for the translators |
 | `originals/` | Pictures saved from the game, to draw over them |
 
-The studio sorts the texts by screen. Those of `interface.po` and `pictures.po` are in **Menus**, **Phone** or **Glossary**.
+The studio sorts the texts by screen. Those of `interface.po` and `pictures.po` are in **Menus**, **Phone** or **Glossary**, and those of `launcher.po` in **Launcher**.
 
 You can put the text files in other folders, but keep their names. If two of them have the same name, only one goes in the game, and the list of problems tells which one is left out.
 
@@ -50,6 +51,7 @@ Some texts have tags between braces. Keep them, and translate what is inside.
 | `{link}…{/link}` | Words that the player can pick to answer a mail. Keep the same number of them, in the same order |
 | `{ruby …}` | Japanese characters, then their reading, which goes above them in small letters. When you translate into another alphabet, write the word alone |
 | `{center}` `{left 120}` `{top 38}` `{size 120}` | Place and size of a text outside of the dialogue box |
+| `{authors}` `{actions}` `{controller}` | In the launcher: it writes something there |
 | `{glyph 268}` `{code 15…}` | A symbol or an effect of the game. Copy it as it is |
 | `{{` | A real `{` |
 
@@ -60,6 +62,7 @@ Some texts have tags between braces. Keep them, and translate what is inside.
 | Dialogue box | 4 lines, about 230 characters |
 | Forums | The number of lines that each text gives. With a longer text, the game keeps the original |
 | Glossary | 494 characters per page |
+| Launcher | None: the letters get smaller, or the sentence takes more lines |
 | Words in pictures | The letters get smaller when the words are long. Below 70% of their usual size, they are hard to read |
 
 The program measures every text with the letters of the game and lists those that are too long. For the menus, it does not know the limit: stay close to the length of the original.
@@ -72,7 +75,7 @@ The game has the letters of English. The program draws the accented ones, from `
 
 New letters take the place of characters that no text needs any more. In the Japanese version, some accented letters are a little too narrow or too far apart as long as many texts are still in Japanese.
 
-For Greek, Cyrillic, Japanese, Chinese, Korean and other alphabets, put a `.ttf` or `.otf` font in a folder named `font`, next to `patch.toml`. With several fonts, each letter comes from the first one that has it. Their licenses must allow you to share them. There is room for about 2,500 new characters. The words in pictures use them too, for the letters that their own fonts lack.
+For Greek, Cyrillic, Japanese, Chinese, Korean and other alphabets, put a `.ttf` or `.otf` font in a folder named `font`, next to `patch.toml`. With several fonts, each letter comes from the first one that has it. Their licenses must allow you to share them. There is room for about 2,500 new characters. The words in pictures use them too, for the letters that their own fonts lack. So does the launcher, whose fonts have the alphabets of Europe and Vietnamese.
 
 Arabic, Hebrew, Hindi and Thai do not work: the game writes the letters one by one, from left to right.
 
