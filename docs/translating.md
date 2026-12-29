@@ -18,7 +18,7 @@ The versions do not always cut the dialogues in the same way: a sentence can tak
 
 ## Translate
 
-The parts of the game are at the top left: **Dialogue**, **Menus**, **Phone**, **Glossary**, **Forums**, **Launcher** and **Pictures**. Each one opens where you left it.
+The parts of the game are at the top left: **Dialogue**, **Menus**, **Phone**, **Glossary**, **Forums**, **Launcher**, **Pictures** and **Videos**. Each one opens where you left it.
 
 ### Dialogue
 
@@ -61,6 +61,36 @@ The words of the title screen, the options and the help are drawn in pictures. T
 **Pictures** shows them one at a time. Click a word on the screen to go to its field.
 
 To draw a picture yourself, choose it there and click **Save as a PNG**. Draw yours from it at the same size, then click **Replace…**.
+
+## Videos
+
+**Videos** has the 37 videos of the game: the prologue, the openings, the endings and the short ones between the scenes. You choose which ones get lines, how many, and where they go. A video without a line stays as it is, and nothing asks you to do it.
+
+1. Choose a video, play it, and stop where the first words must show.
+2. Click **New line** and write. The line starts at the image on the screen. A double-click along the sound does the same.
+3. Drag the ends of the line along the sound. They stop at the images, at the other lines, and where a sound starts.
+4. Click **Next**, or press Enter, for the line after.
+
+**Style** changes the size, the colors, the outline, the background and the fades. **Place** puts the text in one of nine places of the screen and turns it. You can also drag the text on the video.
+
+Click **Images** next to the times to count in images. The end is then the last image where the line shows. In the game, a line can come one image too early or too late.
+
+| Key | What it does |
+|---|---|
+| Space, or Ctrl + Space in a text | Plays, or stops |
+| Alt + ← and Alt + → | One image back or forward. With Shift, 5 seconds |
+| F5 | Plays the line again |
+| F7, held while the video plays | Makes a line from the moment you press it to the one you let it go |
+| F8 and F9 | Start and end of the line at the image on the screen |
+| Ctrl + K | Cuts the line in two at this image |
+| Ctrl + D | Copies the line |
+| Ctrl + Delete | Deletes it |
+
+The videos are those of your game. In the English and Chinese versions, some already have subtitles, which are part of the picture: put your lines somewhere else, or give them a background. In the **⋯** menu of a line, **Versions of the game** chooses who sees it.
+
+When the game does not show the lines of a video, the page says so under the picture. The gallery of the game never shows any.
+
+With lines in the videos, the installation needs about 1.4 GB more on the disk of the game. The videos themselves do not change.
 
 ## Work with others
 

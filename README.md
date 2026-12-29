@@ -47,7 +47,7 @@ You write in a studio that shows the original, your text, and the screen of the 
 2. Write alone, with others or with an AI agent such as Claude Code. The studio saves as you type.
 3. Try it in the game, then export a `.sgpatch` file for the players.
 
-The studio warns you about broken `{tags}`, missing letters and lines too long for the dialogue box. It also redraws the pictures of the title screen, the options and the help with your words.
+The studio warns you about broken `{tags}`, missing letters and lines too long for the dialogue box. It also redraws the pictures of the title screen, the options and the help with your words, and adds your lines to the videos.
 
 | Letters | Support |
 |---|---|
