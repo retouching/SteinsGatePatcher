@@ -40,7 +40,7 @@ No test goes on the network, or talks to the Discord of the computer. Those of t
 - `SGP_ONLY`: names to draw, separated by commas. The default is all of them
 - `SGP_SCALE`: scale of the display, for example `1.5`. The default is `1`
 
-Three tests of the engine use them too: `pictures_of_the_scenes` draws texts of the game (`SGP_ONLY=SG01_13:10,SG05_03:120`), `pictures_of_the_menus` the screens outside of the scenes, and `pictures_with_words` the pictures of the captions with other words.
+Four tests of the engine use them too: `pictures_of_the_scenes` draws texts of the game (`SGP_ONLY=SG01_13:10,SG05_03:120`), `pictures_of_the_menus` the screens outside of the scenes, `pictures_with_words` the pictures of the captions with other words, and `pictures_of_the_lines` lines of videos over a background that is not from the game. The last one needs no game, ignores `SGP_ONLY`, and says how long each image takes.
 
 Those of the window need Vulkan, and Mesa's software driver is enough. One process draws its pictures one after the other: several Vulkan instances that start together crash.
 

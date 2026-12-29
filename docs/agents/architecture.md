@@ -30,6 +30,7 @@
 | `project` | A translation open in the studio: reads, checks, writes, searches |
 | `scene`, `letters`, `screen`, `canvas` | Draws what the game shows for a text or a picture |
 | `menus` | The screens outside of the scenes: which pictures and which texts they show, and where. One submodule for each part of the game |
+| `videos` | The lines that a translation adds to the videos: their files, what is wrong in them, and what shows at each moment |
 | `report`, `progress` | What the window shows after and during the work |
 
 An installation goes through `Patch::prepare` (read the translation, check it, plan the letters), then writes the archives. `check` stops after the first part. `check_whole`, for the agents, also reads the pictures to their end: only their first bytes are known otherwise, except those of the captions.
@@ -88,6 +89,33 @@ The PNG of a translation is checked from its first bytes. When the rest cannot b
 A `Canvas` is a drawing at the size that it is shown. The pictures of the game are read a few rows at a time and reduced on the way: neither they nor a whole screen of the game are ever in memory. What a picture gives is a `Stamp`, laid on the canvas at its place. `Screen` keeps those of the last drawing, and 4 MB of others, because consecutive texts have the same ones.
 
 A picture with translated words is the official one with a few parts in the place of others. Only these parts are drawn, both in the studio and in the archives.
+
+### Lines of the videos
+
+A video has one file, `videos/<name>.toml`, for all the versions of the game. The documentation of `videos.rs` has its format. Times are in seconds and places on a screen of 1920 × 1080, because the number of images and their size change from one version to another. Only the tests use this module.
+
+| Submodule | Role |
+|---|---|
+| `file` | Reads the TOML, region by region: a mistake in a line does not hide the others |
+| `write` | Writes what changed. A region that nobody changed is copied byte for byte |
+| `line` | What a line has, its checks, its keys, and how it is cut in two |
+| `words` | The tags of a text |
+| `block` | Puts the letters next to each other, as outlines |
+| `plane` | Homographies: what turns, and what is on a surface of the video |
+| `show` | Where everything is and how it looks at a time |
+| `ink`, `draw` | Fills the outlines, blurs, and lays everything on an image |
+
+`Video::read` never fails. What it cannot read is a problem of its line, with its row, and stays in the file until someone changes this key. A region with a mistake of syntax cannot be written: `text` answers `Error::BadText`. `save` writes nothing when the file is not the one that was read.
+
+`in_game` has the lines that a version of the game shows: accepted, made for this version, without any problem. `in_studio` also has those to review, and those with a problem when their numbers can be drawn. Both give a `Show`, which is the only one that decides what is seen:
+
+- `draw`: the whole image at a time, in any size. The shapes and the boxes of all the lines are under the words of all of them
+- `spots`: the corners of each text, box and shape. `on_screen` and `in_line` take a point from the file to the screen, and back
+- `pieces`: the video cut where something appears, leaves, or starts to change in another way. In a piece, a part is `Still`, `Glides` when one drawing is enough, moved or more transparent, or is `Redrawn` at each step. `draw_part` makes these drawings
+
+A fade is only for the words, unless the line has `fade_box`: a box that covers something in the video must stay opaque. The words on a surface are drawn flat, blurred, then put on it. Their box stays sharp, and is wider by 1.5 times the blur. Without blur, the outlines go straight to their place on the image.
+
+The four pixels around a drawing have its color without any opacity. The game mixes the pixels when it enlarges an image, and the edges would get gray.
 
 ### What is read again
 
