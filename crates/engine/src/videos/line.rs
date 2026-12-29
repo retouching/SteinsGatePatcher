@@ -665,6 +665,7 @@ impl Line {
     }
 
     /// Two lines that show the same thing as this one, each on its side of a moment. The words are shared between them.
+    /// A fade has no other place than an end of a line: cut in the middle of one, it loses what was left of it.
     pub fn cut(&self, at: Time) -> Option<[Self; 2]> {
         if at <= self.from || !self.shows_at(at) {
             return None;
