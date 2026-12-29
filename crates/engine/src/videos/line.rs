@@ -17,7 +17,7 @@ const MOST_POINTS: usize = 1000;
 pub const SIZES: std::ops::RangeInclusive<f64> = 4.0..=600.0;
 /// Ten turns.
 const LARGEST_ANGLE: f64 = 3600.0;
-const LARGEST_BLUR: f64 = 100.0;
+pub const LARGEST_BLUR: f64 = 100.0;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Line {

@@ -68,6 +68,7 @@ mod ink;
 mod line;
 mod plane;
 mod show;
+mod track;
 mod words;
 mod write;
 
@@ -84,6 +85,7 @@ use file::{Issue, Source};
 
 pub use line::{Color, Form, Key, Line, Row, Shape, ShapeKey, Surface, Track};
 pub use show::{Change, Layer, Part, Piece, Show, Spot, Step, What};
+pub use track::{End, Followed, Gray, Images, Refusal, Seen, Span, follow_point, follow_surface};
 
 /// Folder of the files, in a translation.
 const FOLDER: &str = "videos";

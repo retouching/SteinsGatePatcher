@@ -2,7 +2,7 @@
 
 /// Where the points of a plane go on another one.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Plane([f64; 9]);
+pub struct Plane(pub(super) [f64; 9]);
 
 type Point = [f64; 2];
 
