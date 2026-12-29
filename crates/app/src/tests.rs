@@ -1488,6 +1488,13 @@ fn pictures_of_the_studio() {
             window.get_by_label("Discord…").click();
         }),
         scene("videos-list-fr", French, HD, |window| window.get_by_label("Vidéos").click()),
+        scene("videos-empty-fr", French, HD, |window| {
+            let studio = window.state_mut().studio.as_mut().unwrap();
+            studio.open(Part::Videos);
+            let is_the_title = |&&row: &&usize| studio.videos.reel(row).movie.name == "title";
+            let title = *studio.videos.rows.iter().find(is_the_title).unwrap();
+            studio.videos.open_lines(title);
+        }),
         scene("videos-line-fr", French, HD, |window| open_a_line(window, 2)),
         scene("videos-line-en", English, HD, |window| open_a_line(window, 2)),
         scene("videos-line-middle-fr", French, vec2(980.0, 720.0), |window| open_a_line(window, 2)),
