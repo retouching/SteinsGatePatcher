@@ -17,7 +17,7 @@ const CHUNK: u64 = 8 << 20;
 
 /// Makes the new content of an entry from the official one, when its turn to be written comes.
 pub type Change<'a> = Box<dyn FnOnce(Vec<u8>) -> Result<Vec<u8>> + 'a>;
-/// Changes to an archive, by entry.
+/// Changes to an archive, by entry. Those after the last entry are added to it, one after another.
 pub type Changes<'a> = BTreeMap<usize, Change<'a>>;
 
 #[derive(Debug, Clone)]
@@ -128,13 +128,27 @@ impl Archive {
     /// Counts the size of the official entries in `progress`.
     pub fn write_with(&mut self, mut changes: Changes, path: &Path, progress: &Progress) -> Result<()> {
         let mut head = self.head.clone();
+        let mut added = changes.split_off(&self.entries.len());
+        for (index, &entry) in (self.entries.len()..).zip(added.keys()) {
+            assert_eq!(index, entry, "nothing is between the entries of an archive");
+            let mut raw = [0; ENTRY];
+            raw[4..8].copy_from_slice(&(index as u32).to_le_bytes());
+            let name = format!("ADDED_{index}.PNG");
+            raw[0x20..][..name.len()].copy_from_slice(name.as_bytes());
+            head.extend(raw);
+        }
+        head[0x08..0x10].copy_from_slice(&((self.entries.len() + added.len()) as u64).to_le_bytes());
         let mut offset = align(head.len() as u64);
         let mut out = File::create(path).at(path)?;
-        for index in 0..self.entries.len() {
-            let mut size = self.entries[index].size;
+        for index in 0..self.entries.len() + added.len() {
+            let mut size = self.entries.get(index).map_or(0, |entry| entry.size);
             // Seeking past the end leaves zeros between the entries, as in the official files.
             out.seek(SeekFrom::Start(offset)).at(path)?;
-            if let Some(change) = changes.remove(&index) {
+            if let Some(change) = added.remove(&index) {
+                let data = change(Vec::new())?;
+                out.write_all(&data).at(path)?;
+                size = data.len() as u64;
+            } else if let Some(change) = changes.remove(&index) {
                 let data = change(self.read(index)?)?;
                 out.write_all(&data).at(path)?;
                 progress.advance(size)?;
@@ -257,6 +271,25 @@ mod tests {
 
         progress.cancel();
         assert!(matches!(source.write_with(Changes::new(), &copy, &progress), Err(Error::Cancelled)));
+    }
+
+    #[test]
+    fn adds_entries_after_the_last_one() {
+        let folder = Folder::temporary();
+        folder.write("a.mpk", archive(&[("A.PNG", b"first"), ("B.PNG", b"second")]));
+        let mut source = Archive::open(&folder.path.join("a.mpk")).unwrap();
+        let copy = folder.path.join("b.mpk");
+        let add = |data: &'static [u8]| -> Change<'static> {
+            Box::new(move |official| {
+                assert!(official.is_empty());
+                Ok(data.to_vec())
+            })
+        };
+        let changes = Changes::from([(2, add(b"third")), (3, add(b"fourth"))]);
+        source.write_with(changes, &copy, &Progress::default()).unwrap();
+        let wanted: [(&str, &[u8]); 4] =
+            [("A.PNG", b"first"), ("B.PNG", b"second"), ("ADDED_2.PNG", b"third"), ("ADDED_3.PNG", b"fourth")];
+        assert!(std::fs::read(&copy).unwrap() == archive(&wanted));
     }
 
     #[test]
