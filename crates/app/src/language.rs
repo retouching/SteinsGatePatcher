@@ -371,7 +371,7 @@ texts! {
     written_color: "Written color", "Couleur écrite";
     written_color_help: "In the form #rrggbb.", "Sous la forme #rrvvbb.";
     take_a_color: "Take a color in the video", "Prendre une couleur dans la vidéo";
-    take_a_color_help: "Then click it on the picture. Escape cancels.", "Cliquez-la ensuite sur l’image. Échap annule.";
+    take_a_color_help: "Then click it on the picture. Escape cancels.", "Cliquez ensuite dessus dans l’image. Échap annule.";
     take_the_color_of_the_letters: "Take the color of the letters in the video", "Prendre la couleur des lettres dans la vidéo";
     take_the_color_of_the_background: "Take the color of the background in the video",
         "Prendre la couleur du fond dans la vidéo";
@@ -382,10 +382,10 @@ texts! {
     blur: "Blur", "Flou";
     blur_across: "Blur across", "Flou horizontal";
     blur_down: "Blur up and down", "Flou vertical";
-    click_a_color: "Click a color in the video.", "Cliquez une couleur dans la vidéo.";
+    click_a_color: "Click a color in the video.", "Cliquez sur une couleur de la vidéo.";
     drag_to_draw: "Drag on the video to draw.", "Tirez sur la vidéo pour dessiner.";
-    click_each_point: "Click each point, then Enter.", "Cliquez chaque point, puis Entrée.";
-    click_a_shape: "Click a shape to choose it.", "Cliquez une forme pour la choisir.";
+    click_each_point: "Click each point, then Enter.", "Cliquez pour poser chaque point, puis Entrée.";
+    click_a_shape: "Click a shape to choose it.", "Cliquez sur une forme pour la choisir.";
     not_at_this_image: "The line does not show at this image.", "La ligne ne se voit pas à cette image.";
     shape_actions: "More actions on the shape", "Autres actions sur la forme";
     no_shape: "No shape is chosen.", "Aucune forme n’est choisie.";
@@ -434,13 +434,13 @@ texts! {
     remove_the_correction: "Remove", "Enlever";
     remove_the_correction_help: "Removes what was corrected at this image.", "Enlève la correction de cette image.";
     click_a_point: "Click what the text has to follow: a corner, a letter, a stain.",
-        "Cliquez ce que le texte doit suivre\u{a0}: un coin, une lettre, une tache.";
+        "Cliquez sur ce que le texte doit suivre\u{a0}: un coin, une lettre, une tache.";
     correct_the_point: "If the target moves away from the point, click the point again.",
-        "Si la cible s’écarte du point, cliquez de nouveau le point.";
+        "Si la cible s’écarte du point, cliquez de nouveau sur le point.";
     drag_a_surface: "Drag a frame over what the text has to follow: a screen, a sheet, a sign.",
         "Tirez un cadre sur ce que le texte doit suivre\u{a0}: un écran, une feuille, une pancarte.";
     place_the_corners: "Put the corners on the surface, then click Track. You can also put them yourself on another image.",
-        "Posez les coins sur la surface, puis cliquez Suivre. Vous pouvez aussi les poser vous-même à une autre image.";
+        "Posez les coins sur la surface, puis cliquez sur Suivre. Vous pouvez aussi les poser vous-même à une autre image.";
     correct_the_surface: "If the frame moves away from the surface, drag a corner.",
         "Si le cadre s’écarte de la surface, tirez un coin.";
     nothing_to_follow: "Nothing can be tracked there: it all looks the same. Take a place with edges.",
@@ -1221,7 +1221,7 @@ impl Language {
         said + match (self, is_a_point) {
             (English, true) => "click the point to go on.",
             (English, false) => "put the corners back to go on.",
-            (French, true) => "cliquez le point pour reprendre.",
+            (French, true) => "cliquez sur le point pour reprendre.",
             (French, false) => "reposez les coins pour reprendre.",
         }
     }
