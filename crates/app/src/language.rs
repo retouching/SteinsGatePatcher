@@ -353,11 +353,11 @@ texts! {
     choose_a_shape_help: "To move a shape, turn it or change its size.", "Pour déplacer une forme, la tourner ou changer sa taille.";
     rectangle: "Rectangle", "Rectangle";
     rectangle_help: "With Shift: a square.", "Avec Maj\u{a0}: un carré.";
-    oval: "Oval", "Rond";
+    oval: "Oval", "Ovale";
     oval_help: "With Shift: a circle.", "Avec Maj\u{a0}: un cercle.";
     pen: "Stroke", "Trait";
     pen_help: "Freehand. With Shift: a straight line.", "À main levée. Avec Maj\u{a0}: un trait droit.";
-    polygon: "Free shape", "Forme";
+    polygon: "Free shape", "Forme libre";
     polygon_help: "One click for each point. Enter or a double-click closes it.",
         "Un clic par point. Entrée ou un double-clic la ferme.";
     width_of_the_pen: "Width", "Épaisseur";
@@ -383,7 +383,7 @@ texts! {
     blur_across: "Blur across", "Flou horizontal";
     blur_down: "Blur up and down", "Flou vertical";
     click_a_color: "Click a color in the video.", "Cliquez sur une couleur de la vidéo.";
-    drag_to_draw: "Drag on the video to draw.", "Tirez sur la vidéo pour dessiner.";
+    drag_to_draw: "Drag on the video to draw.", "Faites glisser la souris sur la vidéo pour dessiner.";
     click_each_point: "Click each point, then Enter.", "Cliquez pour poser chaque point, puis Entrée.";
     click_a_shape: "Click a shape to choose it.", "Cliquez sur une forme pour la choisir.";
     not_at_this_image: "The line does not show at this image.", "La ligne ne se voit pas à cette image.";
@@ -409,8 +409,8 @@ texts! {
     stop_help: "Escape", "Échap";
     follow_it: "Track", "Suivre";
     follow_from_here: "Track again", "Reprendre";
-    follow_it_help: "Looks for it on the other images of the line, from this one.\nWhat was found on the side of the start stays.",
-        "La cherche dans les autres images de la ligne, depuis celle-ci.\nCe qui est trouvé du côté du départ reste.";
+    follow_it_help: "Looks for it on the other images of the line, from this one.\nWhat was found between the start and this image stays.",
+        "Cherche la suite dans les autres images de la ligne, depuis celle-ci.\nGarde ce qui a été trouvé entre le départ et cette image.";
     search_actions: "More actions on the tracking", "Autres actions sur le suivi";
     only_before: "Track before this image only", "Suivre seulement avant cette image";
     only_after: "Track after this image only", "Suivre seulement après cette image";
@@ -435,14 +435,14 @@ texts! {
     remove_the_correction_help: "Removes what was corrected at this image.", "Enlève la correction de cette image.";
     click_a_point: "Click what the text has to follow: a corner, a letter, a stain.",
         "Cliquez sur ce que le texte doit suivre\u{a0}: un coin, une lettre, une tache.";
-    correct_the_point: "If the target moves away from the point, click the point again.",
-        "Si la cible s’écarte du point, cliquez de nouveau sur le point.";
+    correct_the_point: "If the circle moves away from the point, click the point again.",
+        "Si le cercle s’écarte du point, cliquez de nouveau sur le point.";
     drag_a_surface: "Drag a frame over what the text has to follow: a screen, a sheet, a sign.",
-        "Tirez un cadre sur ce que le texte doit suivre\u{a0}: un écran, une feuille, une pancarte.";
+        "Dessinez un cadre sur ce que le texte doit suivre\u{a0}: un écran, une feuille, une pancarte.";
     place_the_corners: "Put the corners on the surface, then click Track. You can also put them yourself on another image.",
         "Posez les coins sur la surface, puis cliquez sur Suivre. Vous pouvez aussi les poser vous-même à une autre image.";
     correct_the_surface: "If the frame moves away from the surface, drag a corner.",
-        "Si le cadre s’écarte de la surface, tirez un coin.";
+        "Si le cadre s’écarte de la surface, faites glisser un coin.";
     nothing_to_follow: "Nothing can be tracked there: it all looks the same. Take a place with edges.",
         "Rien à suivre à cet endroit\u{a0}: tout se ressemble. Prenez un endroit avec des bords.";
     nothing_there: "These corners are not around something of the screen.", "Ces coins n’entourent rien à l’écran.";
