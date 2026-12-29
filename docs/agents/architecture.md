@@ -280,7 +280,7 @@ Windows gives the TLS, the certificates and the proxy. On Linux they are in the 
 
 | Submodule | Role |
 |---|---|
-| `pictures` | Two threads. One reads the video once and keeps whole pictures on the way, 64 MB at most. The other starts from them to draw what is asked for, and the four that follow while it plays |
+| `pictures` | Two threads. One reads the video once and keeps whole pictures on the way, 64 MB at most: `Player::explored` tells how far it is. The other starts from them to draw what is asked for, and the four that follow while it plays |
 | `line` | What the player and the output share: the samples to give, and the clock |
 | `speaker` | The thread that opens the outputs, and looks for them when they are lost |
 | `voice` | The sound at another speed, without making it higher or lower |

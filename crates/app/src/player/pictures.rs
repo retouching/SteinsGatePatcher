@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 
@@ -37,6 +37,7 @@ struct Shared {
     /// A picture is kept every so many ones.
     every: usize,
     kept: Vec<OnceLock<Still>>,
+    explored: AtomicUsize,
     is_over: AtomicBool,
     board: Mutex<Board>,
     changed: Condvar,
@@ -65,6 +66,7 @@ impl Pictures {
         let shared = Arc::new(Shared {
             kept: (0..header.count().div_ceil(every)).map(|_| OnceLock::new()).collect(),
             every,
+            explored: AtomicUsize::new(0),
             is_over: AtomicBool::new(false),
             board: Mutex::default(),
             changed: Condvar::new(),
@@ -94,6 +96,11 @@ impl Pictures {
             board.last = Some(ready);
         }
         board.last.clone()
+    }
+
+    /// How many pictures the first reading has seen.
+    pub fn explored(&self) -> usize {
+        self.shared.explored.load(Ordering::Relaxed)
     }
 
     /// Why there are no other pictures: the file cannot be read any more.
@@ -134,6 +141,7 @@ impl Shared {
                 return;
             }
             self.keep(film.still());
+            self.explored.fetch_add(1, Ordering::Relaxed);
         }
     }
 

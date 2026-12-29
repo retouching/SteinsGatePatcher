@@ -225,6 +225,7 @@ fn jumps_and_steps() {
     }
     player.jump(Duration::from_secs(900));
     assert_eq!(player.number(), 89);
+    wait("the end of the first reading", || player.explored() == 90);
     // A jump goes on when it plays, and a step stops.
     player.jump(Duration::ZERO);
     player.play();

@@ -22,7 +22,8 @@ pub use self::speaker::Plug;
 use self::speaker::Speaker;
 use crate::card::{Cards, Silence};
 
-/// Memory for the pictures to jump from, in bytes. The longest jump then takes about 0.2 seconds.
+/// Memory for the pictures to jump from, in bytes. In the longest video, in its large size, the
+/// longest jump then takes about half a second.
 const ROOM: usize = 64 << 20;
 /// How fast a video can play. The sound keeps its height.
 pub const SPEEDS: [f64; 4] = [0.5, 0.75, 1.0, 1.5];
@@ -72,6 +73,11 @@ impl Player {
     /// The chosen output is not there, so the sound goes to the usual one.
     pub fn is_elsewhere(&self) -> bool {
         self.line.is_elsewhere()
+    }
+
+    /// How many pictures were already read, from the first one. A jump beyond them takes longer: seconds at worst.
+    pub fn explored(&self) -> usize {
+        self.pictures.explored()
     }
 
     /// Why the pictures stopped: the file cannot be read any more.
