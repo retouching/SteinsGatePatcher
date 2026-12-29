@@ -16,6 +16,9 @@ impl Studio {
         }
         reel.check(&self.project);
         videos.told = None;
+        if !matches!(about, About::Held(_)) {
+            videos.let_go();
+        }
         videos.list();
         self.changed = Some(self.now);
     }
@@ -82,6 +85,7 @@ impl Studio {
         }
         reel.check(&self.project);
         (videos.told, videos.comes, self.is_away) = (None, true, true);
+        videos.let_go();
         videos.list();
         self.changed = Some(self.now);
     }

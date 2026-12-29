@@ -141,6 +141,37 @@ fn the_lines_are_dragged_together() {
 }
 
 #[test]
+fn the_mouse_lets_go_of_a_line_that_leaves() {
+    let bench = Bench::with_videos();
+    let mut window = open_the_lines(&bench, LINES);
+    click(&mut window, "0:01.00, Two");
+    press_with(&mut window, Modifiers::COMMAND, Key::D);
+    assert_eq!(lines(&window).len(), 3);
+    // On the second row: they show at the same time.
+    let place = moment(&window, (1.2, LENGTH), LINE);
+    let button = |pressed, pos| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    window.hover_at(place);
+    window.run_steps(2);
+    window.event(button(true, place));
+    window.run_steps(2);
+    window.hover_at(place + vec2(30.0, 0.0));
+    window.run_steps(2);
+    // What it did, then the copy itself.
+    press_with(&mut window, Modifiers::COMMAND, Key::Z);
+    press_with(&mut window, Modifiers::COMMAND, Key::Z);
+    window.hover_at(place + vec2(60.0, 0.0));
+    window.run_steps(2);
+    window.event(button(false, place + vec2(60.0, 0.0)));
+    window.run_steps(2);
+    assert_eq!(lines(&window), ["0:00.20, One", "0:01.00, Two"]);
+}
+
+#[test]
 fn the_sound_shows_as_someone_likes() {
     let bench = Bench::with_videos();
     let mut window = open_the_lines(&bench, LINES);
