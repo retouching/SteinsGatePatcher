@@ -232,36 +232,54 @@ impl Shown {
         first.min(last).clamp(0.0, 1.0)
     }
 
-    fn pose(&self, at: Time) -> Option<Pose<'_>> {
-        let (line, ready) = (&self.line, self.ready()?);
-        let (keys, block) = (&line.keys, &ready.block);
-        let plane = self.plane(at)?;
+    /// All that keys can change, as it is at a time, but for the opacity that the fades give. A line whose words have no
+    /// box has none.
+    fn state(&self, ready: &Ready, at: Time) -> Key {
+        let (line, block) = (&self.line, &ready.block);
+        let keys = &line.keys;
         let [x, y] = Key::value(keys, at, |key| key.pos).unwrap_or(ready.place);
-        let scale = Key::value(keys, at, |key| key.size).map_or(1.0, |size| size / block.size);
-        let angle = Key::value(keys, at, |key| key.turn)
+        let size = Key::value(keys, at, |key| key.size).unwrap_or(block.size);
+        let scale = size / block.size;
+        let turn = Key::value(keys, at, |key| key.turn)
             .unwrap_or_else(|| ready.turn[0].mix(&ready.turn[1], share(line.from, line.to, at)));
-        let turn = Plane::turned(angle, [x, y - block.height * scale / 2.0]);
         let blur = Key::value(keys, at, |key| key.blur)
             .or_else(|| line.surface.as_ref().filter(|surface| surface.blur).map(|surface| surface.at(at).1));
-        let blur = blur.map(|blur| blur.map(|blur| if blur < LEAST_BLUR { 0.0 } else { blur }));
-        let blur = blur.filter(|blur| *blur != [0.0; 2]);
-
-        let [wide, tall] = std::array::from_fn(|axis| {
-            AROUND[axis] * block.size * scale + BLUR_AROUND * blur.map_or(0.0, |blur| blur[axis])
-        });
+        let blur = blur.unwrap_or_default();
+        let [wide, tall] =
+            std::array::from_fn(|axis| AROUND[axis] * block.size * scale + BLUR_AROUND * seen(blur[axis]));
         let half = block.width * scale / 2.0 + wide;
         let around = [x - half, y - block.height * scale - tall, x + half, y + tall];
         // A box without words only shows where a key puts it.
         let around = (!block.runs.is_empty()).then_some(around);
         let bounds = Key::value(keys, at, |key| key.bounds).or(around);
+        Key {
+            at,
+            hold: false,
+            opacity: Some(Key::value(keys, at, |key| key.opacity).unwrap_or(1.0)),
+            bounds: bounds.filter(|_| ready.back.is_some()),
+            pos: Some([x, y]),
+            size: Some(size),
+            turn: Some(turn),
+            blur: Some(blur),
+            shapes: Vec::new(),
+        }
+    }
+
+    fn pose(&self, at: Time) -> Option<Pose<'_>> {
+        let (line, ready) = (&self.line, self.ready()?);
+        let block = &ready.block;
+        let plane = self.plane(at)?;
+        let Key { opacity, bounds, pos, size, turn, blur, .. } = self.state(ready, at);
+        let ([x, y], scale) = (pos?, size? / block.size);
+        let turn = Plane::turned(turn?, [x, y - block.height * scale / 2.0]);
         let fade = self.fade(at);
         Some(Pose {
             block,
             edge: ready.edge,
             plane,
             words: Plane::scaled([scale; 2]).then(Plane::shifted([x, y])).then(turn),
-            blur,
-            opacity: fade * Key::value(keys, at, |key| key.opacity).unwrap_or(1.0),
+            blur: blur.filter(|&blur| !is_sharp(blur)).map(|blur| blur.map(seen)),
+            opacity: fade * opacity?,
             under: if line.fade_box { fade } else { 1.0 },
             shapes: (0..line.shapes.len()).map(|number| line.shape_at(number, at)).collect(),
             back: ready.back.zip(bounds).map(|(color, bounds)| (bounds, turn, color)),
@@ -334,6 +352,15 @@ impl Shown {
         }
         Some(look)
     }
+}
+
+/// What shows of a blur along an axis.
+fn seen(blur: f64) -> f64 {
+    if blur < LEAST_BLUR { 0.0 } else { blur }
+}
+
+fn is_sharp(blur: Point) -> bool {
+    blur.map(seen) == [0.0; 2]
 }
 
 /// What turns a shape around its middle.
@@ -429,6 +456,13 @@ impl Show {
         let spots: Vec<_> = self.at(at).map(|shown| shown.spots(at)).collect();
         let layers = |layer: usize| spots.iter().flat_map(move |spots| spots[layer].iter().cloned());
         layers(0).chain(layers(1)).collect()
+    }
+
+    /// The values that keys can change in a line and that show at a time, without those of its shapes. They are for the
+    /// file of the line, whatever it follows.
+    pub fn state(&self, line: usize, at: Time) -> Option<Key> {
+        let shown = self.line(line)?;
+        Some(shown.state(shown.ready()?, at))
     }
 
     fn plane(&self, line: usize, at: Time) -> Option<Plane> {
@@ -702,6 +736,28 @@ mod tests {
         assert!((width(3.0) / width(1.0) - 2.0).abs() < 1e-6, "all the letters get larger");
         keyed.keys = vec![Key { bounds: Some([10.0, 20.0, 30.0, 40.0]), ..key(1.0) }];
         assert_eq!(of(&self::show(&[keyed]), What::Box, 5.0).bounds(), [10.0, 20.0, 30.0, 40.0]);
+    }
+
+    #[test]
+    fn the_state_of_a_line_is_what_shows() {
+        let mut keyed = line(0.0, 10.0, "{size 40}{rot 0 90}{pos 500 400}{box}Words");
+        keyed.fade = [seconds(4.0); 2];
+        let square = corners([0.0, 0.0, 100.0, 100.0]);
+        let path = vec![Row::of_surface(seconds(0.0), square, [6.0, 0.0])];
+        keyed.surface = Some(Surface { path, ..Surface::default() });
+        let state = show(&[keyed.clone()]).state(0, seconds(5.0)).unwrap();
+        let back = of(&show(&[keyed.clone()]), What::Box, 0.0).bounds();
+        assert_eq!((state.opacity, state.pos, state.size), (Some(1.0), Some([500.0, 400.0]), Some(40.0)));
+        assert_eq!((state.turn, state.blur), (Some(45.0), Some([6.0, 0.0])));
+        assert!(near([state.bounds.unwrap()[0], state.bounds.unwrap()[1]], [back[0], back[1]]));
+
+        // Put in a key, it changes nothing.
+        let drawn = |line: &Line| show(std::slice::from_ref(line)).draw(seconds(5.0), (480, 270));
+        let before = drawn(&keyed);
+        keyed.put_key(state);
+        assert!(drawn(&keyed) == before && keyed.keys.len() == 1);
+        let without_a_box = show(&[line(0.0, 10.0, "Words")]).state(0, seconds(1.0)).unwrap();
+        assert_eq!((without_a_box.bounds, without_a_box.blur), (None, Some([0.0; 2])));
     }
 
     #[test]

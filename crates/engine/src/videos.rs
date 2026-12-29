@@ -69,6 +69,7 @@ mod ink;
 mod line;
 mod merge;
 mod plane;
+mod setting;
 mod show;
 mod style;
 mod track;
@@ -89,6 +90,7 @@ use file::{Issue, Source};
 pub use file::KEYS;
 pub(crate) use game::{GameLines, SILENCE, has_room, silence};
 pub use line::{Color, Form, Key, Line, Row, Shape, ShapeKey, Surface, Track};
+pub use setting::{Aspect, Setting};
 pub use show::{Change, Layer, Part, Piece, SCREEN, Show, Spot, Step, What};
 pub use style::Look;
 pub use track::{End, Followed, Gray, Images, Refusal, Seen, Span, follow_point, follow_surface};
@@ -111,6 +113,11 @@ impl Time {
         const DAY: f64 = 86_400_000.0;
         let thousandths = (seconds * 1000.0).round();
         (0.0..=DAY).contains(&thousandths).then_some(Self(thousandths as u32))
+    }
+
+    /// The moment just after it.
+    fn after(self) -> Self {
+        Self(self.0.saturating_add(1))
     }
 
     pub fn seconds(self) -> f64 {

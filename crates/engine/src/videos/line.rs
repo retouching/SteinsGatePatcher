@@ -234,6 +234,11 @@ impl Surface {
         (corners(&values), [values[8], values[9]])
     }
 
+    /// Whether someone can put its corners there: they are around something, and show the same side as the others.
+    pub fn accepts(&self, corners: &[[f64; 2]; 4]) -> bool {
+        side(corners).is_some_and(|shown| side(&self.at(self.start).0) == Some(shown))
+    }
+
     /// Whether it always has four corners around something, and shows the same side.
     fn is_right(&self) -> bool {
         let shown = side(&self.at(self.start).0);
@@ -328,7 +333,7 @@ impl Key {
         }
     }
 
-    fn shape(&self, number: usize) -> Option<&ShapeKey> {
+    pub(super) fn shape(&self, number: usize) -> Option<&ShapeKey> {
         self.shapes.iter().find(|shape| shape.number == number)
     }
 
@@ -408,7 +413,7 @@ impl ShapeKey {
         ]
     }
 
-    fn is_empty(&self) -> bool {
+    pub(super) fn is_empty(&self) -> bool {
         !self.has().contains(&true)
     }
 
@@ -664,6 +669,30 @@ impl Line {
         }
     }
 
+    /// Keys that do the same until a time, which is out of them.
+    pub(super) fn keys_before(&self, end: Time) -> Vec<Key> {
+        let last = Time(end.0.saturating_sub(1));
+        let mut keys: Vec<_> = self.keys.iter().filter(|key| key.at < last).cloned().collect();
+        keys.push(Key::all_at(&self.keys, last, |before, after| {
+            after.is_some() || before.is_some_and(|before| before.at == last)
+        }));
+        keys.retain(|key| !key.is_empty());
+        keys
+    }
+
+    /// Keys that do the same from a time.
+    pub(super) fn keys_from(&self, start: Time) -> Vec<Key> {
+        // What is held stays so, and the rest goes on to the next keys.
+        let there = [false, true].map(|hold| Key {
+            hold,
+            ..Key::all_at(&self.keys, start, |before, _| before.is_some_and(|before| before.hold == hold))
+        });
+        let mut keys: Vec<_> =
+            there.into_iter().chain(self.keys.iter().filter(|key| key.at > start).cloned()).collect();
+        keys.retain(|key| !key.is_empty());
+        keys
+    }
+
     /// Two lines that show the same thing as this one, each on its side of a moment. The words are shared between them.
     /// A fade has no other place than an end of a line: cut in the middle of one, it loses what was left of it.
     pub fn cut(&self, at: Time) -> Option<[Self; 2]> {
@@ -681,21 +710,7 @@ impl Line {
         }
         (first.fade[1], second.fade[0]) = (Time::default(), Time::default());
 
-        let last = Time(at.0 - 1);
-        first.keys.retain(|key| key.at < last);
-        first.keys.push(Key::all_at(&self.keys, last, |before, after| {
-            after.is_some() || before.is_some_and(|before| before.at == last)
-        }));
-        // What is held stays so, and the rest goes on to the next keys.
-        let there = [false, true].map(|hold| Key {
-            hold,
-            ..Key::all_at(&self.keys, at, |before, _| before.is_some_and(|before| before.hold == hold))
-        });
-        second.keys.retain(|key| key.at > at);
-        second.keys.splice(..0, there);
-        for line in [&mut first, &mut second] {
-            line.keys.retain(|key| !key.is_empty());
-        }
+        (first.keys, second.keys) = (self.keys_before(at), self.keys_from(at));
         Some([first.tidy(), second.tidy()])
     }
 }
