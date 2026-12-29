@@ -6,6 +6,7 @@ use unicode_normalization::UnicodeNormalization;
 
 use super::Mistake;
 use super::line::{Color, SIZES, is_a_place, is_angle};
+use crate::drawing::is_wide;
 use crate::report::ProblemKind;
 
 /// Size of the letters, unless a tag tells it.
@@ -257,6 +258,60 @@ impl Words {
         }
         changed + &text[end..]
     }
+
+    /// Shares the words between two lines, the first of which has a part of them. It never cuts a word nor a tag. What
+    /// is open where it cuts is closed, then opened again.
+    pub fn cut(text: &str, share: f64) -> [String; 2] {
+        let tokens: Vec<_> = tokens(text).collect();
+        let is_a_letter = |token: &Token| matches!(token, Token::Char(c) if !c.is_whitespace());
+        let letters = tokens.iter().filter(|(_, token)| is_a_letter(token)).count();
+        // The places between two words, or between two characters that need no space, and the letters before them.
+        let mut best: Option<(f64, usize)> = None;
+        let (mut before, mut last) = (0, None);
+        for (number, (_, token)) in tokens.iter().enumerate() {
+            let Token::Char(c) = *token else { continue };
+            let can_cut = c.is_whitespace() || is_wide(c) && last.is_some_and(is_wide);
+            let distance = (before as f64 - letters as f64 * share).abs();
+            if can_cut && (1..letters).contains(&before) && best.is_none_or(|(least, _)| distance < least) {
+                best = Some((distance, number));
+            }
+            before += usize::from(!c.is_whitespace());
+            last = Some(c);
+        }
+        let middle = best.map_or(tokens.len(), |(_, number)| number);
+        let of_the_line = |tokens: &[(Range<usize>, Token)]| -> String {
+            let is_one = |token: Token| matches!(token, Token::Tag(tag) if tag.of_the_line().is_some());
+            tokens.iter().filter(|(_, token)| is_one(*token)).map(|(at, _)| &text[at.clone()]).collect()
+        };
+        let mut open: Vec<(&str, &str)> = Vec::new();
+        for (at, token) in &tokens[..middle] {
+            match token {
+                Token::Tag(Tag::Start(passage)) => open.push((passage.name(), &text[at.clone()])),
+                Token::Tag(Tag::End(name)) => open.retain(|(other, _)| other != name),
+                _ => {}
+            }
+        }
+        let end = tokens.get(middle).map_or(text.len(), |(at, _)| at.start);
+        let mut first = of_the_line(&tokens[middle..]) + text[..end].trim_end();
+        open.iter().rev().for_each(|(name, _)| first += &format!("{{/{name}}}"));
+
+        // What ends right there is not opened again.
+        let is_space = |token: &Token| matches!(token, Token::Char(c) if c.is_whitespace());
+        let mut rest = &tokens[middle..];
+        while let Some(((_, token), after)) = rest.split_first() {
+            match token {
+                Token::Tag(Tag::End(name)) => open.retain(|(other, _)| other != name),
+                token if is_space(token) => {}
+                _ => break,
+            }
+            rest = after;
+        }
+        let mut second = of_the_line(&tokens);
+        second.extend(open.iter().map(|(_, tag)| *tag));
+        let is_kept = |token: &Token| !matches!(token, Token::Tag(tag) if tag.of_the_line().is_some());
+        second.extend(rest.iter().filter(|(_, token)| is_kept(token)).map(|(at, _)| &text[at.clone()]));
+        [first, second]
+    }
 }
 
 #[cfg(test)]
@@ -345,5 +400,44 @@ mod tests {
         assert_eq!(with("{b}é", Some("{pos 3 4}")), "{pos 3 4}{b}é");
         assert_eq!(with("{b}{pos 1 2}é{pos 5 6}{{pos 1 2}", None), "{b}é{{pos 1 2}");
         assert_eq!(with("é", None), "é");
+    }
+
+    #[test]
+    fn cuts_between_two_words() {
+        let cut = |text, share| Words::cut(text, share);
+        assert_eq!(cut("un deux trois quatre", 0.5), ["un deux", "trois quatre"]);
+        assert_eq!(cut("un deux trois quatre", 0.01), ["un", "deux trois quatre"]);
+        assert_eq!(cut("un deux trois quatre", 0.99), ["un deux trois", "quatre"]);
+        assert_eq!(cut("un deux\ntrois quatre", 0.5), ["un deux", "trois quatre"]);
+        assert_eq!(cut("mot", 0.5), ["mot", ""], "a word stays whole");
+        assert_eq!(cut("", 0.5), ["", ""]);
+        assert_eq!(cut("未来ガジェット", 0.5), ["未来ガ", "ジェット"]);
+    }
+
+    #[test]
+    fn a_cut_closes_what_is_open() {
+        let cut = |text| Words::cut(text, 0.5);
+        assert_eq!(cut("{b}un deux{/b}"), ["{b}un{/b}", "{b}deux{/b}"]);
+        assert_eq!(cut("{color #ff0000}{i}un deux"), ["{color #ff0000}{i}un{/i}{/color}", "{color #ff0000}{i}deux"]);
+        assert_eq!(cut("{b}un{/b} deux"), ["{b}un{/b}", "deux"]);
+        assert_eq!(cut("{b}un {/b}deux"), ["{b}un{/b}", "deux"], "nothing is opened for nothing");
+        assert_eq!(cut("un {b}deux{/b}"), ["un", "{b}deux{/b}"]);
+        assert_eq!(cut("{pos 1 2}{box #ffffff}un deux"), ["{pos 1 2}{box #ffffff}un", "{pos 1 2}{box #ffffff}deux"]);
+        assert_eq!(cut("un deux{rot 12}"), ["{rot 12}un", "{rot 12}deux"]);
+        assert_eq!(
+            cut("{{un {size 30}de{color #000000}ux tr{/size}ois"),
+            ["{{un {size 30}de{color #000000}ux{/color}{/size}", "{size 30}{color #000000}tr{/size}ois"]
+        );
+        for text in ["{b}un deux{/b}", "a {size 30}b {i}c d e", "{pos 1 2}{color #ff0000}un {b}deux{/b} trois"] {
+            for share in 1..10 {
+                let [first, second] = Words::cut(text, f64::from(share) / 10.0).map(|text| Words::read(&text));
+                assert!(first.1.is_empty() && second.1.is_empty());
+                let shown = |words: &Words| -> Vec<_> {
+                    words.letters.iter().copied().filter(|(c, _)| !c.is_whitespace()).collect()
+                };
+                assert_eq!([shown(&first.0), shown(&second.0)].concat(), shown(&Words::read(text).0), "{text}");
+                assert_eq!((first.0.pos, second.0.pos), (Words::read(text).0.pos, Words::read(text).0.pos));
+            }
+        }
     }
 }

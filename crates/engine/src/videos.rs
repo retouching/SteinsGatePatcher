@@ -268,6 +268,14 @@ impl Video {
         self.entries.insert(to, entry);
     }
 
+    /// Cuts a line in two at a moment when it shows. The second one comes just after the first.
+    pub fn cut(&mut self, number: usize, at: Time) -> bool {
+        let Some([first, second]) = self.line(number).cut(at) else { return false };
+        self.set(number, first);
+        self.insert(number + 1, second);
+        true
+    }
+
     /// Everything that someone has to look at, with the number of the line where it is. `end` is the length of the
     /// video, when it is known. The rows are those of the file as it was read.
     pub fn problems(&self, end: Option<Time>) -> Vec<(Option<usize>, Problem)> {
@@ -417,9 +425,10 @@ mod tests {
         for (from, number) in [(5.0, 0), (1.0, 0), (3.0, 1), (3.0, 2)] {
             assert_eq!(video.add(line(from, from + 2.0, "One two")), number);
         }
+        assert!(video.cut(1, seconds(4.0)) && !video.cut(1, seconds(4.0)));
         let texts: Vec<_> = video.lines().map(|line| (line.from, line.text.as_str())).collect();
-        let [one, three, five] = [1.0, 3.0, 5.0].map(seconds);
-        assert_eq!(texts, [(one, "One two"), (three, "One two"), (three, "One two"), (five, "One two")]);
+        let [one, three, four, five] = [1.0, 3.0, 4.0, 5.0].map(seconds);
+        assert_eq!(texts, [(one, "One two"), (three, "One"), (four, "two"), (three, "One two"), (five, "One two")]);
     }
 
     #[test]

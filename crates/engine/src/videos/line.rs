@@ -290,6 +290,44 @@ impl Key {
         }
     }
 
+    /// What the keys have at a time, among what is wanted. `is_wanted` gets the keys before and after it.
+    fn all_at(keys: &[Self], at: Time, is_wanted: impl Fn(Option<&Self>, Option<&Self>) -> bool) -> Self {
+        /// One of the values, if it is wanted.
+        fn one<T: Mix>(
+            (keys, at): (&[Key], Time),
+            is_wanted: &impl Fn(Option<&Key>, Option<&Key>) -> bool,
+            get: impl Fn(&Key) -> Option<T>,
+        ) -> Option<T> {
+            let [before, after] = Key::find(keys, at, &get).map(|found| found.map(|(key, _)| key));
+            is_wanted(before, after).then(|| Key::value(keys, at, get)).flatten()
+        }
+        let (keys_at, wanted) = ((keys, at), &is_wanted);
+        let mut numbers: Vec<_> = keys.iter().flat_map(|key| &key.shapes).map(|shape| shape.number).collect();
+        numbers.sort_unstable();
+        numbers.dedup();
+        let shape = |number: usize| ShapeKey {
+            number,
+            at: one(keys_at, wanted, |key| key.shape(number)?.at),
+            size: one(keys_at, wanted, |key| key.shape(number)?.size),
+            points: one(keys_at, wanted, |key| key.shape(number)?.points.clone()),
+            width: one(keys_at, wanted, |key| key.shape(number)?.width),
+            turn: one(keys_at, wanted, |key| key.shape(number)?.turn),
+            opacity: one(keys_at, wanted, |key| key.shape(number)?.opacity),
+            color: one(keys_at, wanted, |key| key.shape(number)?.color),
+        };
+        Self {
+            at,
+            hold: false,
+            opacity: one(keys_at, wanted, |key| key.opacity),
+            bounds: one(keys_at, wanted, |key| key.bounds),
+            pos: one(keys_at, wanted, |key| key.pos),
+            size: one(keys_at, wanted, |key| key.size),
+            turn: one(keys_at, wanted, |key| key.turn),
+            blur: one(keys_at, wanted, |key| key.blur),
+            shapes: numbers.into_iter().map(shape).filter(|shape| !shape.is_empty()).collect(),
+        }
+    }
+
     fn shape(&self, number: usize) -> Option<&ShapeKey> {
         self.shapes.iter().find(|shape| shape.number == number)
     }
@@ -368,6 +406,10 @@ impl ShapeKey {
             opacity.is_some(),
             color.is_some(),
         ]
+    }
+
+    fn is_empty(&self) -> bool {
+        !self.has().contains(&true)
     }
 
     /// Puts what changes in a shape. A form does not have everything.
@@ -602,6 +644,40 @@ impl Line {
             checked.unwrap_or_else(|mistake| wrong("key", number, mistake));
         }
     }
+
+    /// Two lines that show the same thing as this one, each on its side of a moment. The words are shared between them.
+    pub fn cut(&self, at: Time) -> Option<[Self; 2]> {
+        if at <= self.from || !self.shows_at(at) {
+            return None;
+        }
+        let share = share(self.from, self.to, at);
+        let [mut first, mut second] = Words::cut(&self.text, share).map(|text| Self { text, ..self.clone() });
+        (first.to, second.from) = (at, at);
+        let [start, end] = self.turn();
+        if start != end {
+            let middle = start.mix(&end, share);
+            first.set_turn([start, middle]);
+            second.set_turn([middle, end]);
+        }
+        (first.fade[1], second.fade[0]) = (Time::default(), Time::default());
+
+        let last = Time(at.0 - 1);
+        first.keys.retain(|key| key.at < last);
+        first.keys.push(Key::all_at(&self.keys, last, |before, after| {
+            after.is_some() || before.is_some_and(|before| before.at == last)
+        }));
+        // What is held stays so, and the rest goes on to the next keys.
+        let there = [false, true].map(|hold| Key {
+            hold,
+            ..Key::all_at(&self.keys, at, |before, _| before.is_some_and(|before| before.hold == hold))
+        });
+        second.keys.retain(|key| key.at > at);
+        second.keys.splice(..0, there);
+        for line in [&mut first, &mut second] {
+            line.keys.retain(|key| !key.is_empty());
+        }
+        Some([first.tidy(), second.tidy()])
+    }
 }
 
 impl Surface {
@@ -809,5 +885,70 @@ mod tests {
         line.set_pos(None);
         line.set_turn([0.0; 2]);
         assert_eq!(line.text, "{b}a");
+    }
+
+    #[test]
+    fn cuts_a_line_in_two() {
+        let whole = Line {
+            fade: [seconds(0.5), seconds(0.25)],
+            shapes: vec![rect()],
+            only: vec![Edition::Japanese],
+            ..line("{rot 0 40}{b}un deux trois quatre")
+        };
+        let [first, second] = whole.cut(seconds(2.0)).unwrap();
+        assert_eq!([(first.from, first.to), (second.from, second.to)], {
+            [(seconds(1.0), seconds(2.0)), (seconds(2.0), seconds(5.0))]
+        });
+        assert_eq!((first.text.as_str(), second.text.as_str()), {
+            ("{rot 0 10}{b}un deux{/b}", "{rot 10 40}{b}trois quatre")
+        });
+        assert_eq!([first.fade, second.fade], [[seconds(0.5), Time::default()], [Time::default(), seconds(0.25)]]);
+        assert!([&first, &second].iter().all(|line| line.shapes == whole.shapes && line.only == whole.only));
+        for at in [0.5, 1.0, 5.0, 6.0] {
+            assert_eq!(whole.cut(seconds(at)), None);
+        }
+    }
+
+    #[test]
+    fn a_cut_changes_nothing_in_the_keys() {
+        let key = |at: f64, opacity: Option<f64>, size: Option<f64>, hold: bool| Key {
+            at: seconds(at),
+            opacity,
+            size,
+            hold,
+            ..Key::default()
+        };
+        let whole = Line {
+            shapes: vec![rect()],
+            keys: vec![
+                key(1.5, Some(0.0), None, false),
+                key(2.0, None, Some(40.0), true),
+                Key {
+                    shapes: vec![ShapeKey { opacity: Some(0.5), ..ShapeKey::default() }],
+                    ..key(2.5, None, None, false)
+                },
+                key(3.5, Some(1.0), Some(80.0), false),
+                key(4.5, Some(0.5), None, false),
+            ],
+            ..line("a b")
+        };
+        for cut in [1.2, 1.5, 2.0, 2.001, 3.0, 3.5, 4.0, 4.999] {
+            let halves = whole.cut(seconds(cut)).unwrap();
+            assert!(halves.iter().all(Line::is_right), "{cut} {:?}", halves.each_ref().map(mistakes));
+            for at in (1000..5000).step_by(7).map(Time) {
+                let half = &halves[usize::from(at >= seconds(cut))];
+                let see = |line: &Line| {
+                    let keys = &line.keys;
+                    let values = [Key::value(keys, at, |key| key.opacity), Key::value(keys, at, |key| key.size)];
+                    [values[0].unwrap(), values[1].unwrap() / 100.0, line.shape_at(0, at).opacity]
+                };
+                let (before, after) = (see(&whole), see(half));
+                // Values are rounded in a file.
+                assert!(
+                    before.iter().zip(after).all(|(a, b)| (a - b).abs() < 2e-3),
+                    "{cut} {at:?} {before:?} {after:?}"
+                );
+            }
+        }
     }
 }
