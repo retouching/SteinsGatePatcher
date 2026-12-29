@@ -1,9 +1,11 @@
 //! The line of a video that is open: when it shows, what it says, and what can be done with it.
 
+use std::ops::Range;
+
 use eframe::egui::text::{CCursor, CCursorRange, LayoutJob, TextFormat};
 use eframe::egui::{
-    Area, Frame, Id, InputState, Key, KeyboardShortcut, Label, Margin, Modifiers, Order, Popup, Rect, RectAlign,
-    RichText, TextBuffer, TextEdit, Ui, vec2,
+    Area, Color32, Frame, Id, InputState, Key, KeyboardShortcut, Label, Margin, Modifiers, Order, Popup, Rect,
+    RectAlign, RichText, TextBuffer, TextEdit, Ui, vec2,
 };
 use sgp_engine::videos::{Line, Time};
 use sgp_engine::{Edition, ProblemKind, videos::Mistake};
@@ -11,6 +13,7 @@ use sgp_engine::{Edition, ProblemKind, videos::Mistake};
 use super::Unit;
 use super::bar::{Row, at};
 use super::lines::what_it_says;
+use super::panel::{Asked, forget, value};
 use super::reel::{About, Side};
 use crate::button::{self, Button};
 use crate::studio::sets::warning;
@@ -147,35 +150,13 @@ impl View<'_> {
             Side::Start => (t.line_start(), t.line_start_help()),
             Side::End => (t.line_end(), t.line_end_help()),
         };
-        let id = moment_id(side);
-        let written = id.with("written");
-        let shown = self.shown(side);
-        let has_keyboard = ui.memory(|memory| memory.has_focus(id));
-        if has_keyboard && self.studio.videos.current().facts.is_some() {
-            let pressed = |modifiers, key| ui.input_mut(|input| input.count_and_consume_key(modifiers, key)) as i32;
-            // With Shift first: the other one takes them too.
-            let far = pressed(Modifiers::SHIFT, Key::ArrowUp) - pressed(Modifiers::SHIFT, Key::ArrowDown);
-            let near = pressed(Modifiers::NONE, Key::ArrowUp) - pressed(Modifiers::NONE, Key::ArrowDown);
-            self.nudge(ui, side, 10 * far + near);
-        }
-        let kept = ui.data(|data| data.get_temp::<String>(written)).filter(|_| has_keyboard);
-        let mut text = kept.unwrap_or_else(|| self.shown(side));
-        let edit = widgets::line_edit(&mut text, "").id(id).return_key(None);
-        let field = widgets::write_line(ui, area, (10, 4), false, edit).accessible_name(name);
-        ui.ctx().accesskit_node_builder(field.id, |node| node.set_description(help));
-        if field.changed() {
-            ui.data_mut(|data| data.insert_temp(written, text.clone()));
-        }
-        let is_entered = field.has_focus() && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
-        let is_left = field.lost_focus() && !ui.input(|input| input.key_pressed(Key::Escape));
-        if is_entered || field.lost_focus() {
-            ui.data_mut(|data| data.remove::<String>(written));
-        }
-        if (is_entered || is_left) && text != shown {
-            self.write_moment(side, &text);
+        let (field, asked) = value(ui, area, moment_id(side), [name, help], &self.shown(side));
+        match asked {
+            Some(Asked::Written(text)) => self.write_moment(side, &text),
+            Some(Asked::Moved(by)) => self.nudge(side, by),
+            None => {}
         }
         self.under_a_moment(ui, area, side, field.has_focus());
-        field.on_hover_text(help);
     }
 
     /// When the line starts, or its last image when it ends.
@@ -201,7 +182,7 @@ impl View<'_> {
     }
 
     /// Moves the start or the end of the line by so many images.
-    fn nudge(&mut self, ui: &Ui, side: Side, by: i32) {
+    fn nudge(&mut self, side: Side, by: i32) {
         let videos = &self.studio.videos;
         let (Some(facts), Some(line), true) = (videos.current().facts, videos.current().current_line(), by != 0) else {
             return;
@@ -211,7 +192,6 @@ impl View<'_> {
             Side::End => line.to.first_image(facts.rate).saturating_sub(1),
         };
         self.studio.set_side_on(side, image.saturating_add_signed(by), About::Typing("moment"));
-        ui.data_mut(|data| data.remove::<String>(moment_id(side).with("written")));
     }
 
     /// Under a moment that someone is on, what the mouse can do with it. The keyboard has keys for all of this.
@@ -245,22 +225,28 @@ impl View<'_> {
         if is_held {
             ui.memory_mut(|memory| memory.request_focus(moment_id(side)));
         }
-        self.nudge(ui, side, by);
+        self.nudge(side, by);
         if is_here {
             self.studio.set_side_here(side);
-            ui.data_mut(|data| data.remove::<String>(moment_id(side).with("written")));
+        }
+        if is_here || by != 0 {
+            forget(ui, moment_id(side));
         }
     }
 
     /// The words of the line, with their tags.
     fn line_text(&mut self, ui: &mut Ui, area: Rect, is_wrong: bool) {
         let t = self.t;
-        let Some(line) = self.studio.videos.current().current_line() else { return };
+        let reel = self.studio.videos.current();
+        let Some((number, line)) = reel.current().zip(reel.current_line()) else { return };
         let mut text = line.text.clone();
         let id = text_id();
         theme::well(ui.painter(), area);
+        // egui shows them to someone who is in the text, and forgets them after.
+        let has_keyboard = ui.memory(|memory| memory.has_focus(id));
+        let chosen = if has_keyboard { 0..0 } else { self.chosen_words(line) };
         let mut lay = |ui: &Ui, text: &dyn TextBuffer, width: f32| {
-            let mut job = with_tags(text.as_str());
+            let mut job = with_tags(text.as_str(), &chosen, ui.visuals().selection.bg_fill);
             job.wrap.max_width = width;
             ui.painter().layout_job(job)
         };
@@ -281,6 +267,15 @@ impl View<'_> {
             state.cursor.set_char_range(Some(CCursorRange::one(CCursor::new(text.chars().count()))));
             state.store(ui.ctx(), id);
         }
+        if field.has_focus() {
+            let state = TextEdit::load_state(ui.ctx(), id).and_then(|state| state.cursor.char_range());
+            let place = |letter| text.char_indices().nth(letter).map_or(text.len(), |(place, _)| place);
+            let part = state.map_or(0..0, |range| {
+                let range = range.as_sorted_char_range();
+                place(range.start.into())..place(range.end.into())
+            });
+            self.studio.videos.words = (number, part);
+        }
         if field.changed() {
             let text = text.replace('\r', "");
             self.studio.change_lines(About::Typing("text"), |reel| reel.edit(|line| line.text = text));
@@ -295,7 +290,7 @@ impl View<'_> {
         }
     }
 
-    /// Whether the line can show. The line ends with the way to the next one.
+    /// How the line looks, where it is and whether it can show. It ends with the way to the next one.
     fn line_foot(&mut self, ui: &mut Ui, area: Rect) {
         let t = self.t;
         let reel = self.studio.videos.current();
@@ -305,6 +300,18 @@ impl View<'_> {
         let (rest, end) = area.split_left_right_at_x(area.right() - next.width(ui));
         let review = widgets::width_of_a_switch(ui, t.to_review());
         let place = Rect::from_min_max(rest.right_top() - vec2(APART + review, 0.0), rest.max - vec2(APART, 0.0));
+        // Their words leave when they have no room.
+        let named = [(t.style(), t.style_help(), Icon::Letters), (t.place(), t.place_help(), Icon::Move)];
+        let long = named.map(|(name, help, icon)| Button::new(name).with(icon).help(help));
+        let has_room =
+            long.iter().map(|button| button.width(ui) + GAP).sum::<f32>() + APART <= place.left() - rest.left();
+        let short = |number: usize| Button::icon(named[number].2, named[number].0).help(named[number].1);
+        let [style, position] = [0, 1].map(|number| if has_room { long[number] } else { short(number) });
+        let mut left = Row(rest);
+        let area = left.take(style.width(ui));
+        self.opens(ui, area, (t.style(), style), Self::style);
+        let area = left.take(position.width(ui));
+        self.opens(ui, area, (t.place(), position), Self::place);
         let switch = at(ui, place, "review", |ui| {
             ui.with_layout(eframe::egui::Layout::left_to_right(eframe::egui::Align::Center), |ui| {
                 widgets::switch(ui, true, t.to_review(), is_to_review)
@@ -383,20 +390,25 @@ impl View<'_> {
     }
 }
 
-/// The words of a line and its tags. Those that the game does not know are red.
-fn with_tags(text: &str) -> LayoutJob {
+/// The words of a line and its tags. Those that the game does not know are red, and a part of the text can be lit.
+fn with_tags(text: &str, lit: &Range<usize>, light: Color32) -> LayoutJob {
     let mut job = LayoutJob::default();
-    let mut write = |part: &str, color| {
-        let format = TextFormat::simple(writing_font(), color);
-        job.append(part, 0.0, TextFormat { line_height: Some(LINE), ..format });
+    let mut write = |part: Range<usize>, color| {
+        let [start, end] = [lit.start, lit.end].map(|place| place.clamp(part.start, part.end));
+        for (part, background) in
+            [(part.start..start, Color32::TRANSPARENT), (start..end, light), (end..part.end, Color32::TRANSPARENT)]
+        {
+            let format = TextFormat::simple(writing_font(), color);
+            job.append(&text[part], 0.0, TextFormat { line_height: Some(LINE), background, ..format });
+        }
     };
     let mut end = 0;
     for (tag, is_right) in Line::tags(text) {
-        write(&text[end..tag.start], theme::TEXT);
-        write(&text[tag.clone()], if is_right { theme::FAINT } else { theme::BAD });
+        write(end..tag.start, theme::TEXT);
+        write(tag.clone(), if is_right { theme::FAINT } else { theme::BAD });
         end = tag.end;
     }
-    write(&text[end..], theme::TEXT);
+    write(end..text.len(), theme::TEXT);
     job
 }
 

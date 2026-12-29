@@ -851,6 +851,10 @@ pub enum Icon {
     Again,
     /// From a moment to another one.
     To,
+    /// How the letters look.
+    Letters,
+    /// Goes anywhere.
+    Move,
 }
 
 impl Icon {
@@ -987,6 +991,20 @@ impl Icon {
             Self::To => {
                 line(&[(-6.0, 0.0), (6.0, 0.0)]);
                 line(&[(1.5, -4.0), (6.0, 0.0), (1.5, 4.0)]);
+            }
+            Self::Letters => {
+                line(&[(-7.0, 5.0), (-3.3, -5.0), (0.4, 5.0)]);
+                line(&[(-5.6, 1.5), (-1.0, 1.5)]);
+                painter.circle_stroke(at(4.3, 2.3), 2.7, stroke);
+                line(&[(7.0, -0.8), (7.0, 5.0)]);
+            }
+            Self::Move => {
+                line(&[(-6.0, 0.0), (6.0, 0.0)]);
+                line(&[(0.0, -6.0), (0.0, 6.0)]);
+                for (x, y) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+                    let side = |by: f32| (4.4 * x - by * y, 4.4 * y + by * x);
+                    line(&[side(-2.2), (6.8 * x, 6.8 * y), side(2.2)]);
+                }
             }
             Self::Enlarge => {
                 for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {

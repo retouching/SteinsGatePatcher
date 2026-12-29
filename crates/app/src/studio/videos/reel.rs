@@ -25,6 +25,8 @@ pub enum About {
     Alone,
     /// Until someone stops for a moment.
     Typing(&'static str),
+    /// As long as the mouse holds something.
+    Held(&'static str),
 }
 
 pub struct Reel {
@@ -152,9 +154,25 @@ impl Reel {
 
     /// The line that comes after the one that is open, or before it.
     pub fn next(&self, is_forward: bool) -> Option<usize> {
+        let current = self.current?;
+        if !is_forward {
+            return self.before(current);
+        }
         let order = self.order();
-        let at = order.iter().position(|&line| Some(line) == self.current)?;
-        order.get(if is_forward { at + 1 } else { at.checked_sub(1)? }).copied()
+        let at = order.iter().position(|&line| line == current)?;
+        order.get(at + 1).copied()
+    }
+
+    /// The line that comes before another one.
+    pub fn before(&self, line: usize) -> Option<usize> {
+        let order = self.order();
+        let at = order.iter().position(|&other| other == line)?;
+        order.get(at.checked_sub(1)?).copied()
+    }
+
+    /// What changes now is not undone with what changed until now.
+    pub fn settle(&mut self) {
+        self.last = None;
     }
 
     /// Changes the lines, and keeps what they were to go back to it. Says whether something is not the same.
@@ -167,6 +185,7 @@ impl Reel {
         }
         let is_the_same = match (about, last) {
             (About::Typing(_), Some((last, at))) => last == about && now < at + PAUSE,
+            (About::Held(_), Some((last, _))) => last == about,
             _ => false,
         };
         if !is_the_same {

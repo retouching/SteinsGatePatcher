@@ -8,7 +8,7 @@ use super::*;
 use crate::language::TEXTS;
 
 /// Whether a box stands over the page for a while: a menu, or the message of the studio.
-fn is_in_front(front: &RectShape) -> bool {
+pub fn is_in_front(front: &RectShape) -> bool {
     front.corner_radius == CornerRadius::same(11) && [theme::CASE_TOP, theme::BAD_BACK].contains(&front.fill)
 }
 

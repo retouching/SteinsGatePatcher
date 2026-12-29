@@ -176,9 +176,20 @@ impl View<'_> {
         // A button that the keyboard is on takes the space for itself.
         let on = ui.memory(eframe::egui::Memory::focused).filter(|_| theme::is_the_keyboard_used(ui.ctx()));
         let is_free = !is_writing && on.is_none_or(|on| free_places().contains(&on));
+        self.keys_of_the_playback(ui);
+        if is_free && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Space)) {
+            self.studio.videos.play_or_pause();
+        }
+        if !self.studio.videos.is_choosing {
+            self.line_shortcuts(ui);
+        }
+    }
+
+    /// Those that nothing else takes.
+    pub(super) fn keys_of_the_playback(&mut self, ui: &Ui) {
         let videos = &mut self.studio.videos;
         let pressed = |modifiers, key| ui.input_mut(|input| input.consume_key(modifiers, key));
-        if pressed(Modifiers::COMMAND, Key::Space) || is_free && pressed(Modifiers::NONE, Key::Space) {
+        if pressed(Modifiers::COMMAND, Key::Space) {
             videos.play_or_pause();
         }
         for (key, by) in [(Key::ArrowLeft, -1), (Key::ArrowRight, 1)] {
@@ -187,9 +198,6 @@ impl View<'_> {
             } else if pressed(Modifiers::ALT, key) {
                 videos.step_images(by);
             }
-        }
-        if !videos.is_choosing {
-            self.line_shortcuts(ui);
         }
     }
 
@@ -215,12 +223,6 @@ impl View<'_> {
             studio.play_line();
         }
         studio.mark_line(ui.input(|input| input.key_down(Key::F7)));
-        // With Shift first: the other one takes them too.
-        if pressed(ctrl | Modifiers::SHIFT, Key::Z) || pressed(ctrl, Key::Y) {
-            studio.go_through_changes(false);
-        } else if pressed(ctrl, Key::Z) {
-            studio.go_through_changes(true);
-        }
         if pressed(ctrl, Key::D) {
             studio.duplicate_line();
         }
@@ -233,6 +235,18 @@ impl View<'_> {
         if pressed(ctrl, Key::Enter) {
             studio.accept_lines();
             self.step_line(ui, true);
+        }
+        self.keys_of_the_changes(ui);
+    }
+
+    /// Undoes the last change of the lines, or does it again.
+    pub(super) fn keys_of_the_changes(&mut self, ui: &Ui) {
+        let pressed = |modifiers, key| ui.input_mut(|input| input.consume_key(modifiers, key));
+        // With Shift first: the other one takes them too.
+        if pressed(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z) || pressed(Modifiers::COMMAND, Key::Y) {
+            self.studio.go_through_changes(false);
+        } else if pressed(Modifiers::COMMAND, Key::Z) {
+            self.studio.go_through_changes(true);
         }
     }
 }
@@ -259,8 +273,8 @@ impl Row {
 }
 
 /// What the keyboard can be on without a use for the space.
-fn free_places() -> [Id; 3] {
-    [rail_id(), Id::unique("videos"), super::lines::list_id()]
+fn free_places() -> [Id; 4] {
+    [rail_id(), Id::unique("videos"), super::lines::list_id(), super::screen::screen_id()]
 }
 
 pub(super) fn rail_id() -> Id {

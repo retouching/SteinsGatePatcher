@@ -6,7 +6,7 @@ use eframe::egui::emath::GuiRounding;
 use eframe::egui::{Color32, Label, Pos2, Rect, Stroke, StrokeKind, TextureId, Ui, pos2, vec2};
 use eframe::epaint::RectShape;
 
-use super::line;
+use super::{Told, line};
 use crate::button;
 use crate::studio::view::{BEZEL, View};
 use crate::theme;
@@ -31,7 +31,7 @@ impl View<'_> {
         let under = button::HEIGHT + GAP + if note.is_some() { NOTE } else { 0.0 };
         let screen = area.with_max_y((area.bottom() - under).round());
         self.film(ui, screen);
-        self.removal(ui, screen);
+        self.news(ui, screen);
         if let Some(note) = note {
             let middle = screen.left_bottom() + vec2(8.0, (GAP + NOTE) / 2.0);
             Icon::Warning.paint(ui.painter(), middle, theme::SOFT);
@@ -47,13 +47,16 @@ impl View<'_> {
         self.messages(ui, screen.shrink(BEZEL + GAP));
     }
 
-    /// Tells for a while that some lines have just left, over the top of the picture.
-    fn removal(&self, ui: &Ui, screen: Rect) {
+    /// Tells for a while what has just happened, over the top of the picture.
+    fn news(&self, ui: &Ui, screen: Rect) {
         const WHILE: f64 = 2.6;
-        let removed = self.studio.videos.removed;
-        let left = removed.map_or(0.0, |(_, at)| at + WHILE - ui.input(|input| input.time));
-        let words = removed.filter(|_| left > 0.0).map(|(count, _)| self.t.removed_lines(count));
-        widgets::announce(ui, "removed lines", words.as_deref().unwrap_or_default(), false);
+        let told = self.studio.videos.told;
+        let left = told.map_or(0.0, |(_, at)| at + WHILE - ui.input(|input| input.time));
+        let words = told.filter(|_| left > 0.0).map(|(told, _)| match told {
+            Told::Removed(count) => self.t.removed_lines(count),
+            Told::Place(place) => self.t.new_place(&self.t.coordinates(place)),
+        });
+        widgets::announce(ui, "news of the lines", words.as_deref().unwrap_or_default(), false);
         let Some(words) = words else { return };
         ui.ctx().request_repaint_after(Duration::from_secs_f64(left));
         let words = widgets::lines_of(ui, theme::small(words).color(theme::TEXT), screen.width() - 60.0, 2);
@@ -110,5 +113,6 @@ impl View<'_> {
         if booth.player.is_playing() {
             ctx.request_repaint();
         }
+        self.words_of_the_screen(ui, inner);
     }
 }

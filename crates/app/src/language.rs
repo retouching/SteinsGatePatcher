@@ -294,6 +294,42 @@ texts! {
     undo: "Undo", "Annuler";
     redo: "Redo", "Rétablir";
     speed: "Speed", "Vitesse";
+    style: "Style", "Style";
+    style_help: "Of the words that are chosen in the text, or of all of them.",
+        "Des mots choisis dans le texte, ou de tout le texte.";
+    size_of_the_letters: "Size", "Taille";
+    color: "Color", "Couleur";
+    edge: "Outline", "Contour";
+    background: "Background", "Fond";
+    letters: "Letters", "Lettres";
+    bold: "Bold", "Gras";
+    italic: "Italic", "Italique";
+    fade_in: "Fade in", "Fondu d’entrée";
+    fade_out: "Fade out", "Fondu de sortie";
+    fade_the_box: "Fade the background too", "Fondre aussi le fond";
+    only_the_chosen_words: "Size, color, bold and italic are for the words that are chosen in the text.",
+        "Taille, couleur, gras et italique vont aux mots choisis dans le texte.";
+    black: "Black", "Noir";
+    white: "White", "Blanc";
+    none: "None", "Aucun";
+    place: "Place", "Place";
+    place_help: "Where the text is on the screen, and how it leans.",
+        "Où est le texte sur l’écran, et comment il penche.";
+    like_the_line_before: "Same as the line before", "Comme la ligne d’avant";
+    first_line: "This is the first line.", "C’est la première ligne.";
+    same_place: "The line is already at the same place.", "La ligne est déjà à la même place.";
+    place_for_all: "Use for the whole video", "Prendre pour toute la vidéo";
+    place_for_all_help: "The lines without a {pos} tag all go there.", "Les lignes sans balise {pos} y vont toutes.";
+    already_there: "The line is already at the usual place of the video.",
+        "La ligne est déjà à la place habituelle de la vidéo.";
+    angle: "Angle", "Angle";
+    first_angle: "Angle at the start", "Angle au début";
+    first_angle_help: "↑ ↓: 1 degree\nWith Shift: 10", "↑ ↓\u{a0}: 1 degré\nAvec Maj\u{a0}: 10";
+    last_angle: "Angle at the end", "Angle à la fin";
+    last_angle_help: "If it is not the same, the text turns during the line.",
+        "S’il est différent, le texte tourne pendant la ligne.";
+    words_on_the_screen: "Text on the screen", "Texte à l’écran";
+    words_on_the_screen_help: "Arrows: 1 pixel. With Shift: 10.", "Flèches\u{a0}: 1 pixel. Avec Maj\u{a0}: 10.";
     nothing_replaced: "No picture is replaced yet.", "Aucune image n’est encore remplacée.";
     is_replaced: "Replaced", "Remplacée";
     is_ignored: "Ignored", "Ignorée";
@@ -855,7 +891,85 @@ impl Language {
 
     /// How fast a video plays.
     pub fn speed_of(self, speed: f64) -> String {
-        format!("{speed}×").replace('.', &self.point().to_string())
+        self.decimal(speed) + "×"
+    }
+
+    pub fn decimal(self, value: f64) -> String {
+        value.to_string().replace('.', &self.point().to_string())
+    }
+
+    /// The number that someone has written.
+    pub fn read_number(self, text: &str) -> Option<f64> {
+        text.trim().replace(',', ".").parse().ok().filter(|value: &f64| value.is_finite())
+    }
+
+    pub fn degrees(self, angle: f64) -> String {
+        self.decimal(angle) + "°"
+    }
+
+    /// A place on the screen of the game, in pixels.
+    pub fn coordinates(self, [x, y]: [f64; 2]) -> String {
+        format!("{x:.0}, {y:.0}")
+    }
+
+    pub fn place_or_drag(self, place: &str) -> String {
+        match self {
+            English => format!("{place} · or drag the text"),
+            French => format!("{place} · ou faites glisser le texte"),
+        }
+    }
+
+    /// The usual place of the lines of a video has changed.
+    pub fn new_place(self, place: &str) -> String {
+        match self {
+            English => format!("The lines without {{pos}} now go to {place}."),
+            French => format!("Les lignes sans {{pos}} vont maintenant à {place}."),
+        }
+    }
+
+    /// Nine places on the screen, from the top left to the bottom right.
+    pub fn places(self) -> [&'static str; 9] {
+        match self {
+            English => [
+                "Top left",
+                "Top center",
+                "Top right",
+                "Left",
+                "Center",
+                "Right",
+                "Bottom left",
+                "Bottom center",
+                "Bottom right",
+            ],
+            French => [
+                "En haut à gauche",
+                "En haut, au milieu",
+                "En haut à droite",
+                "À gauche",
+                "Au centre",
+                "À droite",
+                "En bas à gauche",
+                "En bas, au milieu",
+                "En bas à droite",
+            ],
+        }
+    }
+
+    /// One of the colors that are offered, or how it is written.
+    pub fn name_of_a_color(self, color: videos::Color) -> String {
+        let named = match color.0 {
+            [0, 0, 0, 255] => [self.black(); 2],
+            [255, 255, 255, 255] => [self.white(); 2],
+            [255, 210, 74, 255] => ["Yellow", "Jaune"],
+            [255, 122, 26, 255] => ["Orange", "Orange"],
+            [216, 24, 24, 255] => ["Red", "Rouge"],
+            [106, 200, 255, 255] => ["Light blue", "Bleu clair"],
+            [143, 224, 138, 255] => ["Green", "Vert"],
+            [27, 21, 17, 255] => ["Dark brown", "Brun foncé"],
+            [43, 79, 168, 255] => ["Blue", "Bleu"],
+            _ => return color.to_string(),
+        };
+        named[usize::from(self == French)].to_owned()
     }
 
     /// Why a video cannot be shown, in a word.

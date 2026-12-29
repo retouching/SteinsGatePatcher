@@ -515,3 +515,201 @@ fn lines_that_cannot_be_saved_stay() {
     assert!(studio(&window).is_saved());
     assert_eq!(lines(&window), ["0:00.00, Tuturu!"]);
 }
+
+/// The text of a line in the file, without the rest.
+fn texts(window: &mut Harness<'_, App>, bench: &Bench) -> Vec<String> {
+    let file = saved(window, bench);
+    file.lines().filter_map(|line| line.strip_prefix("text = ")).map(|text| text.trim_matches('"').to_owned()).collect()
+}
+
+/// Chooses some letters in the text of the line, with the keyboard.
+fn select(window: &mut Harness<'_, App>, start: usize, count: usize) {
+    window.get_by_role(Role::MultilineTextInput).focus();
+    window.run_steps(2);
+    press_with(window, Modifiers::COMMAND, Key::Home);
+    press(window, &vec![Key::ArrowRight; start]);
+    for _ in 0..count {
+        press_with(window, Modifiers::SHIFT, Key::ArrowRight);
+    }
+}
+
+#[test]
+fn the_words_change_how_they_look() {
+    let bench = Bench::with_videos();
+    let mut window = open_the_lines(&bench, LINES);
+    click(&mut window, "Style");
+    click(&mut window, "72");
+    click(&mut window, "Yellow");
+    click(&mut window, "Bold");
+    assert_eq!(texts(&mut window, &bench)[0], "{size 72}{color #ffd24a}{b}One");
+    click(&mut window, "54");
+    click(&mut window, "Bold");
+    let choose = |window: &mut Harness<'_, App>, group: &str, value: &str| {
+        window.get_by_role_and_label(Role::RadioGroup, group).get_by_label(value).click();
+        window.run_steps(4);
+    };
+    choose(&mut window, "Outline", "White");
+    assert_eq!(texts(&mut window, &bench)[0], "{edge #ffffff}{color #ffd24a}One");
+    choose(&mut window, "Outline", "None");
+    assert_eq!(texts(&mut window, &bench)[0], "{edge none}{color #ffd24a}One");
+    // Words in a box have no edge without being told.
+    choose(&mut window, "Background", "Blue");
+    assert_eq!(texts(&mut window, &bench)[0], "{box #2b4fa8}{color #ffd24a}One");
+    choose(&mut window, "Outline", "Black");
+    choose(&mut window, "Background", "None");
+    assert_eq!(texts(&mut window, &bench)[0], "{color #ffd24a}One");
+    press(&mut window, &[Key::Escape]);
+
+    // The panel stays there for what is undone.
+    click(&mut window, "Style");
+    press_with(&mut window, Modifiers::COMMAND, Key::Z);
+    assert_eq!(texts(&mut window, &bench)[0], "{edge #000000}{box #2b4fa8}{color #ffd24a}One");
+    window.get_by_role_and_label(Role::Slider, "Fade in").focus();
+    window.run_steps(2);
+    press(&mut window, &[Key::ArrowRight, Key::ArrowRight, Key::ArrowRight]);
+    click(&mut window, "Fade the background too");
+    let file = saved(&mut window, &bench);
+    assert!(file.contains("fade = [0.1, 0]\nfade_box = true"), "{file}");
+}
+
+#[test]
+fn a_style_goes_to_the_chosen_words() {
+    let bench = Bench::with_videos();
+    let mut window = open_the_lines(&bench, &LINES.replace("One", "One two three"));
+    select(&mut window, 4, 3);
+    click(&mut window, "Style");
+    assert_eq!(shows(&window, "Size, color, bold and italic are for the words that are chosen in the text."), 1);
+    click(&mut window, "Italic");
+    assert_eq!(texts(&mut window, &bench)[0], "One {i}two{/i} three");
+    // The same words are still chosen.
+    click(&mut window, "96");
+    assert_eq!(texts(&mut window, &bench)[0], "One {i}{size 96}two{/size}{/i} three");
+    click(&mut window, "Italic");
+    click(&mut window, "54");
+    assert_eq!(texts(&mut window, &bench)[0], "One two three");
+}
+
+#[test]
+fn a_style_goes_to_all_the_chosen_lines() {
+    let bench = Bench::with_videos();
+    let mut window = open_the_lines(&bench, LINES);
+    window.get_by_label_contains("Two").click_modifiers(Modifiers::SHIFT);
+    window.run_steps(4);
+    click(&mut window, "Style");
+    click(&mut window, "Italic");
+    assert_eq!(texts(&mut window, &bench), ["{i}One", "{i}Two"]);
+}
+
+#[test]
+fn the_words_go_to_a_place() {
+    let bench = Bench::with_videos();
+    let mut window = open_the_lines(&bench, LINES);
+    click(&mut window, "Place");
+    assert_eq!(shows(&window, "960, 1000 · or drag the text"), 1);
+    click(&mut window, "Center");
+    let text = texts(&mut window, &bench)[0].clone();
+    assert!(text.starts_with("{pos 960 5") && text.ends_with("}One"), "{text}");
+    click(&mut window, "Bottom center");
+    assert_eq!(texts(&mut window, &bench)[0], "One", "the usual place needs no tag");
+    window.get_by_role_and_label(Role::RadioGroup, "Place").focus();
+    window.run_steps(2);
+    press(&mut window, &[Key::ArrowUp, Key::ArrowUp]);
+    let top = texts(&mut window, &bench)[0].clone();
+    assert!(top.starts_with("{pos 960 1"), "{top}");
+    click(&mut window, "Use for the whole video");
+    assert!(tells(&window, "The lines without {pos} now go to 960, 1"));
+    let file = saved(&mut window, &bench);
+    assert!(file.starts_with("place = [960, 1") && file.contains("\"One\"") && file.contains("\"Two\""), "{file}");
+    press_with(&mut window, Modifiers::COMMAND, Key::Z);
+    assert_eq!(texts(&mut window, &bench), [top.as_str(), "Two"]);
+
+    write_in(&mut window, "Angle at the start", "12,5°");
+    assert_eq!(texts(&mut window, &bench)[0], format!("{{rot 12.5}}{top}"));
+    window.get_by_role_and_label(Role::TextInput, "Angle at the end").focus();
+    window.run_steps(2);
+    press_with(&mut window, Modifiers::SHIFT, Key::ArrowUp);
+    assert_eq!(texts(&mut window, &bench)[0], format!("{{rot 12.5 22.5}}{top}"));
+    press(&mut window, &[Key::Escape]);
+    press_with(&mut window, Modifiers::COMMAND, Key::ArrowDown);
+    click(&mut window, "Place");
+    click(&mut window, "Same as the line before");
+    assert_eq!(texts(&mut window, &bench)[1], top.replace("One", "Two"));
+}
+
+/// Where a place of the screen of the game is on the window.
+fn on_the_picture(window: &Harness<'_, App>, x: f32, y: f32) -> Pos2 {
+    let picture = window.get_by_label("Text on the screen").rect();
+    picture.min + vec2(x, y) * picture.width() / 1920.0
+}
+
+/// Holds what is at a place of the screen of the game, and moves it.
+fn drag(window: &mut Harness<'_, App>, from: (f32, f32), to: (f32, f32), modifiers: Modifiers) {
+    let [from, to] = [from, to].map(|(x, y)| on_the_picture(window, x, y));
+    window.hover_at(from);
+    window.run_steps(2);
+    let press = |pressed, pos| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers };
+    window.event(Event::ModifiersChanged(modifiers));
+    window.event(press(true, from));
+    window.run_steps(2);
+    window.hover_at(from.lerp(to, 0.5));
+    window.run_steps(2);
+    window.hover_at(to);
+    window.run_steps(2);
+    window.event(press(false, to));
+    window.event(Event::ModifiersChanged(Modifiers::NONE));
+    window.run_steps(4);
+}
+
+#[test]
+fn the_words_are_dragged_on_the_picture() {
+    let bench = Bench::with_videos();
+    let mut window = open_the_lines(&bench, LINES);
+    drag(&mut window, (960.0, 980.0), (560.0, 380.0), Modifiers::NONE);
+    let text = texts(&mut window, &bench)[0].clone();
+    let place: Vec<f64> =
+        text.trim_start_matches("{pos ").split(['}', ' ']).take(2).map(|side| side.parse().unwrap()).collect();
+    assert!((place[0] - 560.0).abs() < 3.0 && (place[1] - 400.0).abs() < 3.0, "{text}");
+    assert_eq!(studio(&window).videos.current().current(), Some(0));
+    // All of it is one change.
+    press_with(&mut window, Modifiers::COMMAND, Key::Z);
+    assert_eq!(texts(&mut window, &bench)[0], "One");
+    // The middle attracts it, unless Alt is down.
+    drag(&mut window, (960.0, 980.0), (966.0, 580.0), Modifiers::NONE);
+    let text = texts(&mut window, &bench)[0].clone();
+    assert!(text.starts_with("{pos 960 "), "{text}");
+    press_with(&mut window, Modifiers::COMMAND, Key::Z);
+    drag(&mut window, (960.0, 980.0), (970.0, 580.0), Modifiers::ALT);
+    let text = texts(&mut window, &bench)[0].clone();
+    assert!(!text.starts_with("{pos 960 "), "{text}");
+    press_with(&mut window, Modifiers::COMMAND, Key::Z);
+
+    // The keyboard goes by pixels.
+    window.get_by_label("Text on the screen").focus();
+    window.run_steps(2);
+    press(&mut window, &[Key::ArrowLeft, Key::ArrowUp, Key::ArrowUp]);
+    press_with(&mut window, Modifiers::SHIFT, Key::ArrowRight);
+    assert_eq!(texts(&mut window, &bench)[0], "{pos 969 998}One");
+    press_with(&mut window, Modifiers::COMMAND, Key::Z);
+    assert_eq!(texts(&mut window, &bench)[0], "{pos 959 998}One");
+    while studio(&window).videos.current().can_go(true) {
+        press_with(&mut window, Modifiers::COMMAND, Key::Z);
+    }
+    assert_eq!(texts(&mut window, &bench)[0], "One");
+    // A place without any word does nothing.
+    drag(&mut window, (300.0, 300.0), (500.0, 500.0), Modifiers::NONE);
+    assert_eq!(saved(&mut window, &bench), LINES);
+}
+
+#[test]
+fn the_handle_turns_the_words() {
+    let bench = Bench::with_videos();
+    let mut window = open_the_lines(&bench, &LINES.replace("One", "{pos 960 540}{box #000000}One"));
+    // Somewhere above the words.
+    let at = on_the_picture(&window, 960.0, 520.0);
+    window.hover_at(at);
+    window.run_steps(3);
+    let scale = 1920.0 / window.get_by_label("Text on the screen").rect().width();
+    let handle = 540.0 - 80.0 - 33.0 * scale;
+    drag(&mut window, (960.0, handle), (960.0 + 200.0, 507.0), Modifiers::NONE);
+    assert_eq!(texts(&mut window, &bench)[0], "{rot 90}{pos 960 540}{box #000000}One");
+}

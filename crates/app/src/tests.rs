@@ -1497,6 +1497,31 @@ fn pictures_of_the_studio() {
             open_a_line(window, 2);
             window.get_by_label("Autres actions sur la ligne").click();
         }),
+        scene("videos-style-fr", French, HD, |window| {
+            open_a_line(window, 2);
+            window.get_by_label("Style").click();
+        }),
+        scene("videos-style-small-en", English, vec2(640.0, 420.0), |window| {
+            open_a_line(window, 2);
+            window.get_by_label("Style").click();
+        }),
+        scene("videos-place-fr", French, HD, |window| {
+            open_a_line(window, 2);
+            window.get_by_label("Place").click();
+        }),
+        scene("videos-place-small-fr", French, vec2(640.0, 420.0), |window| {
+            open_a_line(window, 2);
+            window.get_by_label("Place").click();
+        }),
+        scene("videos-drag-fr", French, HD, |window| {
+            open_a_line(window, 2);
+            let picture = window.get_by_label("Texte à l’écran").rect();
+            let words = picture.center_bottom() - vec2(0.0, picture.height() * 0.1);
+            window.drag_at(words);
+            window.run_steps(2);
+            window.hover_at(words - vec2(60.0, 80.0));
+            window.run_steps(2);
+        }),
         scene("new-fr", French, USUAL, ask_for_a_new_translation),
         scene("new-languages-fr", French, USUAL, |window| {
             ask_for_a_new_translation(window);
@@ -1629,6 +1654,14 @@ fn visit_the_studio(window: &mut Harness<'_, App>, look: impl Fn(&mut Harness<'_
     click(window, "Versions of the game");
     look(window, "the versions of a line");
     press(window, &[Key::Escape]);
+    click(window, "Style");
+    look(window, "the style of a line");
+    press(window, &[Key::Escape]);
+    click(window, "Place");
+    look(window, "the place of a line");
+    press(window, &[Key::Escape]);
+    window.get_by_label("Text on the screen").focus();
+    look(window, "the text on the screen");
     click(window, "To review");
     window.get_by_role(Role::MultilineTextInput).focus();
     window.run_steps(2);

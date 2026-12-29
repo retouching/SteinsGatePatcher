@@ -9,9 +9,15 @@ mod lines;
 mod list;
 mod overlay;
 mod page;
+mod panel;
+mod place;
 mod reel;
 mod scout;
+mod screen;
+mod style;
 mod worker;
+
+use std::ops::Range;
 
 use eframe::egui::{Context, TextureOptions};
 use sgp_engine::videos::Time;
@@ -21,6 +27,7 @@ pub use self::booth::Booth;
 pub use self::hearing::{Chosen, Hearing};
 use self::reel::Reel;
 use self::scout::{Found, Wanted};
+use self::screen::Held;
 use self::worker::Worker;
 use super::Progress;
 
@@ -38,6 +45,15 @@ pub enum Filter {
 pub enum Unit {
     Time,
     Images,
+}
+
+/// What happened to some lines without a word on the page about it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Told {
+    /// So many of them have left.
+    Removed(usize),
+    /// The usual place of the lines of the video is another one.
+    Place([f64; 2]),
 }
 
 pub struct Videos {
@@ -59,8 +75,12 @@ pub struct Videos {
     comes: bool,
     /// When the line that someone is marking starts, as long as they hold its key.
     marked: Option<Time>,
-    /// How many lines have just left, and when.
-    removed: Option<(usize, f64)>,
+    /// What has just happened, and when.
+    told: Option<(Told, f64)>,
+    /// What the mouse moves on the picture.
+    held: Option<Held>,
+    /// The part of the text of a line that is chosen, with the number of the line.
+    words: (usize, Range<usize>),
     /// Nothing until the videos are shown.
     scout: Option<Worker<Wanted, Found>>,
     /// The video that is open, as long as the page is there.
@@ -92,7 +112,9 @@ impl Videos {
             wants_text: false,
             comes: false,
             marked: None,
-            removed: None,
+            told: None,
+            held: None,
+            words: (0, 0..0),
             scout: None,
             booth: None,
             hearing,

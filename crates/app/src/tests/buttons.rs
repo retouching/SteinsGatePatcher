@@ -17,6 +17,8 @@ pub struct Case {
     /// What shows of it.
     seen: Rect,
     pub is_main: bool,
+    /// A menu or a panel is over it.
+    is_covered: bool,
 }
 
 /// The boxes of the page, or of the dialog that covers it, and the place where they have to be.
@@ -35,6 +37,8 @@ pub fn boxes(window: &Harness<'_, App>) -> (Rect, Vec<Case>) {
         for shape in rects(&clipped.shape) {
             if shape.fill == theme::SHADE {
                 boxes.clear();
+            } else if sizes::is_in_front(shape) {
+                boxes.iter_mut().for_each(|case: &mut Case| case.is_covered |= case.rect.intersects(shape.rect));
             } else if shape.corner_radius == CornerRadius::same(widgets::DIALOG) {
                 place = place.intersect(shape.rect);
             } else if shape.corner_radius == CornerRadius::same(theme::RADIUS) {
@@ -43,7 +47,7 @@ pub fn boxes(window: &Harness<'_, App>) -> (Rect, Vec<Case>) {
                 };
                 if is_one_of(theme::BUTTON) || is_one_of(theme::MAIN_BUTTON) {
                     let (rect, is_main) = (shape.rect, is_one_of(theme::MAIN_BUTTON));
-                    boxes.push(Case { rect, seen: rect.intersect(clipped.clip_rect), is_main });
+                    boxes.push(Case { rect, seen: rect.intersect(clipped.clip_rect), is_main, is_covered: false });
                 }
             }
         }
@@ -87,6 +91,7 @@ fn assert_one_look(window: &Harness<'_, App>, name: &str) {
             |other: &Case| other.rect.y_range().contains(main.rect.center().y) && other.rect.left() > main.rect.right();
         assert!(!boxes.iter().any(is_after), "{name}: the orange button does not end its line");
     }
+    let boxes: Vec<_> = boxes.into_iter().filter(|case| !case.is_covered).collect();
     let cut = boxes.iter().find(|case| case.seen.width() < case.rect.width() - 0.5);
     assert!(cut.is_none(), "{name}: the button at {:?} has no room", cut.map(|case| case.rect));
     let seen: Vec<_> = boxes.iter().map(|case| case.seen).filter(Rect::is_positive).collect();

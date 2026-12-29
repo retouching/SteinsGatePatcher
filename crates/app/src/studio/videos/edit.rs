@@ -2,6 +2,7 @@
 
 use sgp_engine::videos::Time;
 
+use super::Told;
 use super::reel::{About, Reel, Side};
 use crate::studio::{Message, Studio};
 
@@ -14,7 +15,7 @@ impl Studio {
             return;
         }
         reel.check(&self.project);
-        videos.removed = None;
+        videos.told = None;
         videos.list();
         self.changed = Some(self.now);
     }
@@ -55,7 +56,7 @@ impl Studio {
         let mut count = 0;
         self.change_lines(About::Alone, |reel| count = reel.remove());
         if count > 0 {
-            self.videos.removed = Some((count, self.now));
+            self.videos.told = Some((Told::Removed(count), self.now));
             self.is_away = true;
         }
     }
@@ -80,7 +81,7 @@ impl Studio {
             Err(error) => return self.tell(Message::Failed(error)),
         }
         reel.check(&self.project);
-        (videos.removed, videos.comes, self.is_away) = (None, true, true);
+        (videos.told, videos.comes, self.is_away) = (None, true, true);
         videos.list();
         self.changed = Some(self.now);
     }
