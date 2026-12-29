@@ -105,6 +105,7 @@ A video has one file, `videos/<name>.toml`, for all the versions of the game. Th
 | `block` | Puts the letters next to each other, as outlines |
 | `plane` | Homographies: what turns, and what is on a surface of the video |
 | `show` | Where everything is and how it looks at a time |
+| `track` | Follows a point or a surface in the images of the video, for the `path` of a line |
 | `ink`, `draw` | Fills the outlines, blurs, and lays everything on an image |
 
 `Video::read` never fails. What it cannot read is a problem of its line, with its row, and stays in the file until someone changes this key. A region with a mistake of syntax cannot be written: `text` answers `Error::BadText`. `save` writes nothing when the file is not the one that was read.
@@ -116,6 +117,8 @@ A video has one file, `videos/<name>.toml`, for all the versions of the game. Th
 - `pieces`: the video cut where something appears, leaves, or starts to change in another way. In a piece, a part is `Still`, `Glides` when one drawing is enough, moved or more transparent, or is `Redrawn` at each step. `draw_part` makes these drawings
 
 A fade is only for the words, unless the line has `fade_box`: a box that covers something in the video must stay opaque. The words on a surface are drawn flat, blurred, then put on it. Their box stays sharp, and is wider by 1.5 times the blur. Without blur, the outlines go straight to their place on the image.
+
+`follow_point` and `follow_surface` put the image where the search starts on each of the others, as blurred as it, from a large blur to a small one, on 640 × 360 pixels. They get the images from `Images`, in gray and in an order that a video can be read in: forward from the start, then backward by groups of 64. The answer has the rows of the `path`, the quality of each image, and why the search ended on each side; `renew` puts the rows in a line, and keeps the side that was not searched when it starts again from a correction.
 
 The four pixels around a drawing have its color without any opacity. The game mixes the pixels when it enlarges an image, and the edges would get gray.
 
