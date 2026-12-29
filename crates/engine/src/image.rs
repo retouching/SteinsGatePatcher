@@ -2,7 +2,7 @@
 
 use std::convert::Infallible;
 
-use crate::format::{self, encode_png};
+use crate::format::{self, Fast, encode_png};
 
 /// Red, green, blue and opacity.
 pub type Pixel = [u8; 4];
@@ -77,11 +77,20 @@ impl Image {
     }
 
     pub fn to_png(&self) -> Vec<u8> {
+        self.encode(Fast::ToWrite)
+    }
+
+    /// A PNG file for what the game loads while a video plays.
+    pub fn to_fast_png(&self) -> Vec<u8> {
+        self.encode(Fast::ToRead)
+    }
+
+    fn encode(&self, fast: Fast) -> Vec<u8> {
         let rows = |put: &mut dyn FnMut(&[Pixel])| {
             (0..self.height).for_each(|y| put(self.row(y)));
             Ok::<_, Infallible>(())
         };
-        let Ok(png) = encode_png(self.width, self.height, rows);
+        let Ok(png) = encode_png((self.width, self.height), fast, rows);
         png
     }
 

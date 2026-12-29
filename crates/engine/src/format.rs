@@ -177,22 +177,35 @@ pub fn decode(data: &[u8]) -> Result<Image, String> {
 
 const WRITTEN: &str = "rows of the right size are written to memory";
 
-fn start_png(out: &mut Vec<u8>, width: usize, height: usize) -> png::Writer<&mut Vec<u8>> {
+/// What a PNG file has to be good at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fast {
+    ToWrite,
+    /// For a large picture that is mostly empty, and that the game reads while it shows something else: it is there in
+    /// a quarter of the time.
+    ToRead,
+}
+
+fn start_png(out: &mut Vec<u8>, width: usize, height: usize, fast: Fast) -> png::Writer<&mut Vec<u8>> {
     let mut encoder = png::Encoder::new(out, width as u32, height as u32);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     encoder.set_compression(png::Compression::Fast);
+    if fast == Fast::ToRead {
+        encoder.set_deflate_compression(png::DeflateCompression::Level(6));
+        encoder.set_filter(png::Filter::NoFilter);
+    }
     encoder.write_header().expect(WRITTEN)
 }
 
 /// Writes a PNG file. `rows` gives each of its rows, from top to bottom, to the function that it receives.
 pub fn encode_png<E>(
-    width: usize,
-    height: usize,
+    (width, height): (usize, usize),
+    fast: Fast,
     rows: impl FnOnce(&mut dyn FnMut(&[Pixel])) -> Result<(), E>,
 ) -> Result<Vec<u8>, E> {
     let mut parts = Vec::new();
-    let mut writer = start_png(&mut parts, width, height);
+    let mut writer = start_png(&mut parts, width, height, fast);
     let mut stream = writer.stream_writer_with_size(1 << 15).expect(WRITTEN);
     rows(&mut |row| stream.write_all(row.as_flattened()).expect(WRITTEN))?;
     stream.finish().expect(WRITTEN);
@@ -210,7 +223,7 @@ pub fn encode_png<E>(
     }
     drop(parts);
     let mut out = Vec::with_capacity(data.len() + 100);
-    let mut writer = start_png(&mut out, width, height);
+    let mut writer = start_png(&mut out, width, height, fast);
     writer.write_chunk(png::chunk::IDAT, &data).expect(WRITTEN);
     writer.finish().expect(WRITTEN);
     Ok(out)
@@ -219,7 +232,7 @@ pub fn encode_png<E>(
 /// Writes a picture in a PNG file, with other parts in the place of its own.
 pub fn encode_with<R: Read + Seek>(source: &mut Source<R>, parts: &[(Area, Image)]) -> Result<Vec<u8>, String> {
     let (area, mut line, mut y) = (source.area(), vec![[0; 4]; source.width], 0);
-    encode_png(source.width, source.height, |put| {
+    encode_png((source.width, source.height), Fast::ToWrite, |put| {
         source.rows(area, |row| {
             line.copy_from_slice(row);
             for (part, image) in parts.iter().filter(|(part, _)| (part.1..part.3).contains(&y)) {
@@ -287,6 +300,7 @@ mod tests {
         assert!(png_size(&png[1..]).is_err());
         assert_eq!(decode(&png).unwrap(), picture);
         assert!(decode(&png[..40]).is_err() && decode(&png[..png.len() / 2]).is_err());
+        assert_eq!(decode(&picture.to_fast_png()).unwrap(), picture);
     }
 
     #[test]

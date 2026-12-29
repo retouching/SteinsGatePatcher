@@ -160,7 +160,7 @@ impl GameLines {
         }
         let count = thread::available_parallelism().map_or(1, |count| count.get().div_ceil(2).min(MOST));
         let last = self.plan.plates.len().min(plate + count);
-        let make = |plate: usize| self.plan.plates[plate].draw(&self.films).to_png();
+        let make = |plate: usize| self.plan.plates[plate].draw(&self.films).to_fast_png();
         thread::scope(|scope| {
             let next: Vec<_> = (plate + 1..last).map(|plate| (plate, scope.spawn(move || make(plate)))).collect();
             let file = make(plate);

@@ -13,7 +13,7 @@ use unicode_normalization::char::decompose_canonical;
 use crate::charset::{self, Alphabet, Style};
 use crate::edition::Edition;
 use crate::error::{Error, Result};
-use crate::format::{Source, encode_png};
+use crate::format::{Fast, Source, encode_png};
 use crate::image::{Area, Pixel};
 
 /// Side of a glyph on the font sheet, in pixels.
@@ -79,7 +79,7 @@ impl Sheet {
             }
             Ok::<_, Infallible>(())
         };
-        let Ok(png) = encode_png(WIDTH, self.alpha.len() / WIDTH, rows);
+        let Ok(png) = encode_png((WIDTH, self.alpha.len() / WIDTH), Fast::ToWrite, rows);
         png
     }
 
