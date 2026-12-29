@@ -4,7 +4,7 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use sgp_engine::{Edition, Error, MenuKind, Mistake, Problem, ProblemKind, Section, is_held};
+use sgp_engine::{Edition, Error, MenuKind, Mistake, Problem, ProblemKind, Section, is_held, videos};
 
 use crate::system::Choice;
 use crate::update::{Failure, Release, Update};
@@ -1350,6 +1350,71 @@ impl Language {
             }
             (ProblemKind::BadFont, English) => "This font cannot be read. Use a TTF or OTF file.".into(),
             (ProblemKind::BadFont, French) => "Cette police est illisible. Utilisez un fichier TTF ou OTF.".into(),
+            (ProblemKind::Video(mistake), _) => self.video_mistake(mistake),
+        }
+    }
+
+    fn video_mistake(self, mistake: &videos::Mistake) -> String {
+        use videos::Mistake;
+        match (mistake, self) {
+            (Mistake::Unreadable, English) => {
+                "This line of the file can’t be read. Look for a quote, a bracket or an = that is missing.".into()
+            }
+            (Mistake::Unreadable, French) => {
+                "Cette ligne du fichier est illisible. Cherchez un guillemet, un crochet ou un = qui manque.".into()
+            }
+            (Mistake::TooLarge, English) => "This file is too large to be the lines of a video.".into(),
+            (Mistake::TooLarge, French) => "Ce fichier est trop gros pour être les lignes d’une vidéo.".into(),
+            (Mistake::Missing(key), English) => format!("“{key}” is missing."),
+            (Mistake::Missing(key), French) => format!("Il manque « {key} »."),
+            (Mistake::BadValue(key), English) => {
+                format!("The value of “{key}” is of the wrong kind, too large or too small.")
+            }
+            (Mistake::BadValue(key), French) => {
+                format!("La valeur de « {key} » n’est pas du bon type, ou elle est trop grande ou trop petite.")
+            }
+            (Mistake::BadColor(color), English) => format!("“{color}” is not a color. Write it like #ffd24a."),
+            (Mistake::BadColor(color), French) => {
+                format!("« {color} » n’est pas une couleur. Écrivez-la comme #ffd24a.")
+            }
+            (Mistake::UnknownShape(name), English) => {
+                format!("The shape “{name}” does not exist. There are rect, oval, pen and polygon.")
+            }
+            (Mistake::UnknownShape(name), French) => {
+                format!("La forme « {name} » n’existe pas. Il y a rect, oval, pen et polygon.")
+            }
+            (Mistake::UnknownVersion(name), English) => {
+                format!("The game has no version “{name}”. There are {}.", Edition::ALL.map(Edition::name).join(", "))
+            }
+            (Mistake::UnknownVersion(name), French) => {
+                format!("Le jeu n’a pas de version « {name} ». Il y a {}.", Edition::ALL.map(Edition::name).join(", "))
+            }
+            (Mistake::Backwards, English) => "The end is not after the start.".into(),
+            (Mistake::Backwards, French) => "La fin n’est pas après le début.".into(),
+            (Mistake::TwoPaths, English) => {
+                "The line follows a point and a surface. Remove [line.track] or [line.surface].".into()
+            }
+            (Mistake::TwoPaths, French) => {
+                "La ligne suit un point et une surface. Retirez [line.track] ou [line.surface].".into()
+            }
+            (Mistake::Disorder(key), English) => format!("The times of “{key}” must go up, each one once."),
+            (Mistake::Disorder(key), French) => {
+                format!("Les temps de « {key} » doivent aller en montant, chacun une seule fois.")
+            }
+            (Mistake::KeyOutside, English) => "This key is at a time when the line does not show.".into(),
+            (Mistake::KeyOutside, French) => "Ce réglage est à un moment où la ligne ne se voit pas.".into(),
+            (Mistake::BadSurface, English) => {
+                "The corners of the surface cross, or turn over, at one of its times.".into()
+            }
+            (Mistake::BadSurface, French) => {
+                "Les coins de la surface se croisent, ou se retournent, à l’un de ses temps.".into()
+            }
+            (Mistake::TwoTags(tag), English) => format!("The tag {{{tag}}} is there twice. Keep one."),
+            (Mistake::TwoTags(tag), French) => format!("La balise {{{tag}}} est là deux fois. Gardez-en une."),
+            (Mistake::Empty, English) => "The line shows nothing: it has no text and no drawing.".into(),
+            (Mistake::Empty, French) => "La ligne ne montre rien : elle n’a ni texte ni dessin.".into(),
+            (Mistake::AfterTheEnd, English) => "The line goes on after the end of the video.".into(),
+            (Mistake::AfterTheEnd, French) => "La ligne dépasse la fin de la vidéo.".into(),
         }
     }
 
@@ -1619,7 +1684,29 @@ mod tests {
             French.starts_from(Edition::English),
             French.starts_from(Edition::SimplifiedChinese),
         ];
-        let said = said.chain(others);
+        let mistakes = {
+            use videos::Mistake;
+            let name = || "a".to_owned();
+            [
+                Mistake::Unreadable,
+                Mistake::TooLarge,
+                Mistake::Missing("a"),
+                Mistake::BadValue("a"),
+                Mistake::BadColor(name()),
+                Mistake::UnknownShape(name()),
+                Mistake::UnknownVersion(name()),
+                Mistake::Backwards,
+                Mistake::TwoPaths,
+                Mistake::Disorder("a"),
+                Mistake::KeyOutside,
+                Mistake::BadSurface,
+                Mistake::TwoTags(name()),
+                Mistake::Empty,
+                Mistake::AfterTheEnd,
+            ]
+        };
+        let mistakes = mistakes.map(|mistake| French.problem(&ProblemKind::Video(mistake)));
+        let said = said.chain(others).chain(mistakes);
         let texts = TEXTS.iter().map(|[_, french]| (*french).to_owned()).chain(said);
         assert_eq!(texts.filter(can_break).collect::<Vec<_>>(), [""; 0]);
     }

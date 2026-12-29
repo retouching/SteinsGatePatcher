@@ -1,0 +1,520 @@
+//! The lines that a translation adds to the videos of the game: what they say, how they look, and when they show.
+//!
+//! Each video has a file, `videos/<name>.toml`. It is the same for every version of the game and for both sizes of its
+//! videos, so nothing in it is counted in images: their number changes from one version to another.
+//!
+//! - Times are in seconds, to the thousandth. A line shows for `from <= t < to`.
+//! - Places are on a screen of 1920 × 1080, to the hundredth of a pixel.
+//! - Angles are in degrees, clockwise.
+//!
+//! ```toml
+//! # Middle of the bottom of the words that have no {pos}
+//! place = [960, 1000]
+//!
+//! [[line]]
+//! from = 4.07
+//! to = 8.15
+//! text = "{pos 960 200}{box #000000}At the top"
+//! review = true                       # to read again: the game does not show it
+//! only = ["japanese"]                 # the versions of the game that show it
+//! draw = [                            # shapes, under the words
+//!   { shape = "rect", at = [664, 470], size = [592, 84], color = "#ffffff" },
+//!   { shape = "oval", at = [100, 100], size = [80, 80], color = "#ffffff80", turn = 30 },
+//!   { shape = "pen", points = [[300, 600], [800, 700]], width = 14, color = "#ffd24a", opacity = 0.5 },
+//!   { shape = "polygon", points = [[0, 0], [50, 0], [0, 50]], color = "#000000" },
+//! ]
+//! fade = [0.3, 0.5]                   # how long the words take to come and to go
+//! fade_box = true                     # the box and the shapes fade too
+//!
+//! [line.track]                        # follows a point
+//! start = 4.07                        # where the line was written is where it shows at this time
+//! turn = true                         # turns with the point
+//! path = [[4.07, 960, 540, 0]]        # time, x, y, and the angle, which can be left out
+//!
+//! [line.surface]                      # or follows a surface, never both
+//! start = 4.07
+//! path = [[4.07, 100, 100, 500, 100, 500, 300, 100, 300, 2.5, 0]]
+//! fix = [[5.2, 0, 0, 3, -1.5, 0, 0, 0, 0]]
+//! blur = false                        # the words stay sharp
+//!
+//! [[line.key]]                        # what changes at a time. Between two keys, it is completed
+//! at = 5.2
+//! opacity = 0.5                       # of the words
+//! box = [664, 470, 1256, 554]         # left, top, right and bottom
+//! pos = [960, 200]
+//! size = 60
+//! rot = 12
+//! blur = [2, 0]                       # along x and y, or one number for both
+//! draw = [{ number = 1, size = [592, 90] }]
+//! hold = true                         # nothing is completed until the next key
+//! ```
+//!
+//! A row of the `path` of a surface has a time, the place of its four corners (top left, top right, bottom right,
+//! bottom left), then the blur of the video along x and y, which can be left out. The blur is the deviation of a
+//! Gaussian, in pixels of the surface as it is at `start`. A row of `fix` has a time, and what someone added by hand to
+//! the place of each corner. At `start`, nothing is added unless a row says so.
+//!
+//! In `draw`, a key only has what changes: `at`, `size`, `points`, `width`, `turn`, `opacity`, `color`. `number` says
+//! which shape it is, from 1. Before the first key that has a value, this value is already there.
+//!
+//! The words have these tags: `{size 40}`, `{color #ffd24a}`, `{b}` and `{i}`, which end with `{/size}` and so on or
+//! with the text, and for all of the line `{pos x y}`, `{rot angle}` or `{rot first last}`, `{box #000000}` and
+//! `{edge #ffffff}` or `{edge none}`. `{{` is a brace.
+
+mod file;
+mod line;
+mod plane;
+mod words;
+mod write;
+
+use std::fs;
+use std::io;
+use std::path::Path;
+
+use crate::edition::Edition;
+use crate::error::{At, Error, Result};
+use crate::install::write_soon;
+use crate::report::{Problem, ProblemKind};
+use file::{Issue, Source};
+
+pub use line::{Color, Form, Key, Line, Row, Shape, ShapeKey, Surface, Track};
+
+/// Folder of the files, in a translation.
+const FOLDER: &str = "videos";
+/// Where the words go when nothing tells it: the middle of the bottom of the screen.
+const USUAL_PLACE: [f64; 2] = [960.0, 1000.0];
+/// How far after the end of a video a line can end without a word: it is not the same in every version of the game.
+const TOLERANCE: f64 = 0.02;
+
+/// A moment of a video, or how long something takes, in thousandths of a second.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Time(u32);
+
+impl Time {
+    /// Nothing if no video is that long.
+    pub fn new(seconds: f64) -> Option<Self> {
+        const DAY: f64 = 86_400_000.0;
+        let thousandths = (seconds * 1000.0).round();
+        (0.0..=DAY).contains(&thousandths).then_some(Self(thousandths as u32))
+    }
+
+    pub fn seconds(self) -> f64 {
+        f64::from(self.0) / 1000.0
+    }
+
+    /// When an image starts, in a video that has `rate` of them each second.
+    pub fn of_image(number: u32, rate: f64) -> Self {
+        Self((f64::from(number) * 1000.0 / rate).round() as u32)
+    }
+
+    /// The first image that does not start before this moment.
+    pub fn first_image(self, rate: f64) -> u32 {
+        ((f64::from(self.0) - 0.5) * rate / 1000.0).ceil().max(0.0) as u32
+    }
+
+    /// The image that shows at this moment.
+    pub fn image(self, rate: f64) -> u32 {
+        // An image can start up to half a thousandth after the time that it was given.
+        ((f64::from(self.0) + 0.5) * rate / 1000.0) as u32
+    }
+}
+
+/// What someone has to look at in the lines of a video.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Mistake {
+    /// The file cannot be read there.
+    Unreadable,
+    /// The file is too large to be the lines of a video.
+    TooLarge,
+    /// Something that has to be there.
+    Missing(&'static str),
+    /// A value of another kind, or out of its limits.
+    BadValue(&'static str),
+    BadColor(String),
+    UnknownShape(String),
+    /// There is no such version of the game.
+    UnknownVersion(String),
+    /// The line ends before it starts, or at the same time.
+    Backwards,
+    /// The line follows a point and a surface.
+    TwoPaths,
+    /// Times that do not go up.
+    Disorder(&'static str),
+    /// A key at a time when the line does not show.
+    KeyOutside,
+    /// The corners of a surface that is not one.
+    BadSurface,
+    /// A tag for all of the line, twice.
+    TwoTags(String),
+    /// The line shows nothing.
+    Empty,
+    /// The line goes on after the end of the video.
+    AfterTheEnd,
+}
+
+impl Mistake {
+    /// Whether the game shows the line anyway.
+    pub fn is_a_warning(&self) -> bool {
+        matches!(self, Self::AfterTheEnd)
+    }
+}
+
+/// The lines of a video, in the order of its file. The last ones show above the others.
+#[derive(Debug, Clone)]
+pub struct Video {
+    name: String,
+    /// The file as it was read.
+    source: Source,
+    /// What cannot be read outside of the lines.
+    issues: Vec<Issue>,
+    place: Option<[f64; 2]>,
+    entries: Vec<Entry>,
+}
+
+#[derive(Debug, Clone)]
+struct Entry {
+    line: Line,
+    /// Its place in the file, and what was read there. A new line has none.
+    origin: Option<Origin>,
+    /// What could not be read, and still is in the file.
+    issues: Vec<Issue>,
+}
+
+#[derive(Debug, Clone)]
+struct Origin {
+    number: usize,
+    /// What the file says, if someone changed the line.
+    former: Option<Box<(Line, Vec<Issue>)>>,
+}
+
+impl Video {
+    /// A video whose file does not exist.
+    pub fn new(name: &str) -> Self {
+        Self::read(name, &[])
+    }
+
+    /// Reads the file of a video. What cannot be read is a problem of the line where it is.
+    pub fn read(name: &str, data: &[u8]) -> Self {
+        file::read(name, data)
+    }
+
+    /// Path of the file of a video, from the folder of the translation.
+    pub fn path_of(name: &str) -> String {
+        format!("{FOLDER}/{}.toml", name.to_lowercase())
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The middle of the bottom of the words that have no `{pos}`.
+    pub fn place(&self) -> [f64; 2] {
+        self.place.unwrap_or(USUAL_PLACE)
+    }
+
+    pub fn set_place(&mut self, place: [f64; 2]) {
+        self.place = Some(place.map(line::hundredth));
+        self.issues.retain(|issue| issue.key != file::PLACE);
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    pub fn line(&self, number: usize) -> &Line {
+        &self.entries[number].line
+    }
+
+    pub fn lines(&self) -> impl ExactSizeIterator<Item = &Line> {
+        self.entries.iter().map(|entry| &entry.line)
+    }
+
+    /// Changes a line. What it says is rounded as in the file, and its rows and its keys are put in order.
+    pub fn set(&mut self, number: usize, line: Line) {
+        let (entry, line) = (&mut self.entries[number], line.tidy());
+        if entry.line == line {
+            return;
+        }
+        if let Some(origin) = &mut entry.origin {
+            origin.former.get_or_insert_with(|| Box::new((entry.line.clone(), entry.issues.clone())));
+        }
+        let changed = write::changes(&entry.line, &line);
+        entry.issues.retain(|issue| !changed.contains(&issue.key));
+        entry.line = line;
+    }
+
+    /// Adds a line after those that start before it, and gives its number.
+    pub fn add(&mut self, line: Line) -> usize {
+        let number = self.entries.iter().rposition(|entry| entry.line.from <= line.from).map_or(0, |last| last + 1);
+        self.insert(number, line);
+        number
+    }
+
+    fn insert(&mut self, number: usize, line: Line) {
+        self.entries.insert(number, Entry { line: line.tidy(), origin: None, issues: Vec::new() });
+    }
+
+    pub fn remove(&mut self, number: usize) -> Line {
+        self.entries.remove(number).line
+    }
+
+    /// Gives a line another place in the file.
+    pub fn shift(&mut self, from: usize, to: usize) {
+        let entry = self.entries.remove(from);
+        self.entries.insert(to, entry);
+    }
+
+    /// Everything that someone has to look at, with the number of the line where it is. `end` is the length of the
+    /// video, when it is known. The rows are those of the file as it was read.
+    pub fn problems(&self, end: Option<Time>) -> Vec<(Option<usize>, Problem)> {
+        let file = Self::path_of(&self.name);
+        let problem = |line: usize, kind: ProblemKind| Problem { file: file.clone(), line, kind };
+        let mut found: Vec<_> =
+            self.issues.iter().map(|issue| (None, problem(issue.row, issue.kind.clone()))).collect();
+        for (number, entry) in self.entries.iter().enumerate() {
+            let first = found.len();
+            found.extend(entry.issues.iter().map(|issue| (Some(number), problem(issue.row, issue.kind.clone()))));
+            let origin = entry.origin.as_ref().map(|origin| origin.number);
+            let mut tell = |(key, at): (&'static str, usize), kind: ProblemKind| {
+                // What cannot be read has no value to look at, or to compare the end with.
+                let is_compared = kind == ProblemKind::Video(Mistake::Backwards);
+                let is_unread = |issue: &Issue| issue.key == key || is_compared && issue.key == "from";
+                if !entry.issues.iter().any(is_unread) {
+                    let row = origin.map_or(0, |origin| self.source.row_of(origin, key, at));
+                    found.push((Some(number), problem(row, kind)));
+                }
+            };
+            entry.line.check(&mut tell);
+            if end.is_some_and(|end| entry.line.to.seconds() > end.seconds() + TOLERANCE) {
+                tell(("to", 0), ProblemKind::Video(Mistake::AfterTheEnd));
+            }
+            found[first..].sort_by_key(|(_, problem)| problem.line);
+        }
+        found
+    }
+
+    /// The lines that a version of the game shows: those that are accepted, made for it, and without any problem.
+    pub fn accepted(&self, edition: Edition) -> impl Iterator<Item = (usize, &Line)> {
+        self.entries.iter().enumerate().filter_map(move |(number, entry)| {
+            let line = &entry.line;
+            let is_wanted = !line.review && line.is_for(edition) && entry.issues.is_empty();
+            (is_wanted && line.is_right()).then_some((number, line))
+        })
+    }
+
+    /// The file with what changed since it was read, or nothing when it has no reason to be there any more: no line,
+    /// and nothing that someone else wrote.
+    pub fn text(&self) -> Result<Option<String>> {
+        write::write(self)
+    }
+
+    /// Writes the file, or takes it away. Says no when it is not the one that was read any more: someone else changed
+    /// it, and nothing is written.
+    pub fn save(&mut self, folder: &Path) -> Result<bool> {
+        if !write::is_changed(self) {
+            return Ok(true);
+        }
+        let path = folder.join(Self::path_of(&self.name));
+        let there = match fs::read(&path) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
+            data => data.at(&path)?,
+        };
+        if !self.source.is(&there) {
+            return Ok(false);
+        }
+        let Some(text) = self.text()? else {
+            if !there.is_empty() {
+                fs::remove_file(&path).at(&path)?;
+            }
+            // Where the words go is still known if someone adds a line.
+            *self = Self { place: self.place, ..Self::new(&self.name) };
+            return Ok(true);
+        };
+        if text.as_bytes() != there {
+            let parent = path.parent().unwrap_or(folder);
+            fs::create_dir_all(parent).at(parent)?;
+            write_soon(text.as_bytes(), &path)?;
+        }
+        *self = Self::read(&self.name, text.as_bytes());
+        Ok(true)
+    }
+
+    /// What stops the file from being written.
+    fn unreadable(&self, row: usize) -> Error {
+        Error::BadText { file: Self::path_of(&self.name), line: row }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::Folder;
+
+    fn seconds(seconds: f64) -> Time {
+        Time::new(seconds).unwrap()
+    }
+
+    fn line(from: f64, to: f64, text: &str) -> Line {
+        Line { from: seconds(from), to: seconds(to), text: text.into(), ..Line::default() }
+    }
+
+    #[test]
+    fn images_have_a_time() {
+        for rate in [24.0, 25.0, 30_000.0 / 1001.0, 30.0, 60_000.0 / 1001.0, 60.0] {
+            for number in (0..200_000).step_by(37).chain(0..100) {
+                let start = Time::of_image(number, rate);
+                assert_eq!((start.image(rate), start.first_image(rate)), (number, number), "{rate}");
+                assert_eq!(Time(start.0 + 1).first_image(rate), number + 1);
+                assert_eq!(Time(start.0 + 10).image(rate), number);
+            }
+        }
+        for wrong in [-0.01, f64::NAN, f64::INFINITY, 1e9] {
+            assert_eq!(Time::new(wrong), None);
+        }
+        assert_eq!(seconds(4.0704), Time(4070));
+    }
+
+    #[test]
+    fn only_lines_without_a_problem_are_in_the_game() {
+        let text = "[[line]]\nfrom = 1\nto = 2\ntext = \"One\"\n\n\
+                    [[line]]\nfrom = 1\nto = 2\ntext = \"Two\"\nreview = true\n\n\
+                    [[line]]\nfrom = 1\nto = 2\ntext = \"Three\"\nonly = [\"japanese\"]\n\n\
+                    [[line]]\nfrom = 2\nto = 2\ntext = \"Four\"\n\n\
+                    [[line]]\nfrom = 1\nto = 2\nkey = [{ at = 1, size = 3 }]\ntext = \"{tag}Five\"\n\n\
+                    [[line]]\nfrom = 1\nto = 2\nreview = 3\ntext = \"倫{pos 5 5}\"\n\n\
+                    [[line]]\nfrom = \"1\"\nto = 90\ntext = \"Seven\"\n\n\
+                    [[line]]\nfrom = 1\nto = 90\ntext = \"倫\"\n";
+        let video = Video::read("Imv005", text.as_bytes());
+        let numbers = |edition: Edition| video.accepted(edition).map(|(number, _)| number).collect::<Vec<_>>();
+        assert_eq!((numbers(Edition::English), numbers(Edition::Japanese)), (vec![0, 7], vec![0, 2, 7]));
+        let found = video.problems(Some(seconds(60.0)));
+        assert!(found.iter().all(|(_, problem)| problem.file == "videos/imv005.toml"));
+        let found: Vec<_> =
+            found.into_iter().map(|(line, problem)| (line.unwrap(), problem.line, problem.kind)).collect();
+        let video = |mistake: Mistake| ProblemKind::Video(mistake);
+        assert_eq!(
+            found,
+            [
+                (3, 20, video(Mistake::Backwards)),
+                (4, 26, video(Mistake::BadValue("size"))),
+                (4, 27, ProblemKind::UnknownTag("tag".into())),
+                (5, 32, video(Mistake::BadValue("review"))),
+                (6, 36, video(Mistake::BadValue("from"))),
+                (6, 37, video(Mistake::AfterTheEnd)),
+                (7, 42, video(Mistake::AfterTheEnd)),
+            ]
+        );
+        assert_eq!(found.iter().filter(|(_, _, kind)| kind.is_ignored()).count(), 5);
+    }
+
+    #[test]
+    fn a_line_goes_to_its_place() {
+        let mut video = Video::new("a");
+        for (from, number) in [(5.0, 0), (1.0, 0), (3.0, 1), (3.0, 2)] {
+            assert_eq!(video.add(line(from, from + 2.0, "One two")), number);
+        }
+        let texts: Vec<_> = video.lines().map(|line| (line.from, line.text.as_str())).collect();
+        let [one, three, five] = [1.0, 3.0, 5.0].map(seconds);
+        assert_eq!(texts, [(one, "One two"), (three, "One two"), (three, "One two"), (five, "One two")]);
+    }
+
+    #[test]
+    fn a_file_is_only_written_over_what_was_read() {
+        let folder = Folder::temporary();
+        let path = folder.path.join("videos/imv005.toml");
+        let read = || fs::read(&path).unwrap();
+        let mut video = Video::new("IMV005");
+        assert!(video.save(&folder.path).unwrap() && !path.exists(), "nothing to write");
+        video.add(line(1.0, 2.0, "One"));
+        assert!(video.save(&folder.path).unwrap());
+        assert_eq!(read(), b"[[line]]\nfrom = 1\nto = 2\ntext = \"One\"\n");
+
+        // Someone else writes in it.
+        let other = [&read()[..], b"\n# mine\n"].concat();
+        fs::write(&path, &other).unwrap();
+        assert!(video.save(&folder.path).unwrap(), "there is nothing to save");
+        video.set(0, line(1.0, 3.0, "One"));
+        assert!(!video.save(&folder.path).unwrap());
+        assert_eq!(read(), other);
+        let mut video = Video::read("IMV005", &other);
+        video.set_place([900.0, 1000.0]);
+        assert!(video.save(&folder.path).unwrap());
+        assert!(String::from_utf8(read()).unwrap().ends_with("# mine\n"));
+        video.remove(0);
+        assert!(video.save(&folder.path).unwrap());
+        assert_eq!(read(), b"place = [900, 1000]\n\n# mine\n");
+
+        // The last line takes its file with it, and not where the words go.
+        let mut video = Video::read("a", b"place = [900, 1000]\n[[line]]\nfrom = 1\nto = 2\n");
+        fs::write(folder.path.join("videos/a.toml"), &video.source.data).unwrap();
+        video.remove(0);
+        assert!(video.save(&folder.path).unwrap());
+        assert!(!folder.path.join("videos/a.toml").exists());
+        assert_eq!(video.place(), [900.0, 1000.0]);
+        video.add(line(1.0, 2.0, "One"));
+        assert!(video.save(&folder.path).unwrap());
+        assert!(folder.path.join("videos/a.toml").exists());
+        assert_eq!(fs::read_dir(folder.path.join("videos")).unwrap().count(), 2, "no draft is left");
+    }
+
+    /// Files that someone damaged in all kinds of ways.
+    #[test]
+    fn nothing_stops_the_reading() {
+        const PIECES: [&str; 20] = [
+            "\"",
+            "\"\"\"",
+            "'",
+            "[",
+            "]]",
+            "{",
+            "}",
+            "=",
+            "\n",
+            "#",
+            ",",
+            "-",
+            "99999999999999999999",
+            "1e308",
+            "nan",
+            "é",
+            "[[line]]",
+            "[line.track]",
+            "true",
+            "\u{0}",
+        ];
+        let mut seed = 7u64;
+        let mut next = |most: usize| {
+            // Always the same numbers.
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) as usize % most
+        };
+        for _ in 0..600 {
+            let mut text = file::tests::FILE.to_owned();
+            for _ in 0..1 + next(3) {
+                let at = (0..).map(|_| next(text.len())).find(|&at| text.is_char_boundary(at)).unwrap();
+                let end = (at + next(12)).min(text.len());
+                let end = (end..=text.len()).find(|&end| text.is_char_boundary(end)).unwrap();
+                text.replace_range(at..end, PIECES[next(PIECES.len())]);
+            }
+            let mut video = Video::read("a", text.as_bytes());
+            if let Ok(same) = video.text() {
+                assert_eq!(same.unwrap_or_default(), text);
+            }
+            video.problems(Some(seconds(20.0)));
+            for number in 0..video.len() {
+                let line =
+                    Line { from: seconds(3.0), to: seconds(30.0), text: "New".into(), ..video.line(number).clone() };
+                video.set(number, line);
+            }
+            if let Ok(Some(written)) = video.text() {
+                let again = Video::read("a", written.as_bytes());
+                assert_eq!(again.len(), video.len(), "{text}\n-----\n{written}");
+                assert!(again.lines().zip(video.lines()).all(|(again, line)| again.text == line.text), "{text}");
+            }
+        }
+    }
+}

@@ -34,6 +34,7 @@ mod steam;
 mod template;
 mod texts;
 mod translation;
+pub mod videos;
 
 pub use catalog::Section;
 pub use edition::Edition;

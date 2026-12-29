@@ -2,6 +2,7 @@
 
 use crate::catalog::Section;
 use crate::po;
+use crate::videos;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Report {
@@ -113,11 +114,16 @@ pub enum ProblemKind {
     /// Size of the official picture, then of the translated one.
     PictureSize((usize, usize), (usize, usize)),
     BadFont,
+    /// Something in the lines of a video.
+    Video(videos::Mistake),
 }
 
 impl ProblemKind {
-    /// Whether the game keeps the official text or picture.
+    /// Whether the game keeps the official text or picture, or does not show the line of a video.
     pub fn is_ignored(&self) -> bool {
+        if let Self::Video(mistake) = self {
+            return !mistake.is_a_warning();
+        }
         !matches!(
             self,
             Self::DialogueTooLong { .. }
