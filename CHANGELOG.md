@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.2.0 (2026-12-29)
+
+<p align="center"><img src="docs/images/1.2.0/version.webp" width="830" alt="Five Nixie tubes that show 1.2.0."></p>
+
+Translators can now write over the videos of the game: the prologue, the openings, the endings and the shorter ones. A translation also has its own launcher, in its language.
+
+### For players
+
+- Start the game from Steam as usual. With a translation, the window that opens first is a new launcher, which changes the screen, the quality of the videos and the buttons of the controller. It keeps the settings that you already had.
+- If you plug in a controller while the launcher is open, click the round arrow next to its name.
+- When a translation has lines for the videos, they show during the game and in its gallery.
+- Your translation is already installed? Click **Update** to get the launcher.
+- **Restore the original** also puts the launcher of the game back.
+
+### For translators
+
+- The studio has a new part, **Videos**, with the 33 videos that the game shows. You choose which ones get lines, how many, and where they go.
+- You place a line to the image, along the sound of the video. It can have its own size, colors, outline, background and fades, and it can turn, move or grow.
+- To replace the words of a phone or a sheet, cover them with a background or a shape, then click **Track a surface**: your line moves with them.
+- The new part **Launcher** has the texts of the launcher. What you do not translate stays in the language of the game.
+- An AI agent can do all of this too.
+
+### Good to know
+
+- A translation with lines for the videos needs version 1.2.0. The older ones ask for an update.
+- No native speaker has checked the Japanese and Chinese texts of the launcher yet. If one sounds wrong, [tell us](https://github.com/retouching/SteinsGatePatcher/issues).
+
+The [guide for players](docs/playing.md#the-launcher), the [guide for translators](docs/translating.md#videos) and the [page about the texts](docs/texts.md#videos) have the details.
+
 ## 1.1.1 (2026-12-28)
 
 <p align="center"><img src="docs/images/1.1.1/version.webp" width="830" alt="Five Nixie tubes that show 1.1.1."></p>
