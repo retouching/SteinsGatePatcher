@@ -220,8 +220,11 @@ impl Canvas {
         Self { area, image: Image::filled(area.width(), area.height(), [0; 4]), inked: None }
     }
 
-    /// Puts pixels in an area, which is in the canvas. `pixel` gets the place of each in the area.
+    /// Puts pixels in an area, which is in the canvas unless it is empty. `pixel` gets the place of each in the area.
     fn put(&mut self, area: Area, pixel: impl Fn(usize) -> Pixel) {
+        if area.is_empty() {
+            return;
+        }
         let width = self.image.width;
         let pixels = self.image.pixels.as_chunks_mut().0;
         for y in area.1..area.3 {

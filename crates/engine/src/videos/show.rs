@@ -376,21 +376,19 @@ impl Show {
     }
 
     /// A part of a line at a time, as opaque as it can be, and where its left and its top are on a screen of this size.
-    /// It has what is out of the screen too, for the drawings that move. Nothing if there is nothing to see.
+    /// `seen` is what has to be there: more than the screen for the drawings that move. Nothing if nothing is in it.
     pub fn draw_part(
         &self,
         (line, layer): (usize, Layer),
         at: Time,
         size: (usize, usize),
+        seen: Area,
     ) -> Option<(Image, [i32; 2])> {
-        /// How far out of the screen a drawing can go, in screens.
-        const FAR: i32 = 1;
         /// For the edge of the letters, and the color around.
         const MARGIN: f64 = 6.0;
         let shown = self.line(line).filter(|shown| shown.line.shows_at(at))?;
         let (pose, view) = (shown.pose(at)?, view(size));
         let area = draw::area(&pose, layer, view)?;
-        let (width, height) = (size.0 as i32, size.1 as i32);
         let [left, top, right, bottom] = area;
         let area = Area(
             (left - MARGIN).floor() as i32,
@@ -398,7 +396,7 @@ impl Show {
             (right + MARGIN).ceil() as i32,
             (bottom + MARGIN).ceil() as i32,
         );
-        let area = area.shared(Area(-width * FAR, -height * FAR, width * (FAR + 1), height * (FAR + 1)));
+        let area = area.shared(seen);
         if area.is_empty() {
             return None;
         }
@@ -812,7 +810,10 @@ mod tests {
                     seen[part.change as usize] = true;
                     let step = part.steps.iter().rfind(|step| step.at <= at).unwrap();
                     let drawn = if part.change == Change::Redrawn { step.at } else { part.steps[0].at };
-                    let Some((mut image, [left, top])) = show.draw_part((part.line, part.layer), drawn, size) else {
+                    // What moves can come from out of the screen.
+                    let around = Area(-960, -540, 1920, 1080);
+                    let part_of = (part.line, part.layer);
+                    let Some((mut image, [left, top])) = show.draw_part(part_of, drawn, size, around) else {
                         continue;
                     };
                     for pixel in image.pixels.as_chunks_mut::<4>().0 {

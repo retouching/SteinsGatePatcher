@@ -492,10 +492,13 @@ impl Plate {
         for Drawing { width, area, start, parts } in &self.drawings {
             let size = (pixels(*width) as usize, pixels(self::height(*width)) as usize);
             let place = Area(pixels(area.0), pixels(area.1), pixels(area.2), pixels(area.3));
+            let (left, top) = (place.0 + pixels(start[0]), place.1 + pixels(start[1]));
+            // What the screen shows of it at some time.
+            let seen = place.moved(-left, -top);
             for drawn in parts {
-                let Some((part, [left, top])) = show.draw_part(drawn.part, drawn.at, size) else { continue };
-                let (left, top) = (place.0 + pixels(start[0]) + left, place.1 + pixels(start[1]) + top);
-                lay(&mut image, place, &part, [left, top], drawn.opacity);
+                if let Some((part, [right, down])) = show.draw_part(drawn.part, drawn.at, size, seen) {
+                    lay(&mut image, place, &part, [left + right, top + down], drawn.opacity);
+                }
             }
         }
         image
@@ -506,8 +509,11 @@ impl Plate {
 fn lay(image: &mut Image, place: Area, over: &Image, [left, top]: [i32; 2], opacity: f64) {
     let share = opacity.clamp(0.0, 1.0);
     let part = over.area().shared(place.moved(-left, -top));
+    if part.is_empty() {
+        return;
+    }
     for y in part.1..part.3 {
-        let source = &over.row(y as usize)[part.0 as usize..part.2.max(part.0) as usize];
+        let source = &over.row(y as usize)[part.0 as usize..part.2 as usize];
         let first = (y + top) as usize * image.width + (part.0 + left) as usize;
         for (under, &over) in image.pixels.as_chunks_mut::<4>().0[first..].iter_mut().zip(source) {
             let [red, green, blue, alpha] = over;
