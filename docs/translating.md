@@ -66,6 +66,8 @@ To draw a picture yourself, choose it there and click **Save as a PNG**. Draw yo
 
 **Videos** has the 33 videos that the game shows: the prologue, the openings, the endings, the short ones between the scenes, and those that play behind a scene or the title. You choose which ones get lines, how many, and where they go. A video without a line stays as it is, and nothing asks you to do it.
 
+<p align="center"><img src="images/videos.webp" width="830" alt="The page of the videos in the studio. A phone sends a mail, and the words on its screen are in French. Under the video, its sound, with the start and the end of the line, then the text of the line."></p>
+
 1. Choose a video, play it, and stop where the first words must show.
 2. Click **New line** and write. The line starts at the image on the screen. A double-click along the sound does the same.
 3. Drag the ends of the line along the sound. They stop at the images, at the other lines, and where a sound starts.

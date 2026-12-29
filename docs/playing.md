@@ -63,6 +63,8 @@ A button like **3 problems** lists mistakes for the translator. You can play any
 
 Start the game from Steam as usual. With a translation, the window that opens before the game is the one of SteinsGatePatcher, in the language of the translation. It starts the game, and changes the screen, the quality of the videos and the buttons of the controller. It keeps the settings that you already had. What the translation does not have stays in the language of your game.
 
+<p align="center"><img src="images/launcher.webp" width="620" alt="The launcher with a French translation. Next to Kurisu, its menu says Jouer, Réglages and Quitter. The names of the translators are at the bottom right."></p>
+
 It finds the controllers that are connected when it opens. If you plug one in later, click the round arrow next to its name.
 
 If an antivirus removes it, the list says **Incomplete installation**. Restore the file in the antivirus, or click **Restore the original** to have the launcher of the game again.

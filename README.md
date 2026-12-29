@@ -23,7 +23,7 @@
 You need a translation. It is a `.sgpatch` file, and this project does not include any.
 
 1. Click **Choose a .sgpatch file…** and open it. For the next ones, use **Add**.
-2. Click **Install**, then start the game.
+2. Click **Install**, then start the game from Steam as usual.
 
 <p align="center"><img src="docs/images/window.webp" width="830" alt="The window of SteinsGatePatcher before an installation. A French translation is selected. Under it, a Brazilian one has a warning: Better with the game in Japanese. 1 marks the Add button, 2 marks the Install button."></p>
 
@@ -31,7 +31,11 @@ The program finds the game in your Steam libraries. After the installation, the 
 
 A translation works with the game in any of its languages. When it was made from another language than the one of your game, the list warns you, like **Better with the game in Japanese** in the picture: a few texts may stay in the language of your game. You can install it anyway, the program only asks you to confirm. The guide explains [how to change the language of the game](docs/playing.md#the-language-of-the-game).
 
-**Restore the original** puts the game back exactly as it was. The program never touches your saves.
+Steam opens the launcher of SteinsGatePatcher first, in the language of the translation. It sets the screen, the quality of the videos and the buttons of the controller, and it keeps the settings that you already had.
+
+<p align="center"><img src="docs/images/launcher.webp" width="620" alt="The launcher with a French translation. Next to Kurisu, its menu says Jouer, Réglages and Quitter. The names of the translators are at the bottom right."></p>
+
+**Restore the original** puts the game and its launcher back exactly as they were. The program never touches your saves.
 
 When a newer version of SteinsGatePatcher is out, the window says so and can update itself.
 
@@ -47,7 +51,11 @@ You write in a studio that shows the original, your text, and the screen of the 
 2. Write alone, with others or with an AI agent such as Claude Code. The studio saves as you type.
 3. Try it in the game, then export a `.sgpatch` file for the players.
 
-The studio warns you about broken `{tags}`, missing letters and lines too long for the dialogue box. It also redraws the pictures of the title screen, the options and the help with your words, and adds your lines to the videos.
+The studio warns you about broken `{tags}`, missing letters and lines too long for the dialogue box. It also redraws the pictures of the title screen, the options and the help with your words.
+
+The videos can have your lines too. You choose which videos, when each line shows and where it goes. A line can fade, turn, or cover the words of a phone and move with them.
+
+<p align="center"><img src="docs/images/videos.webp" width="830" alt="The page of the videos in the studio. A phone sends a mail, and the words on its screen are in French. Under the video, its sound, with the start and the end of the line, then the text of the line."></p>
 
 | Letters | Support |
 |---|---|
@@ -56,13 +64,13 @@ The studio warns you about broken `{tags}`, missing letters and lines too long f
 | Greek, Cyrillic, Japanese, Chinese, Korean and others | With a `.ttf` or `.otf` font that you add to the translation |
 | Arabic, Hebrew, Hindi, Thai | None, because the game writes the letters one by one, from left to right |
 
-The [guide for translators](docs/translating.md) covers the keyboard shortcuts, the pictures, and how to work with others or with an AI agent.
+The [guide for translators](docs/translating.md) covers the keyboard shortcuts, the pictures, the videos, and how to work with others or with an AI agent.
 
 ## Credits
 
 STEINS;GATE belongs to MAGES. and Nitroplus. This is a fan project, without any link to them, and you need your own copy of the game.
 
-The window uses Red Hat Text and Red Hat Display, and the pictures Noto Sans and Noto Serif, all under the SIL Open Font License ([Red Hat](crates/app/assets/fonts/LICENSE.txt), [Noto](crates/engine/assets/fonts/LICENSE.txt)).
+The window uses Red Hat Text and Red Hat Display, the pictures Noto Sans and Noto Serif, and the launcher IM FELL DW Pica, Courier Prime and a few others. All are under the SIL Open Font License ([Red Hat](crates/app/assets/fonts/LICENSE.txt), [Noto](crates/engine/assets/fonts/LICENSE.txt), [launcher](crates/launcher/assets/fonts/LICENSE.txt)).
 
 ## License
 

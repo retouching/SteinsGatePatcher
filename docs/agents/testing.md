@@ -6,7 +6,7 @@
 | `cargo test -p sgp-engine -- --include-ignored` | Also reads the installed game: every script, archive and text goes through a round trip, a full translation is installed on a copy, and `docs/example/` is checked |
 | `cargo test -p steins-gate-patcher pictures_of_the_window -- --ignored` | Draws the window in each of its states, as PNG files to look at |
 | `cargo test -p steins-gate-patcher pictures_of_the_studio -- --ignored` | The same for the studio, with the installed game and a copy of the translation of `$SGP_TRANSLATION` |
-| `cargo test -p sgp-launcher pictures_of_the_launcher -- --ignored` | Draws each page of the launcher in each language, with the pictures of the game of `$STEINSGATE_DIR` |
+| `cargo test -p sgp-launcher pictures_of_the_launcher -- --ignored` | Draws each page of the launcher in each language, with the pictures of the game of `$STEINSGATE_DIR`. `$SGP_WORDS` adds the texts of a translation: the `launcher.toml` of its installation |
 | `cargo test -p sgp-launcher the_studio -- --ignored` | Compares the pictures that the studio shows with the window, and draws them |
 
 The tests that need the game find it like the program does, or in `$STEINSGATE_DIR`. The game can be in any of its four languages, and each one is worth a run. `docs/example/` is only checked with the English one. `takes_the_translations_of_the_other_versions` gives the installed version all the texts of the three others. When a translation is installed there, they read the official archives that the program kept. They only write in temporary folders, on copies. The tests of the window never look for this game.
@@ -45,10 +45,10 @@ No test goes on the network, or talks to the Discord of the computer. Those of t
 
 - `SGP_PICTURES`: folder where they go. The default is the temporary folder
 - `SGP_ONLY`: names to draw, separated by commas. The default is all of them
-- `SGP_SCALE`: scale of the display, for example `1.5`. The default is `1`
+- `SGP_SCALE`: scale of the display, for example `1.5`. The default is `1`, and `1.5` for the launcher
 
 Four tests of the engine use them too: `pictures_of_the_scenes` draws texts of the game (`SGP_ONLY=SG01_13:10,SG05_03:120`), `pictures_of_the_menus` the screens outside of the scenes, `pictures_with_words` the pictures of the captions with other words, and `pictures_of_the_lines` lines of videos over a background that is not from the game. The last one needs no game, ignores `SGP_ONLY`, and says how long each image takes.
 
 Those of the window need Vulkan, and Mesa's software driver is enough. One process draws its pictures one after the other: several Vulkan instances that start together crash.
 
-The pictures of the README and of the changelog come from the scenes `readme-window`, `installed-en`, `readme-studio`, `readme-menus` and `readme-phone`, drawn at twice their size and put together outside of the project.
+The pictures of the README and of the changelog come from the scenes `readme-window`, `installed-en`, `readme-studio`, `readme-menus`, `readme-phone` and `readme-videos`, and from the first page of the launcher with `$SGP_WORDS`. They are drawn at twice their size and put together outside of the project.
