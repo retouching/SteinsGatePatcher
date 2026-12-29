@@ -2,11 +2,8 @@
 
 use std::fmt::Write;
 
-use sgp_engine::Progress;
-use sgp_engine::bink::Film;
 use sgp_engine::videos::{
-    End, Followed, Images, Line, Refusal as NotFollowed, Seen, Span, Surface, Track, Video, follow_point,
-    follow_surface,
+    End, Followed, Line, Refusal as NotFollowed, Seen, Span, Surface, Track, Video, follow_point, follow_surface,
 };
 
 use super::lines::{Written, check, place_of};
@@ -55,7 +52,7 @@ pub fn track_video(server: &mut Server, arguments: &Arguments) -> Answer {
         }
         (None, Some(corners)) => {
             let span = span(&line, image, arguments, reel);
-            go_to(&mut film, image, &progress)?;
+            film.reach(image as usize, &progress)?;
             let found =
                 follow_surface(&mut film, span, corners, &progress).map_err(|reason| refused(reason, "surface"))?;
             if line.track.take().is_some() {
@@ -66,7 +63,7 @@ pub fn track_video(server: &mut Server, arguments: &Arguments) -> Answer {
         }
         (Some(point), None) => {
             let span = span(&line, image, arguments, reel);
-            go_to(&mut film, image, &progress)?;
+            film.reach(image as usize, &progress)?;
             let found = follow_point(&mut film, span, point, &progress).map_err(|reason| refused(reason, "point"))?;
             if line.surface.take().is_some() {
                 out += "The line does not follow its surface any more: it cannot follow both.\n";
@@ -125,19 +122,6 @@ fn span(line: &Line, image: u32, arguments: &Arguments, reel: Reel) -> Span {
         _ => {}
     }
     span
-}
-
-/// Goes to the image where the search starts. It can be minutes after the last one that needs nothing before it, and
-/// the agent can give up meanwhile.
-fn go_to(film: &mut Film, image: u32, progress: &Progress) -> Result<(), Refusal> {
-    /// Images read before looking at whether someone still waits.
-    const STEP: usize = 256;
-    let key = (0..=image).rev().find(|&key| film.header().is_key(key as usize)).unwrap_or(0);
-    for number in (key..=image).step_by(STEP) {
-        film.gray(number)?;
-        progress.check()?;
-    }
-    Ok(())
 }
 
 fn refused(reason: NotFollowed, what: &str) -> Refusal {

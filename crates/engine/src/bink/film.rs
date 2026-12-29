@@ -10,6 +10,7 @@ use super::{Fault, Header, Video, open, pixels};
 use crate::canvas::Canvas;
 use crate::error::Result;
 use crate::image::{Area, Image};
+use crate::progress::Progress;
 use crate::videos::{Gray, Images};
 
 /// Where a thumbnail is looked for: one picture out of `STEP`, among the first ones.
@@ -123,6 +124,19 @@ impl Film {
     pub fn go_to(&mut self, number: usize) -> Result<()> {
         for _ in 0..self.approach(number, None) {
             self.advance()?;
+        }
+        Ok(())
+    }
+
+    /// Gets ready to follow something from a picture. It can be minutes after the last one that needs nothing before it,
+    /// and someone can give up meanwhile.
+    pub fn reach(&mut self, number: usize, progress: &Progress) -> Result<()> {
+        /// Pictures drawn before looking at whether someone still waits.
+        const STEP: usize = 256;
+        let key = (0..=number).rev().find(|&key| self.header().is_key(key)).unwrap_or(0);
+        for number in (key..=number).step_by(STEP) {
+            self.gray(number as u32)?;
+            progress.check()?;
         }
         Ok(())
     }
