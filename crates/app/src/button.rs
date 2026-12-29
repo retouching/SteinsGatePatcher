@@ -16,7 +16,7 @@ use crate::widgets::{self, Icon};
 /// Height of all that can be pressed or written in, but for the lines of the lists.
 pub const HEIGHT: f32 = 36.0;
 /// Width of the buttons with the shortest words.
-const LEAST: f32 = 88.0;
+pub const LEAST: f32 = 88.0;
 /// Between the edge of a button and its words.
 const SIDE: f32 = 14.0;
 /// Room of a sign next to the words, with the space between them.

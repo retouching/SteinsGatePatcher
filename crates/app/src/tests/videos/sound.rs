@@ -1,7 +1,7 @@
 //! The sound of a video, along its lines.
 
 use eframe::egui::accesskit::Toggled;
-use eframe::egui::{MouseWheelSource, MouseWheelUnit, TouchPhase, pos2};
+use eframe::egui::pos2;
 
 use super::*;
 
@@ -198,14 +198,7 @@ fn the_sound_shows_as_someone_likes() {
     click_at(&mut window, sound.left_bottom() + vec2(64.0 * 3.5, -WAVE));
     assert_eq!(image(&mut window), 3);
     // Back to all of it with the wheel.
-    window.event(Event::ModifiersChanged(Modifiers::COMMAND));
-    for _ in 0..12 {
-        let delta = vec2(0.0, -120.0);
-        let (unit, phase, source) = (MouseWheelUnit::Point, TouchPhase::Move, MouseWheelSource::Wheel);
-        window.event(Event::MouseWheel { unit, delta, phase, source, modifiers: Modifiers::COMMAND });
-        window.run_steps(4);
-    }
-    window.event(Event::ModifiersChanged(Modifiers::NONE));
+    wheel(&mut window, vec2(0.0, -120.0), 12, Modifiers::COMMAND);
     let place = moment(&window, (2.01, LENGTH), WAVE);
     click_at(&mut window, place);
     assert_eq!(image(&mut window), 60);

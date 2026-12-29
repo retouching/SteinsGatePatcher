@@ -86,6 +86,10 @@ pub(super) struct Drawing {
 }
 
 impl Drawing {
+    pub fn is_something_held(&self) -> bool {
+        self.held.is_some()
+    }
+
     fn new(line: usize, shape: Option<usize>) -> Self {
         let tool = if shape.is_some() { Tool::Choose } else { Tool::Rect };
         let (color, opacity, width) = (Color::WHITE, 1.0, 14.0);
@@ -500,7 +504,7 @@ impl View<'_> {
         {
             outline.draw(ui, theme::HOT);
             if !matches!(take, Some(Take::Corner(_) | Take::Move)) {
-                outline.draw_the_handle(ui, frame.0);
+                outline.draw_the_handle(ui, frame.seen);
             }
             outline.0.iter().for_each(|&corner| frame::grip(ui, corner, false));
             if let Some(mouse) = response.hover_pos() {
@@ -651,7 +655,7 @@ impl Studio {
 /// The part of a shape that the mouse can take without moving all of it.
 fn part_of(outline: &Outline, frame: Frame, mouse: Pos2) -> Option<Take> {
     const AROUND: f32 = 9.0;
-    if outline.has_the_handle(frame.0, mouse)[0] {
+    if outline.has_the_handle(frame.seen, mouse)[0] {
         return Some(Take::Turn);
     }
     let near = |&(_, corner): &(usize, Pos2)| corner.distance(mouse) < AROUND;

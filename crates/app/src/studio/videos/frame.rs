@@ -18,27 +18,32 @@ const STEM: f32 = 24.0;
 
 /// From the picture of the window to the screen of the game.
 #[derive(Clone, Copy)]
-pub(super) struct Frame(pub Rect);
+pub(super) struct Frame {
+    /// Where all of the video would be on the window.
+    pub whole: Rect,
+    /// The part of it that shows.
+    pub seen: Rect,
+}
 
 impl Frame {
     /// Points of the window for a pixel of the screen of the game.
     pub fn scale(self) -> f64 {
-        f64::from(self.0.width()) / SCREEN[0]
+        f64::from(self.whole.width()) / SCREEN[0]
     }
 
     pub fn on_the_window(self, [x, y]: Point) -> Pos2 {
-        self.0.min + vec2((x * self.scale()) as f32, (y * self.scale()) as f32)
+        self.whole.min + vec2((x * self.scale()) as f32, (y * self.scale()) as f32)
     }
 
     pub fn on_the_screen(self, place: Pos2) -> Point {
-        let from = place - self.0.min;
+        let from = place - self.whole.min;
         [f64::from(from.x) / self.scale(), f64::from(from.y) / self.scale()]
     }
 
     /// A few words in a corner of the picture, over it.
     pub fn tell(self, ui: &Ui, words: &str) {
         let words = ui.painter().layout_job(theme::small_figures(ui, words, theme::CORE));
-        let place = Rect::from_min_size(self.0.min + vec2(8.0, 8.0), words.size() + vec2(16.0, 6.0));
+        let place = Rect::from_min_size(self.seen.min + vec2(8.0, 8.0), words.size() + vec2(16.0, 6.0));
         ui.painter().rect_filled(place, 6, theme::WALL_TOP.gamma_multiply(0.86));
         ui.painter().galley(place.min + vec2(8.0, 3.0), words, theme::CORE);
     }
@@ -51,6 +56,10 @@ impl Frame {
         const SIDES: u32 = 64;
         /// Points for a pixel of the screen, at least.
         const LEAST: f64 = 3.0;
+        // The video is already as large as in the glass.
+        if self.scale() >= LEAST {
+            return;
+        }
         let [x, y] = self.on_the_screen(mouse);
         let by = LEAST.max(3.0 * self.scale());
         // On the side where there is room for it.
@@ -206,7 +215,8 @@ mod tests {
 
     #[test]
     fn the_window_and_the_screen_agree() {
-        let frame = Frame(Rect::from_min_size(pos2(10.0, 20.0), vec2(480.0, 270.0)));
+        let picture = Rect::from_min_size(pos2(10.0, 20.0), vec2(480.0, 270.0));
+        let frame = Frame { whole: picture, seen: picture };
         assert_eq!(frame.on_the_window([960.0, 540.0]), pos2(250.0, 155.0));
         assert_eq!(frame.on_the_screen(pos2(250.0, 155.0)), [960.0, 540.0]);
     }

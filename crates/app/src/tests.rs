@@ -1645,6 +1645,18 @@ fn pictures_of_the_studio() {
             click_at(window, window.get_by_label("Suivi à l’écran").rect().lerp_inside(vec2(0.343, 0.08)));
             wait_until(window, |window| window.query_by_label("Arrêter").is_none());
         }),
+        scene("videos-zoom-fr", French, HD, |window| {
+            follow_the_phone(window);
+            click(window, "Affichage et vitesse");
+            window.get_by_label("Zoom de la vidéo").focus();
+            press(window, &[Key::ArrowRight; 16]);
+            press(window, &[Key::Escape]);
+        }),
+        scene("videos-late-fr", French, HD, |window| {
+            open_a_line(window, 2);
+            click(window, "Affichage et vitesse");
+            window.get_by_role_and_label(Role::RadioButton, "En retard").click();
+        }),
         scene("videos-large-fr", French, HD, |window| {
             open_a_line(window, 2);
             click(window, "Agrandir l’écran");
@@ -1874,6 +1886,10 @@ fn visit_the_studio(window: &mut Harness<'_, App>, look: impl Fn(&mut Harness<'_
     look(window, "the audio outputs");
     press(window, &[Key::Escape]);
     click(window, "Display and speed");
+    window.get_by_role_and_label(Role::RadioButton, "Late").click();
+    window.run_steps(3);
+    window.get_by_label("Zoom on the video").focus();
+    press(window, &[Key::End]);
     look(window, "how a video shows");
     click(window, "Keyboard shortcuts");
     look(window, "the keys of a video");

@@ -4,6 +4,9 @@ mod draw;
 mod follow;
 mod keys;
 mod sound;
+mod zoom;
+
+use eframe::egui::{MouseWheelSource, MouseWheelUnit, TouchPhase};
 
 use super::*;
 use crate::studio::Booth;
@@ -647,6 +650,18 @@ fn picture(window: &Harness<'_, App>) -> Rect {
 fn on_the_picture(window: &Harness<'_, App>, x: f32, y: f32) -> Pos2 {
     let picture = picture(window);
     picture.min + vec2(x, y) * picture.width() / 1920.0
+}
+
+/// Turns the wheel so many times where the mouse is.
+fn wheel(window: &mut Harness<'_, App>, delta: Vec2, times: usize, modifiers: Modifiers) {
+    window.event(Event::ModifiersChanged(modifiers));
+    for _ in 0..times {
+        let (unit, phase, source) = (MouseWheelUnit::Point, TouchPhase::Move, MouseWheelSource::Wheel);
+        window.event(Event::MouseWheel { unit, delta, phase, source, modifiers });
+        window.run_steps(4);
+    }
+    window.event(Event::ModifiersChanged(Modifiers::NONE));
+    window.run_steps(2);
 }
 
 /// Holds what is at a place of the screen of the game, and moves it.

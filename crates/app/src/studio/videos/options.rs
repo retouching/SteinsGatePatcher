@@ -36,8 +36,11 @@ impl View<'_> {
         let videos = &mut self.studio.videos;
         let speeds = SPEEDS.map(|speed| (speed, t.speed_of(speed)));
         let speeds = speeds.each_ref().map(|(speed, words)| (*speed, words.as_str()));
-        let width = widgets::width_of_a_choice(ui, &speeds).max(ZOOM);
-        let settings = Settings::new(ui, &[t.speed(), t.zoom_of_the_sound()], width);
+        let shifts = [(0, t.exact()), (1, t.too_early()), (-1, t.too_late())];
+        let width = [widgets::width_of_a_choice(ui, &speeds), widgets::width_of_a_choice(ui, &shifts), ZOOM];
+        let width = width.into_iter().fold(0.0, f32::max);
+        let names = [t.as_in_the_game(), t.speed(), t.zoom_of_the_video(), t.zoom_of_the_sound()];
+        let settings = Settings::new(ui, &names, width);
         let switch = |ui: &mut Ui, label, is_on: &mut bool| {
             let is_clicked = widgets::switch(ui, true, label, *is_on).clicked();
             *is_on ^= is_clicked;
@@ -57,18 +60,27 @@ impl View<'_> {
             switch(ui, t.follow(), &mut timeline.follows);
         }
         line_between(ui);
+        if let Some(shift) = settings.choice(ui, t.as_in_the_game(), videos.shift, &shifts) {
+            videos.shift = shift;
+        }
         if let Some(speed) = settings.choice(ui, t.speed(), videos.speed, &speeds) {
             videos.set_speed(speed);
+        }
+        let zoom = |ui: &mut Ui, name: &str, id: &str, share: f64| {
+            let area = settings.line(ui, name, ZOOM);
+            let value = (share * f64::from(STEPS)).round() as u32;
+            let wanted = widgets::slider(ui, area, (Id::unique(id), name), (value, STEPS), &t.percent(share));
+            wanted.map(|value| f64::from(value) / f64::from(STEPS))
+        };
+        if let Some(share) = zoom(ui, t.zoom_of_the_video(), "zoom of the video", videos.zoom.share()) {
+            videos.zoom.set_share(share);
         }
         if videos.timeline.is_there
             && let (Some(facts), Some((_, now))) = (videos.current().facts, videos.here())
         {
-            let area = settings.line(ui, t.zoom_of_the_sound(), ZOOM);
             let share = videos.timeline.share(facts);
-            let value = (share * f64::from(STEPS)).round() as u32;
-            let name = (Id::unique("zoom of the sound"), t.zoom_of_the_sound());
-            if let Some(value) = widgets::slider(ui, area, name, (value, STEPS), &t.percent(share)) {
-                videos.timeline.set_share(f64::from(value) / f64::from(STEPS), facts, now.seconds());
+            if let Some(share) = zoom(ui, t.zoom_of_the_sound(), "zoom of the sound", share) {
+                videos.timeline.set_share(share, facts, now.seconds());
             }
         }
         line_between(ui);

@@ -82,6 +82,12 @@ pub(super) struct Following {
     told: Option<Told>,
 }
 
+impl Following {
+    pub fn is_something_held(&self) -> bool {
+        self.held.is_some()
+    }
+}
+
 /// How the last search ended.
 enum Told {
     Found(Report),

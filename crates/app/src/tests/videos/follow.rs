@@ -10,7 +10,7 @@ const RATE: f64 = 30_000.0 / 1001.0;
 const LINE: &str = "[[line]]\nfrom = 0.167\nto = 1.335\ntext = \"{pos 1200 600}WORDS\"\n";
 
 /// The studio on the line of `imv005`, at the image 20.
-fn open_the_squares(bench: &Bench) -> Harness<'static, App> {
+pub(super) fn open_the_squares(bench: &Bench) -> Harness<'static, App> {
     testing::put_squares_in_a_video(&bench.folder);
     open_the_line(bench)
 }
@@ -36,13 +36,13 @@ fn line(window: &Harness<'_, App>) -> Line {
 }
 
 /// The corners of the surface at an image.
-fn corners(window: &Harness<'_, App>, image: u32) -> [[f64; 2]; 4] {
+pub(super) fn corners(window: &Harness<'_, App>, image: u32) -> [[f64; 2]; 4] {
     line(window).surface.unwrap().at(Time::of_image(image, RATE)).0
 }
 
 /// Whether two places are the same, give or take what the mouse cannot do on this window.
 #[track_caller]
-fn is_close(found: [f64; 2], wanted: [f64; 2], room: f64) {
+pub(super) fn is_close(found: [f64; 2], wanted: [f64; 2], room: f64) {
     assert!((0..2).all(|axis| (found[axis] - wanted[axis]).abs() < room), "{found:?} is not {wanted:?}");
 }
 
@@ -60,7 +60,7 @@ fn wait_for_the_search(window: &mut Harness<'_, App>) {
 }
 
 /// A surface over the squares at the image 20, whose corners are whole numbers.
-fn show_a_surface(window: &mut Harness<'_, App>) {
+pub(super) fn show_a_surface(window: &mut Harness<'_, App>) {
     start(window, "Track a surface");
     drag(window, (905.0, 296.0), (1494.0, 754.0), NONE);
     is_close(corners(window, 20)[0], [905.0, 296.0], 4.0);

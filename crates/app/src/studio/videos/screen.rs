@@ -1,7 +1,7 @@
 //! The words of the lines on the picture of the video: the mouse and the keyboard move them and turn them there.
 
 use eframe::egui::{
-    CursorIcon, EventFilter, Id, Key, Modifiers, Popup, Pos2, Rect, Response, Role, Sense, Stroke, Ui, WidgetInfo,
+    CursorIcon, EventFilter, Id, Key, Modifiers, Popup, Pos2, Response, Role, Sense, Stroke, Ui, WidgetInfo,
 };
 use sgp_engine::videos::{self, Line, SCREEN, Show, Spot, Time, What};
 
@@ -79,7 +79,7 @@ pub(super) struct Held {
 
 impl View<'_> {
     /// What the mouse and the keyboard do on the picture.
-    pub(super) fn over_the_picture(&mut self, ui: &mut Ui, picture: Rect) {
+    pub(super) fn over_the_picture(&mut self, ui: &mut Ui, frame: Frame) {
         let t = self.t;
         let videos = &mut self.studio.videos;
         let (has_texts, has_tools) = (videos.has_texts, videos.mode.is_some());
@@ -87,7 +87,7 @@ impl View<'_> {
         let is_ready = has_texts && videos.current().current().is_some();
         // Nothing can be moved with the keyboard without a line.
         let sense = if is_ready { Sense::click_and_drag() } else { Sense::CLICK | Sense::DRAG };
-        let response = ui.interact(picture, screen_id(), sense);
+        let response = ui.interact(frame.seen, screen_id(), sense);
         let place = videos.current().current().map(|line| videos.place_of(line));
         let name = match videos.mode {
             Some(Mode::Drawing(_)) => t.drawing_on_the_screen(),
@@ -104,21 +104,36 @@ impl View<'_> {
         if has_tools && is_free && ui.memory(|memory| memory.focused().is_none()) {
             response.request_focus();
         }
-        let frame = Frame(picture);
+        let zoom = &self.studio.videos.zoom;
+        if zoom.is_close() {
+            // What goes out of the picture stays out of the page.
+            ui.shrink_clip_rect(frame.seen);
+        }
+        let button = zoom.way_back(frame.seen);
+        let is_on_the_button = button.zip(ui.input(|input| input.pointer.latest_pos()));
+        let is_on_the_button = is_on_the_button.is_some_and(|(button, mouse)| button.contains(mouse));
+        if !is_on_the_button || self.studio.videos.is_something_held() {
+            self.use_the_picture(ui, &response, (frame, at), has_texts);
+            self.move_the_video(ui, &response, frame);
+        }
+        self.way_back(ui, frame.seen);
+    }
+
+    fn use_the_picture(&mut self, ui: &mut Ui, response: &Response, (frame, at): (Frame, Time), has_texts: bool) {
         if let Some(what) = self.studio.videos.picking {
             self.studio.let_go();
-            return self.pick(ui, &response, frame, what);
+            return self.pick(ui, response, frame, what);
         }
         match &self.studio.videos.mode {
-            Some(Mode::Drawing(_)) => self.draw(ui, &response, frame, at),
-            Some(Mode::Following(_)) => self.follow(ui, &response, frame, at),
-            None if has_texts => self.words_of_the_screen(ui, &response, frame, at),
+            Some(Mode::Drawing(_)) => self.draw(ui, response, frame, at),
+            Some(Mode::Following(_)) => self.follow(ui, response, frame, at),
+            None if has_texts => self.words_of_the_screen(ui, response, frame, at),
             None => self.studio.videos.held = None,
         }
     }
 
     fn words_of_the_screen(&mut self, ui: &Ui, response: &Response, frame: Frame, at: Time) {
-        let picture = frame.0;
+        let picture = frame.seen;
         self.keys_of_the_words(ui, response);
         let mouse = ui.input(|input| input.pointer.latest_pos());
         let is_down = ui.input(|input| input.pointer.primary_down());
@@ -205,7 +220,7 @@ impl View<'_> {
         let shown = self.studio.shown();
         let Some(held) = self.studio.videos.held.as_ref().filter(|held| held.has_moved) else { return };
         let stroke = Stroke::new(1.0, theme::HOT.gamma_multiply(0.85));
-        let picture = frame.0;
+        let picture = frame.seen;
         if let Some(x) = held.guides[0] {
             ui.painter().vline(frame.on_the_window([x, 0.0]).x, picture.y_range(), stroke);
         }
@@ -388,7 +403,7 @@ fn find(
 ) -> Option<(usize, Grip)> {
     let known = words.iter().find(|words| Some(words.line) == current);
     let [is_on_the_handle, is_on_the_stem] =
-        known.map_or([false; 2], |words| words.outline.has_the_handle(frame.0, mouse));
+        known.map_or([false; 2], |words| words.outline.has_the_handle(frame.seen, mouse));
     if let Some(words) = known.filter(|_| is_on_the_handle) {
         return Some((words.line, Grip::Handle));
     }

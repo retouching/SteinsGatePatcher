@@ -272,6 +272,12 @@ texts! {
     spectrum: "Spectrogram", "Spectrogramme";
     follow: "Follow the playback", "Suivre la lecture";
     zoom_of_the_sound: "Zoom on the sound", "Zoom du son";
+    zoom_of_the_video: "Zoom on the video", "Zoom de la vidéo";
+    all_of_the_video: "Show all of the video", "Voir toute la vidéo";
+    as_in_the_game: "As in the game", "Comme dans le jeu";
+    exact: "On time", "À l’heure";
+    too_early: "Early", "En avance";
+    too_late: "Late", "En retard";
     shortcuts: "Keyboard shortcuts", "Raccourcis clavier";
     only_a_drawing: "Drawing", "Dessin";
     line_start: "Start", "Début";
@@ -617,6 +623,16 @@ impl Language {
             Choice::Picture => self.replace_with(),
         };
         button.trim_end_matches('…')
+    }
+
+    /// The game can do the same with the lines of its videos.
+    pub fn shifted_texts(self, is_early: bool) -> &'static str {
+        match (is_early, self) {
+            (true, English) => "The texts are one image early, which can happen in the game.",
+            (true, French) => "Les textes ont une image d’avance, ce qui peut arriver dans le jeu.",
+            (false, English) => "The texts are one image late, which can happen in the game.",
+            (false, French) => "Les textes ont une image de retard, ce qui peut arriver dans le jeu.",
+        }
     }
 
     /// Why a video is silent.
@@ -968,7 +984,7 @@ impl Language {
 
     /// What someone presses in the page of a video, and what it does.
     pub fn shortcuts_of_the_videos(self) -> impl Iterator<Item = [String; 2]> {
-        const LIST: [[[&str; 2]; 2]; 18] = [
+        const LIST: [[[&str; 2]; 2]; 19] = [
             [
                 ["Space", "Espace"],
                 ["Play or pause. In the text: Ctrl+Space", "Lecture ou pause. Dans le texte : Ctrl+Espace"],
@@ -1022,7 +1038,11 @@ impl Language {
                 ["Shift held down", "Maj maintenue"],
                 ["The text turns by 15 degrees", "Le texte tourne de 15 en 15 degrés"],
             ],
-            [["Ctrl+wheel", "Ctrl+molette"], ["Zoom on the sound", "Zoom du son"]],
+            [["Ctrl+wheel", "Ctrl+molette"], ["Zoom on the video, or on the sound", "Zoom de la vidéo, ou du son"]],
+            [
+                ["Middle button", "Bouton du milieu"],
+                ["Goes along a video with a zoom", "Se déplacer dans une vidéo agrandie"],
+            ],
         ];
         let said = move |texts: [&str; 2]| match self {
             English => texts[0].replace('+', "\u{a0}+\u{a0}"),

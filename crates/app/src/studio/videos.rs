@@ -25,6 +25,7 @@ mod strip;
 mod style;
 mod timeline;
 mod worker;
+mod zoom;
 
 use std::ops::Range;
 
@@ -42,6 +43,7 @@ use self::scout::{Found, Wanted};
 use self::screen::Held;
 use self::timeline::Timeline;
 use self::worker::Worker;
+use self::zoom::Zoom;
 use super::Progress;
 
 /// The videos to list, or the lines of one of them.
@@ -98,6 +100,9 @@ pub struct Videos {
     told: Option<(Told, f64)>,
     /// What the mouse moves on the picture.
     held: Option<Held>,
+    zoom: Zoom,
+    /// The lines that show are those of the next image, with 1, or of the one before, with -1.
+    shift: i64,
     /// The tools that someone uses on the picture.
     mode: Option<Mode>,
     /// The next click on the picture takes a color.
@@ -142,6 +147,8 @@ impl Videos {
             marked: None,
             told: None,
             held: None,
+            zoom: Zoom::default(),
+            shift: 0,
             mode: None,
             picking: None,
             was_writing: false,
@@ -262,6 +269,7 @@ impl Videos {
                 booth.player.set_speed(self.speed);
                 self.hearing.set(&booth.player);
                 self.booth = Some(booth);
+                self.zoom = Zoom::default();
             }
             Err(error) => reel.trouble = Some(error),
         }
@@ -272,6 +280,16 @@ impl Videos {
         if let Some(mut booth) = self.booth.take() {
             self.reels[booth.number].place = Some(booth.image());
         }
+    }
+
+    /// Whether the mouse has taken something on the picture.
+    fn is_something_held(&self) -> bool {
+        self.held.is_some()
+            || match &self.mode {
+                Some(Mode::Drawing(drawing)) => drawing.is_something_held(),
+                Some(Mode::Following(following)) => following.is_something_held(),
+                None => false,
+            }
     }
 
     /// Shows the line that is open, unless the image that is there does.
@@ -474,6 +492,12 @@ impl Videos {
         self.hearing.is_busy()
             || self.is_choosing && self.scout.as_ref().is_some_and(Worker::is_busy)
             || self.booth.as_mut().is_some_and(|booth| !booth.is_drawn())
+    }
+
+    /// The left, the top, the right and the bottom of what shows of the screen.
+    #[cfg(test)]
+    pub fn part(&self) -> [f64; 4] {
+        self.zoom.part()
     }
 
     #[cfg(test)]
