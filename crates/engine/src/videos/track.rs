@@ -210,6 +210,18 @@ impl Surface {
     }
 }
 
+impl Surface {
+    /// Puts the corners somewhere by hand at a time. Between two times that someone corrected, what was added goes from
+    /// one to the other.
+    pub fn correct(&mut self, at: Time, corners: [[f64; 2]; 4]) {
+        let found = Row::between(&self.path, at);
+        let values = std::array::from_fn(|value| corners.as_flattened()[value] - found[value]);
+        self.fix.retain(|row| row.at != at);
+        self.fix.push(Row { at, values });
+        self.fix.sort_by_key(|row| row.at);
+    }
+}
+
 fn follow<const N: usize>(
     images: &mut impl Images,
     span: Span,

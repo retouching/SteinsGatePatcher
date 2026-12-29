@@ -495,6 +495,22 @@ fn a_surface_can_be_searched_again_from_a_correction() {
 }
 
 #[test]
+fn the_corners_can_be_put_by_hand() {
+    let seconds = |seconds: f64| Time::new(seconds).unwrap();
+    let square = |by: f64| corners([100.0 + by, 100.0, 300.0 + by, 200.0]);
+    let row = |at: f64, by: f64| Row::of_surface(seconds(at), square(by), [0.0; 2]);
+    let mut surface = Surface { start: seconds(1.0), path: vec![row(1.0, 0.0), row(3.0, 20.0)], ..Surface::default() };
+    surface.correct(seconds(2.0), square(16.0));
+    surface.correct(seconds(2.0), square(14.0));
+    assert_eq!(surface.fix.len(), 1);
+    let left = |surface: &Surface, at: f64| surface.at(seconds(at)).0[0][0];
+    // Nothing was added at the start, and what was added stays after the last correction.
+    assert_eq!([1.0, 1.5, 2.0, 3.0].map(|at| left(&surface, at)), [100.0, 107.0, 114.0, 124.0]);
+    surface.correct(seconds(3.0), square(20.0));
+    assert_eq!([2.0, 2.5, 3.0].map(|at| left(&surface, at)), [114.0, 117.0, 120.0]);
+}
+
+#[test]
 fn an_image_is_made_small() {
     // Twice as large, with something else after each row.
     let (width, height, pitch) = (WIDTH * 2, HEIGHT * 2, WIDTH * 2 + 7);
