@@ -45,7 +45,7 @@ When more than half of at least 100 entries match nothing, the translation is re
 
 A translation is made from one `Edition`. `Catalog::read` finds the one of the game, and `create` writes it in `patch.toml`. The studio refuses another one with `WrongEdition`, before it looks at the texts. Two translations with the same name and the same language are not the same when their editions differ.
 
-`patch.toml` has `format = 1` and no `game_language` for English, as before the other versions were known: the first patchers read it. The others have `format = 2`, which makes the first patchers ask for an update.
+`patch.toml` has `format = 1` and no `game_language` for English, as before the other versions were known: the first patchers read it. The others have `format = 2`, which makes the first patchers ask for an update. The file for the players of a translation with lines in the videos has `format = 3`, for the same reason: `pack` writes it.
 
 A check and an installation take a translation of any version. When one was made from another language than the one of the game (`App::other_language`), the list of the window has a warning under it, and the window asks before it installs it. Neither happens when the same translation is already there. `SteinsGatePatcher install` only says it. `Bridge::between` compares the code of the scripts with the hash of the build that its tables know: an unknown build gives `WrongEdition`. Then `Bridge::cross` makes a `Catalog` whose files have the texts of the other version, found by their hashes (`TextFile::push_key`), and whose scripts have a place for each of them. The rest of an installation is the same as for the version of the translation.
 
@@ -94,7 +94,7 @@ A picture with translated words is the official one with a few parts in the plac
 
 ### Lines of the videos
 
-A video has one file, `videos/<name>.toml`, for all the versions of the game. The documentation of `videos.rs` has its format. Times are in seconds and places on a screen of 1920 × 1080, because the number of images and their size change from one version to another. Only the tests use this module.
+A video has one file, `videos/<name>.toml`, for all the versions of the game. The documentation of `videos.rs` has its format. Times are in seconds and places on a screen of 1920 × 1080, because the number of images and their size change from one version to another.
 
 | Submodule | Role |
 |---|---|
@@ -107,6 +107,7 @@ A video has one file, `videos/<name>.toml`, for all the versions of the game. Th
 | `show` | Where everything is and how it looks at a time |
 | `track` | Follows a point or a surface in the images of the video, for the `path` of a line |
 | `ink`, `draw` | Fills the outlines, blurs, and lays everything on an image |
+| `game` | Shows the lines in the game. See [below](#lines-in-the-game) |
 
 `Video::read` never fails. What it cannot read is a problem of its line, with its row, and stays in the file until someone changes this key. A region with a mistake of syntax cannot be written: `text` answers `Error::BadText`. `save` writes nothing when the file is not the one that was read.
 
@@ -121,6 +122,25 @@ A fade is only for the words, unless the line has `fade_box`: a box that covers 
 `follow_point` and `follow_surface` put the image where the search starts on each of the others, as blurred as it, from a large blur to a small one, on 640 × 360 pixels. They get the images from `Images`, in gray and in an order that a video can be read in: forward from the start, then backward by groups of 64. The answer has the rows of the `path`, the quality of each image, and why the search ended on each side; `renew` puts the rows in a line, and keeps the side that was not searched when it starts again from a correction.
 
 The four pixels around a drawing have its color without any opacity. The game mixes the pixels when it enlarges an image, and the edges would get gray.
+
+### Lines in the game
+
+The game has no text above its videos, but it has backgrounds. `GameLines::read` gives everything that the lines change in the archives: scripts, plates that are drawn when `bg.mpk` is written, and a silent sound. Without any line to show, the three archives are not touched. With one, `bg.mpk` is written again, and takes 1.2 GB more while the translation is installed.
+
+| Submodule of `videos/game` | Role |
+|---|---|
+| `plates` | Puts the `pieces` of each video on plates, and says when each cell shows on which background: a `Reel` |
+| `follower` | The part added to `MACROSYS`, which goes through the reel of the video that plays |
+| `sites` | The places of the scripts that play a video, found by their bytes, and what each one needs |
+| `code` | Writes instructions, and puts them in a script |
+| `machine` | For the tests: runs these instructions, with a sound, a player and a window that someone moves |
+
+- **Plates**: 1920 × 3240 pixels, cut in cells of the shape of the screen, from 1280 units wide to 384. A smaller cell is less sharp. What moves without changing has an area larger than its cell, which goes around in it, and what fades has a background of its own. Backgrounds 3 to 6 show the plates, and one of the four has to be free to load the next one. When this does not fit, or takes more than 11 plates, `Effort` gives up some of the sharpness, then of how often a drawing changes. The first nine plates take entries of `bg.mpk` that no script loads, in any version of the game. The others come after the last entry. The game was seen with two of these
+- **Clock**: the pictures of the game do not come at a regular rate, so the follower asks where the silent sound is. It takes the place of an entry of `se.mpk` that no script plays. When someone moves the window, the game and the video stop but not the sound: a jump of more than half a second is taken for this. Without a sound, the follower counts the pictures
+- **Early**: the order to show a background takes effect two pictures later, and everything is 2/60 of a second early for this
+- **Alone on the screen**: the game plays most of its videos in a mode where nothing shows above them. When they have lines, they are played in the one of the videos behind a scene, with a priority above everything. Without lines, each instruction is the one of the game
+- **Loops**: `imv004` and `imv038` start again and again behind a scene, until the player goes on. Their thread starts the reel again too. After a save is loaded in the middle of one, its lines come back with the next video
+- A place that is not found makes the video `Mistake::NotShown`, and leaves the others. So do the videos that no script plays above a scene (`title`), or that only the phone or the gallery play
 
 ### Videos
 

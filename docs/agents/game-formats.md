@@ -60,9 +60,12 @@ An entry: u32 compression (always 0), u32 index, u64 offset, u64 size, u64 size 
 | `system` | 29 DXT5 textures (`.DDS`, up to 4096 × 4096), `FONT.PNG`, `FONT2.PNG`, `WAVTABLE.DAT` |
 | `manual` | `PAGE1.PNG` and `PAGE2.PNG`, 1920 × 1080 |
 | `mask` | 20 PNG |
-| `bg` | 507 PNG, 1.2 GB |
+| `bg` | 507 PNG, 1.2 GB. No script loads 158, 161, 175, 176, 186 and 199 to 202 |
 | `chara` | 165 PNG and their `.lay` |
-| `bgm`, `se`, `voice`, `movie`, `shader`, `mgsshader` | Not read |
+| `se` | 199 Ogg Vorbis. No script plays 132 |
+| `bgm`, `voice`, `movie`, `shader`, `mgsshader` | Not read |
+
+The game finds an entry that is added after the last one, with the next index.
 
 PNG files have 8 bits per channel, no palette and no interlacing. Many have a color profile before the pixels: the first 128 bytes give their size, but not their data.
 
@@ -142,6 +145,38 @@ Each background and character has 40 variables: backgrounds 0 to 7 from `0x1194`
 - blocks: 4 × f32, where a square of 30 pixels goes, then where it comes from
 
 The exact place of the texts and of the name in the dialogue box, and the colors, are in `Game.exe`. Those of `letters.rs` are approximations.
+
+### Videos
+
+`Game.exe` has a list of 38 names, and the scripts call a video by its place in it, from 0. The program has the same list in `movies.rs`. Each number below is an expression.
+
+| Bytes | Instruction |
+|---|---|
+| `01 22 <mode> <plane> <video> <can be skipped>` | Plays a video |
+| `01 24 <video>`, then `01 26 <mode> <plane> <expression>` | The same in two steps |
+| `01 23 00`, `01 23 02`, `01 23 03` | Waits for its end, stops it, draws its picture in the mode 1 |
+| `00 23 02 00 <sound> <loops>`, `00 24 02` | Plays an entry of `se` on the channel 2, stops it |
+| `00 01 <group> <script> <u16 label>`, `00 00` | Runs a label at the same time, and ends it |
+
+- In the mode 1, the video has the screen for itself. In the modes 5 and 13, it has a priority among the backgrounds, in `0x18BA`, and an opacity in `0x18C2`: `0x18BB` and `0x18BC` when it starts in two steps, and then they are set after it. The mode 4 is only the one of `imv003`, whose scene shows backgrounds above it
+- The plane 2 is the phone
+- The flag 1851 says that a video plays, 1856 that the player clicked to end the opening. The flags 3000 and 3001 show the backgrounds and the words
+- `0xEBA` and `0xEBB` are the length of the sound of the channel 2 and where it is, in a unit that the follower does not need to know
+- A background also has its opacity at +10, up to 255, which only counts when +11 is 1
+- A table of numbers is read with `2A <label> <place>`, at a multiple of four from the start of the file
+- A thread has 32 variables, `2D` 47 to 78. No script uses 71 to 75
+
+| Script | Videos |
+|---|---|
+| `SG00_01` | `prologue01`, `prologue02`, `imv005`, and `imv001` on the phone, as in `SG11_05` |
+| `MAIN00`, `_STARTUP_WIN` | `op` |
+| `MACROSYS2`, macro 375 | `imv002`, `imv006` to `imv010`, `imv018`, `imv023`, `imv027`, `imv034`, `imv034b`, `imv037`, `imv039`. The variable 1 has the number |
+| `MACROSYS2`, macros 403 to 409 | `ending_c`, `ending_f`, `ending_m`, `ending_r`, `ending_s`, `imv041`, `imv042` |
+| `SG05_01` | `imv003` |
+| Many scenes | `imv004`, `imv038`, `imv047` and `timeleapbg`, behind the texts |
+| The start, the phone, the gallery | `title`, `ar`, `imv001`, `imv036`, `imv050`, `imv051` |
+
+No script plays `imv043` nor `op2`.
 
 ## Menus
 

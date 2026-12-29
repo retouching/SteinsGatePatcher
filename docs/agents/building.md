@@ -25,6 +25,15 @@ SGP_LAUNCHER=target/x86_64-pc-windows-gnu/release/Launcher.exe cargo run -p stei
 
 Without `SGP_LAUNCHER`, the program leaves the launcher of the game in its place. It is not compressed: antiviruses distrust a program that unpacks another one.
 
+## Silent sound
+
+`crates/engine/assets/silence.zip` has the 300 seconds of silence that are the clock of the lines in the videos. The number of bytes each second does not change, so the place in the file is the time, whatever the game counts. It is made with ffmpeg, then zipped alone:
+
+```sh
+ffmpeg -f lavfi -i anullsrc=r=44100:cl=mono -t 300 -map_metadata -1 -fflags +bitexact -flags:a +bitexact \
+    -c:a libvorbis -b:a 64k -minrate 64k -maxrate 64k silence.ogg
+```
+
 ## Licenses
 
 The program shows the licenses of its libraries and of those of the launcher, from `crates/app/assets/licenses.txt`. After a change in `Cargo.lock`, a test fails until `scripts/licenses.py` writes this file again. It needs Python 3.
