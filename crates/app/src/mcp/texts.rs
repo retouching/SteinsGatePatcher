@@ -1,6 +1,7 @@
 //! The tools that read, write and show the texts.
 
 use std::fmt::{self, Display, Write};
+use std::str::FromStr;
 
 use sgp_engine::{Document, Line, Place, Project, Section};
 
@@ -15,7 +16,7 @@ const USUAL_TEXTS: usize = 100;
 const USUAL_RESULTS: usize = 40;
 const MOST_TEXTS: usize = 300;
 /// Length of an answer, in bytes. The agents cut those that are much longer.
-const LENGTH: usize = 32_000;
+pub const LENGTH: usize = 32_000;
 /// Texts shown on the screen at once.
 const MOST_SCENES: usize = 6;
 /// Pixels of a scene: enough to read its texts.
@@ -282,10 +283,10 @@ fn texts(count: usize) -> String {
 }
 
 /// Reads numbers such as `1-40, 52`.
-fn ranges(text: &str) -> Option<Vec<(usize, usize)>> {
+pub fn ranges<N: FromStr + PartialOrd>(text: &str) -> Option<Vec<(N, N)>> {
     let range = |part: &str| {
         let (first, last) = part.split_once('-').unwrap_or((part, part));
-        let (first, last) = (first.trim().parse().ok()?, last.trim().parse().ok()?);
+        let (first, last): (N, N) = (first.trim().parse().ok()?, last.trim().parse().ok()?);
         (first <= last).then_some((first, last))
     };
     text.split(',').map(range).collect()
@@ -299,6 +300,7 @@ mod tests {
     fn reads_ranges_of_numbers() {
         assert_eq!(ranges("1-40, 52"), Some(vec![(1, 40), (52, 52)]));
         assert_eq!(ranges(" 7 "), Some(vec![(7, 7)]));
-        assert_eq!([ranges(""), ranges("a"), ranges("5-2"), ranges("1-")], [None, None, None, None]);
+        assert_eq!(ranges("0.5 - 2"), Some(vec![(0.5, 2.0)]));
+        assert_eq!(["", "a", "5-2", "1-"].map(ranges::<usize>), [None, None, None, None]);
     }
 }

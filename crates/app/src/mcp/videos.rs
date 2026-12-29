@@ -1,14 +1,23 @@
 //! The tools about the videos of the game: the lines that the translation adds to them.
 
+mod lines;
+
+pub use lines::{TIMES, read_lines, write_lines};
+
+use std::collections::BTreeMap;
 use std::fmt::{self, Display, Write};
 use std::io::ErrorKind;
 
 use sgp_engine::bink::{Film, Header};
-use sgp_engine::videos::{Time, Video};
-use sgp_engine::{Error, Movie, Project, Quality};
+use sgp_engine::videos::{Line, Time, Video};
+use sgp_engine::{Error, Movie, Problem, Project, Quality};
 
 use super::tools::Arguments;
-use super::{Answer, Refusal, Server, said};
+use super::{Answer, ENGLISH, Open, Refusal, Server, said};
+use crate::language::place;
+
+/// The lines of the videos, as the agent knows them.
+pub type Known = BTreeMap<&'static str, Video>;
 
 /// How the images of a video are counted: from 0, as in the studio.
 #[derive(Debug, Clone, Copy)]
@@ -28,12 +37,70 @@ impl Reel {
             end: Time::new(header.duration().as_secs_f64()).unwrap_or_default(),
         }
     }
+
+    fn time(self, image: u32) -> Time {
+        Time::of_image(image, self.rate)
+    }
+
+    /// The first and the last image where a line shows, if there is one.
+    fn of_line(self, line: &Line) -> Option<(u32, u32)> {
+        let [first, after] = [line.from, line.to].map(|time| time.first_image(self.rate));
+        (first < after).then(|| (first, after - 1))
+    }
+
+    /// Refuses an image that the video does not have.
+    fn check(self, image: u32) -> Result<(), String> {
+        let last = self.count - 1;
+        if image <= last { Ok(()) } else { Err(format!("there is no image {image}: they go from 0 to {last}")) }
+    }
 }
 
 impl Display for Reel {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         let rate = (self.rate * 100.0).round() / 100.0;
         write!(out, "{} s, {} images, {rate} each second", self.end.seconds(), self.count)
+    }
+}
+
+impl Open {
+    /// A video of the game, from its name or its number.
+    fn movie(&self, name: &str) -> Result<Movie, Refusal> {
+        let wanted = name.trim().to_lowercase();
+        let wanted = wanted.strip_suffix(".bk2").unwrap_or(&wanted);
+        let is_it = |movie: &Movie| movie.name == wanted || number(movie).to_string() == wanted;
+        let found = Movie::all(self.project.game()).into_iter().find(is_it);
+        found.ok_or_else(|| format!("The game has no video named {name}. `list_videos` has their names.").into())
+    }
+
+    /// The lines of a video as they are now, which the agent is about to read.
+    fn read_lines(&mut self, movie: &Movie) -> Result<Video, Refusal> {
+        let video = read(&self.project, movie.name)?;
+        self.videos.insert(movie.name, video.clone());
+        Ok(video)
+    }
+
+    /// The lines that the agent has in mind when it gives their numbers.
+    fn known_lines(&mut self, movie: &Movie) -> Result<Video, Refusal> {
+        self.videos.get(movie.name).cloned().map_or_else(|| self.read_lines(movie), Ok)
+    }
+
+    /// Writes the lines that an agent changed, unless someone else changed them since it read them.
+    fn save_lines(&mut self, movie: &Movie, reel: Reel, mut video: Video) -> Result<Video, Refusal> {
+        let is_saved = {
+            let _turn = self.turns.texts();
+            video.save(self.project.folder())?
+        };
+        if is_saved {
+            self.videos.insert(movie.name, video.clone());
+            return Ok(video);
+        }
+        let video = self.read_lines(movie)?;
+        let mut out = format!(
+            "Someone else changed {} after you read it: nothing was written. Do your change again on what it has now.\n",
+            Video::path_of(movie.name)
+        );
+        lines::write_briefly(&mut out, reel, &video, 0..video.len());
+        Err(out.into())
     }
 }
 
@@ -61,6 +128,14 @@ fn film(movie: &Movie) -> Result<Film, Refusal> {
         .into());
     }
     Ok(movie.film(Quality::Standard)?.in_a_hurry())
+}
+
+/// Writes what is wrong with some lines, on a row for each problem.
+fn write_problems<'p>(out: &mut String, problems: impl IntoIterator<Item = &'p (Option<usize>, Problem)>) {
+    for (number, problem) in problems {
+        let line = number.map_or(String::new(), |number| format!("line {}, ", number + 1));
+        let _ = writeln!(out, "! {line}{}: {}", place(problem), ENGLISH.problem(&problem.kind));
+    }
 }
 
 /// What the lines of some videos are.

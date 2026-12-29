@@ -191,6 +191,7 @@ struct Open {
     project: Project,
     screen: Screen,
     turns: Turns,
+    videos: videos::Known,
 }
 
 impl Server {
@@ -279,7 +280,7 @@ impl Server {
             let _turn = turns.game(&self.progress)?;
             launcher::open(&game, &path, &self.progress)?
         };
-        self.open = Some(Open { project, screen: Screen::new(&game), turns });
+        self.open = Some(Open { project, screen: Screen::new(&game), turns, videos: videos::Known::new() });
         // The user finds it in the window.
         self.config.add(&path);
         self.folder = Some(path);

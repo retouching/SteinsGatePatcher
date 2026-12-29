@@ -42,6 +42,12 @@ enum Kind {
     Choice(&'static [&'static str]),
     /// Texts with their numbers.
     Texts,
+    /// Numbers and ranges of numbers, in a text.
+    Ranges,
+    /// As many numbers.
+    Numbers(usize),
+    /// Lines of a video, with their settings.
+    Lines,
 }
 
 const fn needed(name: &'static str, kind: Kind, description: &'static str) -> Field {
@@ -55,7 +61,7 @@ const fn optional(name: &'static str, kind: Kind, description: &'static str) -> 
 const FILE: Field =
     needed("file", Kind::Text, "Name of the file, such as names or story/00-prologue/SG00_01. SG00_01 is enough.");
 const PICTURE: Field = needed("name", Kind::Text, "Name of the picture, such as system/CONFIG.");
-
+const VIDEO: Field = needed("video", Kind::Text, "Name of the video, such as imv005, or its number in list_videos.");
 const LANGUAGE: &str = "Code of its language, such as fr or pt-BR.";
 const AUTHORS: &str = "Names separated by commas.";
 
@@ -219,6 +225,50 @@ pub const TOOLS: &[Tool] = &[
         run: videos::list_videos,
     },
     Tool {
+        name: "read_lines",
+        title: "Read the lines of a video",
+        description: "Reads the lines that the translation adds to a video, from the lowest to the highest, with all their settings: one JSON object on each row, as write_lines takes it. The problems of a line come under it, after a !.",
+        effect: Effect::None,
+        fields: &[
+            VIDEO,
+            optional("lines", Kind::Ranges, "Numbers of the lines, such as 1, 3-5. The default is all of them."),
+            optional("times", Kind::Choice(videos::TIMES), "How the times are given. The default is seconds."),
+            optional("paths", Kind::Flag, "true also gives the long paths of what the lines follow."),
+        ],
+        run: videos::read_lines,
+    },
+    Tool {
+        name: "write_lines",
+        title: "Write the lines of a video",
+        description: "Adds, changes, removes or reorders the lines of a video. The window of the program shows them at once. Nothing is written when something is wrong. All the numbers are those of read_lines, before this call.",
+        effect: Effect::Writes,
+        fields: &[
+            VIDEO,
+            needed(
+                "times",
+                Kind::Choice(videos::TIMES),
+                "How the times are given: seconds, or images from 0. In images, `to` is the last image that shows the line.",
+            ),
+            optional(
+                "lines",
+                Kind::Lines,
+                "With its number, a line only changes the settings that are given, and null takes one away. Without a number, it is a new line.",
+            ),
+            optional("remove", Kind::Ranges, "Numbers of the lines to remove, such as 2, 5-7."),
+            optional(
+                "order",
+                Kind::Ranges,
+                "Every line in its new order, such as 3, 1-2. The last ones show above the others.",
+            ),
+            optional(
+                "place",
+                Kind::Numbers(2),
+                "Where the words without {pos} go in this video: the middle of their bottom, [x, y] on 1920 × 1080.",
+            ),
+        ],
+        run: videos::write_lines,
+    },
+    Tool {
         name: "write_notes",
         title: "Write the notes",
         description: "Writes the notes of the translators: names, tone, words to always translate the same way, what is left to do. Without add, it replaces what the translators wrote. Players never see them, and status shows them.",
@@ -348,27 +398,57 @@ impl Tool {
     }
 }
 
+/// The settings of a line of a video, in a few words.
+fn line() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "number": { "type": "integer", "minimum": 1, "description": "To change this line. A new line has none." },
+            "from": { "type": "number", "description": "When it starts to show." },
+            "to": { "type": "number", "description": "When it stops." },
+            "text": { "type": "string", "description": "Its words, with their tags." },
+            "review": { "description": "true hides it from the game until someone accepts it." },
+            "only": { "description": "Languages of the game that show it: [\"japanese\"]." },
+            "draw": { "description": "The shapes under the words." },
+            "fade": { "description": "How many seconds the words take to come and to go: [0.3, 0.5]." },
+            "fade_box": { "description": "true makes the box and the shapes fade too." },
+            "track": { "description": "The point that it follows." },
+            "surface": { "description": "The surface that it follows." },
+            "key": { "description": "What changes while it shows." },
+        },
+        "additionalProperties": false,
+    })
+}
+
 impl Field {
     fn describe(&self) -> Value {
+        let numbers = |count: usize| json!({ "type": "array", "items": { "type": "number" }, "minItems": count, "maxItems": count });
         let mut schema = match self.kind {
             Kind::Text => json!({ "type": "string" }),
             Kind::Number => json!({ "type": "integer", "minimum": 1 }),
             Kind::Flag => json!({ "type": "boolean" }),
             Kind::Choice(words) => json!({ "type": "string", "enum": words }),
             Kind::Texts => json!({ "type": "object", "additionalProperties": { "type": "string" } }),
+            Kind::Ranges => json!({ "type": "string" }),
+            Kind::Numbers(count) => numbers(count),
+            Kind::Lines => json!({ "type": "array", "items": line() }),
         };
         schema["description"] = self.description.into();
         schema
     }
 
-    /// Reads what an agent gave. Some of them write numbers and words as texts.
+    /// Reads what an agent gave. Some of them write numbers, words and lists as texts.
     fn read(&self, given: &Value) -> Result<Argument, Refusal> {
+        let is_a_list = matches!(self.kind, Kind::Numbers(_) | Kind::Lines);
+        let list = given.as_str().filter(|_| is_a_list).and_then(|text| serde_json::from_str(text).ok());
+        let given = list.as_ref().unwrap_or(given);
         let number = |value: &Value| match value {
             Value::Number(number) => number.as_u64(),
             Value::String(text) => text.trim().parse().ok(),
             _ => None,
         };
         let number = |value: &Value| number(value).filter(|&number| number > 0).map(|number| number as usize);
+        let numbers = |value: &Value| value.as_array()?.iter().map(Value::as_f64).collect::<Option<Vec<_>>>();
         let read = match (self.kind, given) {
             (Kind::Text, Value::String(text)) => Some(Argument::Text(text.clone())),
             (Kind::Text, Value::Number(number)) => Some(Argument::Text(number.to_string())),
@@ -389,6 +469,19 @@ impl Field {
                 let read = |item: &Value| Some((number(&item["line"])?, item["text"].as_str()?.to_owned()));
                 texts.iter().map(read).collect::<Option<_>>().map(Argument::Texts)
             }
+            (Kind::Ranges, Value::String(_) | Value::Number(_)) => {
+                Some(Argument::Text(given.to_string().trim_matches('"').to_owned()))
+            }
+            (Kind::Ranges, Value::Array(given)) => {
+                let all: Vec<_> = given.iter().map(|part| part.to_string().trim_matches('"').to_owned()).collect();
+                Some(Argument::Text(all.join(", ")))
+            }
+            (Kind::Numbers(count), _) => numbers(given).filter(|numbers| numbers.len() == count).map(Argument::Numbers),
+            (Kind::Lines, Value::Array(lines)) => {
+                lines.iter().map(|line| line.as_object().cloned()).collect::<Option<_>>().map(Argument::Lines)
+            }
+            // One line alone.
+            (Kind::Lines, Value::Object(line)) => Some(Argument::Lines(vec![line.clone()])),
             _ => None,
         };
         let wanted = match self.kind {
@@ -397,6 +490,9 @@ impl Field {
             Kind::Flag => "true or false".into(),
             Kind::Choice(words) => words.join(", or "),
             Kind::Texts => "the number of each text with its translation, such as {\"12\": \"…\"}".into(),
+            Kind::Ranges => "numbers and ranges of numbers, such as 2, 5-7".into(),
+            Kind::Numbers(count) => format!("a list of {count} numbers"),
+            Kind::Lines => "a list of lines, such as [{\"number\": 1, \"text\": \"…\"}]".into(),
         };
         read.ok_or_else(|| format!("`{}` must be {wanted}.", self.name).into())
     }
@@ -412,6 +508,8 @@ enum Argument {
     Number(usize),
     Flag(bool),
     Texts(BTreeMap<usize, String>),
+    Numbers(Vec<f64>),
+    Lines(Vec<Map<String, Value>>),
 }
 
 impl Arguments {
@@ -464,5 +562,19 @@ impl Arguments {
             _ => None,
         };
         texts.into_iter().flatten().map(|(&number, text)| (number, text.as_str()))
+    }
+
+    pub fn numbers(&self, name: &str) -> Option<&[f64]> {
+        match self.0.get(name)? {
+            Argument::Numbers(numbers) => Some(numbers),
+            _ => None,
+        }
+    }
+
+    pub fn lines(&self, name: &str) -> &[Map<String, Value>] {
+        match self.0.get(name) {
+            Some(Argument::Lines(lines)) => lines,
+            _ => &[],
+        }
     }
 }

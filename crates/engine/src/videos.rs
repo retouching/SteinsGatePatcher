@@ -84,6 +84,7 @@ use crate::install::write_soon;
 use crate::report::{Problem, ProblemKind};
 use file::{Issue, Source};
 
+pub use file::KEYS;
 pub(crate) use game::{GameLines, SILENCE, silence};
 pub use line::{Color, Form, Key, Line, Row, Shape, ShapeKey, Surface, Track};
 pub use show::{Change, Layer, Part, Piece, Show, Spot, Step, What};
