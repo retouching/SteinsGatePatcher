@@ -6,7 +6,13 @@ On Windows, the usual build uses MSVC. `.cargo/config.toml` links the C runtime 
 
 The program is not signed, so Windows Defender may take it for a virus. Publish the one that GitHub builds with MSVC, not one made with mingw-w64.
 
-From Linux, the target `x86_64-pc-windows-gnu` works with mingw-w64 (`gcc`, `dlltool`, `windres`, `ar`). `rust-lld` cannot link it. The tests built that way run under Wine.
+From Linux, the target `x86_64-pc-windows-gnu` works with mingw-w64 (`gcc`, `dlltool`, `windres`, `ar`). `rust-lld` cannot link it. The tests built that way run under Wine. Run them before a tag, or GitHub is the first Windows that they see:
+
+```sh
+CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine cargo test --workspace --no-fail-fast --target x86_64-pc-windows-gnu
+```
+
+Those of the window need a font named Arial that has `←` and `→`, like the one of Windows.
 
 Under Wine, the window sometimes stops with “event handler is re-entrant”. `accesskit_windows` returns `S_OK` without writing a null result, and the `uiautomationcore` of Wine calls what the variable had before. `WINEDEBUG=err+seh` then shows “ignoring exception c0000005”. The tests of the window do not go through it.
 
