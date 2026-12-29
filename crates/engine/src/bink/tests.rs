@@ -4,6 +4,7 @@ use super::decoder::Decoder;
 use super::maker::{self, Recipe, brightness};
 use super::picture::{Layout, Picture, chroma};
 use super::*;
+use crate::image::Image;
 use crate::testing::Folder;
 use crate::videos::{Images, Span, follow_surface};
 
@@ -149,11 +150,20 @@ fn the_thumbnail_shows_something() {
     // These pictures have nothing in them: it is the first one.
     let image = film.thumbnail((96, 500)).unwrap();
     assert_eq!((image.width, image.height), (96, 68));
-    let light = image.pixels.chunks(4).map(|pixel| usize::from(pixel[1])).sum::<usize>() / (96 * 68);
-    assert!(light.abs_diff(brightness(0).into()) < 10, "{light}");
+    let light = |image: &Image| {
+        let greens = image.pixels.chunks(4).map(|pixel| usize::from(pixel[1]));
+        greens.sum::<usize>() / (image.width * image.height)
+    };
+    assert!(light(&image).abs_diff(brightness(0).into()) < 10, "{}", light(&image));
     // It is never larger than the video.
     let image = film.thumbnail((1000, 1000)).unwrap();
     assert_eq!((image.width, image.height), (192, 136));
+
+    // Any other one can be small too.
+    film.go_to(33).unwrap();
+    let image = film.small((500, 34));
+    assert_eq!((image.width, image.height), (48, 34));
+    assert!(light(&image).abs_diff(brightness(33).into()) < 10, "{}", light(&image));
 }
 
 #[test]

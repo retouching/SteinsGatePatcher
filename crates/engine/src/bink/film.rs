@@ -145,7 +145,7 @@ impl Film {
     /// A picture that shows what the video is, as large as it can be in some room. Many videos start in the dark or with a
     /// flash: it is the first one with enough contrast.
     pub fn thumbnail(&mut self, room: (usize, usize)) -> Result<Image> {
-        let (size, mut pixels, mut best) = ((self.header().width(), self.header().height()), Vec::new(), -1.0);
+        let (mut pixels, mut best) = (Vec::new(), -1.0);
         for number in (0..self.header().count().min(FIRST_ONES)).step_by(STEP) {
             self.go_to(number)?;
             let contrast = contrast(&self.still.picture);
@@ -157,12 +157,24 @@ impl Film {
                 break;
             }
         }
+        Ok(self.reduce(&pixels, room))
+    }
+
+    /// The last picture that was drawn, as large as it can be in some room.
+    pub fn small(&self, room: (usize, usize)) -> Image {
+        let mut pixels = Vec::new();
+        self.paint(&mut pixels);
+        self.reduce(&pixels, room)
+    }
+
+    fn reduce(&self, pixels: &[u8], room: (usize, usize)) -> Image {
+        let size = (self.header().width(), self.header().height());
         let mut canvas = Canvas::new(size, room);
         if let Some((mut reducer, _)) = canvas.fit_at(Area(0, 0, size.0 as i32, size.1 as i32), (0, 0)).reducer() {
             pixels.as_chunks().0.chunks_exact(size.0).for_each(|row| reducer.push(row));
             canvas.lay(&reducer.finish());
         }
-        Ok(canvas.finish())
+        canvas.finish()
     }
 }
 
