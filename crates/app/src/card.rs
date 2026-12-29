@@ -28,8 +28,9 @@ pub enum Silence {
     /// Neither PulseAudio nor PipeWire.
     #[cfg(target_os = "linux")]
     NoServer,
-    NoOutput,
+    #[cfg(target_os = "linux")]
     NoAnswer,
+    NoOutput,
     /// The output does not take the sound.
     Refused,
     /// The sound of the video itself cannot be read.

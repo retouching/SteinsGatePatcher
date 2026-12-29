@@ -520,7 +520,9 @@ impl Language {
             (Silence::NoServer, French) => "Pas de son : PulseAudio et PipeWire sont introuvables.",
             (Silence::NoOutput, English) => "No sound: no audio output is plugged in.",
             (Silence::NoOutput, French) => "Pas de son : aucune sortie audio n’est branchée.",
+            #[cfg(target_os = "linux")]
             (Silence::NoAnswer, English) => "No sound: the audio output does not answer.",
+            #[cfg(target_os = "linux")]
             (Silence::NoAnswer, French) => "Pas de son : la sortie audio ne répond pas.",
             (Silence::Refused, English) => "No sound: the audio output refused it.",
             (Silence::Refused, French) => "Pas de son : la sortie audio l’a refusé.",
