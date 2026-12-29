@@ -14,6 +14,8 @@ mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Cursor, Read};
+use std::sync::{Mutex, PoisonError};
+use std::thread;
 
 use zip::ZipArchive;
 
@@ -52,6 +54,8 @@ pub struct GameLines {
     backgrounds: usize,
     /// The lines that show, as text, with their files.
     content: Vec<(String, String)>,
+    /// The files of the plates that were drawn with another one, by their numbers.
+    ready: Mutex<BTreeMap<usize, Vec<u8>>>,
 }
 
 impl GameLines {
@@ -116,7 +120,7 @@ impl GameLines {
                         content.push(((*path).to_owned(), format!("{:?}\n{}", video.place(), lines.concat())));
                     }
                     report.lines -= plan.left_out.len();
-                    return Ok(Self { films, plan, scripts, backgrounds, content });
+                    return Ok(Self { films, plan, scripts, backgrounds, content, ready: Mutex::default() });
                 }
                 // A version of the game that nobody knew.
                 Err(number) => leave_out(&mut films, number),
@@ -145,9 +149,24 @@ impl GameLines {
         (0..self.plan.plates.len()).map(|plate| (entry_of(plate, self.backgrounds), plate))
     }
 
-    /// Draws a plate, and makes its file.
+    /// Draws a plate, and makes its file. It is long: the plates that come next are drawn at the same time, and wait for
+    /// their turn.
     pub fn draw(&self, plate: usize) -> Vec<u8> {
-        self.plan.plates[plate].draw(&self.films).to_png()
+        /// Each one takes up to a hundred megabytes while it is drawn.
+        const MOST: usize = 4;
+        let mut ready = self.ready.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(file) = ready.remove(&plate) {
+            return file;
+        }
+        let count = thread::available_parallelism().map_or(1, |count| count.get().div_ceil(2).min(MOST));
+        let last = self.plan.plates.len().min(plate + count);
+        let make = |plate: usize| self.plan.plates[plate].draw(&self.films).to_png();
+        thread::scope(|scope| {
+            let next: Vec<_> = (plate + 1..last).map(|plate| (plate, scope.spawn(move || make(plate)))).collect();
+            let file = make(plate);
+            ready.extend(next.into_iter().map(|(plate, file)| (plate, file.join().expect("a plate can be drawn"))));
+            file
+        })
     }
 
     /// What the archives take on the disk in more, at most.
