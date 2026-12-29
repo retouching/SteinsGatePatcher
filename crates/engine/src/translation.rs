@@ -19,10 +19,13 @@ use crate::snapshot::{Stamp, size_and_date};
 /// Extension of the files for the players.
 pub const EXTENSION: &str = "sgpatch";
 pub const MANIFEST: &str = "patch.toml";
-/// Version of the file structure, raised when an older patcher can no longer read it.
-const FORMAT: i64 = 2;
+/// Version of the file structure, raised when an older patcher can no longer read it. This one is for a translation with
+/// lines in the videos.
+const FORMAT: i64 = 3;
 /// The one of a translation made for the English version of the game: the first patchers know no other.
 const FIRST_FORMAT: i64 = 1;
+/// The one of a translation made for another version.
+const SECOND_FORMAT: i64 = 2;
 
 /// A repository can hold several translations, and a zip of it adds a folder of its own.
 const DEPTH: usize = 2;
@@ -154,7 +157,7 @@ impl Info {
     }
 
     pub fn to_toml(&self) -> String {
-        let format = if self.edition.is_english() { FIRST_FORMAT } else { FORMAT };
+        let format = if self.edition.is_english() { FIRST_FORMAT } else { SECOND_FORMAT };
         // Text and lists of text always have a TOML form.
         format!("format = {format}\n{}", toml::to_string(self).expect("plain values"))
     }
@@ -402,9 +405,25 @@ pub fn pack(folder: &Path, file: &Path) -> Result<()> {
         let is_a_picture = Path::new(path).extension().is_some_and(|extension| extension.eq_ignore_ascii_case("png"));
         let method = if is_a_picture { CompressionMethod::Stored } else { CompressionMethod::Deflated };
         zip.start_file(path, SimpleFileOptions::default().compression_method(method)).map_err(failed)?;
-        zip.write_all(&files.read(path)?).at(file)?;
+        let mut content = files.read(path)?;
+        if path == MANIFEST && files.list("videos", &["toml"]).next().is_some() {
+            content = raised(content);
+        }
+        zip.write_all(&content).at(file)?;
     }
     write_whole(zip.finish().map_err(failed)?.into_inner().as_slice(), file)
+}
+
+/// A `patch.toml` that the older patchers refuse: they would leave the lines of the videos out without a word.
+fn raised(manifest: Vec<u8>) -> Vec<u8> {
+    let file = str::from_utf8(&manifest).ok().and_then(|text| text.parse::<DocumentMut>().ok());
+    let Some(mut file) = file else { return manifest };
+    if let Some(Item::Value(value)) = file.get_mut("format") {
+        let mut format = Value::from(FORMAT);
+        *format.decor_mut() = value.decor().clone();
+        *value = format;
+    }
+    file.to_string().into_bytes()
 }
 
 /// Lists the files below a folder.
@@ -515,7 +534,7 @@ mod tests {
         let long = INFO.replace("Test", &format!("  A\\tname\\n {}", "x".repeat(5000)));
         let name = Info::parse(Path::new(MANIFEST), &long).unwrap().name;
         assert!(name.starts_with("A name x") && name.len() == 100);
-        assert!(matches!(Info::parse(Path::new("p"), "format = 3\nnew = 1"), Err(Error::NewerFormat(_))));
+        assert!(matches!(Info::parse(Path::new("p"), "format = 4\nnew = 1"), Err(Error::NewerFormat(_))));
     }
 
     #[test]
@@ -656,5 +675,22 @@ mod tests {
         zip(&path, &files);
         let files = Files::open(&find(&path).unwrap()[0].0).unwrap();
         assert_eq!(files.shared().collect::<Vec<_>>(), ["patch.toml", "text/names.po"]);
+    }
+
+    #[test]
+    fn an_older_patcher_refuses_a_file_with_lines_in_the_videos() {
+        let folder = Folder::temporary();
+        let manifest = INFO.replace("format = 1", "# Mine.\nformat = 1 # the first");
+        folder.write("fr/patch.toml", &manifest);
+        let manifest_of = |file: &str| {
+            pack(&folder.path.join("fr"), &folder.path.join(file)).unwrap();
+            let found = find(&folder.path.join(file)).unwrap().remove(0);
+            assert_eq!(found.1.unwrap().name, "Test");
+            String::from_utf8(Files::open(&found.0).unwrap().read(MANIFEST).unwrap()).unwrap()
+        };
+        assert_eq!(manifest_of("a.sgpatch"), manifest);
+        folder.write("fr/videos/op.toml", "[[line]]\nfrom = 1\nto = 2\ntext = \"Words\"\n");
+        assert_eq!(manifest_of("b.sgpatch"), manifest.replace("format = 1", "format = 3"));
+        assert_eq!(folder.read("fr/patch.toml"), manifest.as_bytes(), "the draft stays as it was");
     }
 }
