@@ -140,6 +140,33 @@ fn every_setting_goes_through_the_tools() {
     assert!(agent.lines().lines().eq(video.lines()));
 }
 
+/// What the guide and the tools say of the lines follows what the engine reads.
+#[test]
+fn the_guide_has_every_setting() {
+    let mut agent = Agent::new();
+    let guide = agent.call("guide", json!({ "about": "videos" }));
+    let list = agent.ask("tools/list", &Value::Null);
+    let tools = list["result"]["tools"].as_array().unwrap();
+    let tool = tools.iter().find(|tool| tool["name"] == "write_lines").unwrap();
+    let mut known = tool["inputSchema"]["properties"]["lines"]["items"]["properties"].as_object().unwrap().clone();
+    assert!(known.remove("number").is_some());
+    let mut keys = KEYS.to_vec();
+    keys.sort_unstable();
+    assert!(known.keys().eq(&keys), "{known:?}");
+    for line in every_setting() {
+        let text = line.written();
+        let names = text.split(|c: char| !c.is_ascii_lowercase() && c != '_').collect::<Vec<_>>();
+        let names = names.into_iter().filter(|name| text.contains(&format!("{name} = ")));
+        for name in names.filter(|name| !name.is_empty()) {
+            assert!(guide.contains(&format!("`{name}`")) || guide.contains(&format!("\"{name}\"")), "{name}");
+        }
+    }
+    for name in tools.iter().filter_map(|tool| tool["name"].as_str()).filter(|name| name.contains("video")) {
+        assert_has(&guide, &[&format!("`{name}`")]);
+    }
+    assert_has(&agent.call("guide", json!({})), &["`msgid` is the original"]);
+}
+
 #[test]
 fn lists_the_videos() {
     let mut agent = at_the_movies();

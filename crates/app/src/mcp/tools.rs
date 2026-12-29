@@ -83,9 +83,13 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "guide",
         title: "Learn how the texts work",
-        description: "Read it once before writing. Explains the files, the tags, the room that the texts have on the screen, the letters, the pictures and patch.toml.",
+        description: "Read it once before writing. Explains the files, the tags, the room that the texts have on the screen, the letters, the pictures and patch.toml. The lines of the videos have their own guide.",
         effect: Effect::None,
-        fields: &[],
+        fields: &[optional(
+            "about",
+            Kind::Choice(translation::GUIDES),
+            "videos explains the lines that a translation adds to the videos. The default is texts.",
+        )],
         run: translation::guide,
     },
     Tool {
@@ -246,7 +250,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "write_lines",
         title: "Write the lines of a video",
-        description: "Adds, changes, removes or reorders the lines of a video. The window of the program shows them at once. Nothing is written when something is wrong. All the numbers are those of read_lines, before this call.",
+        description: "Adds, changes, removes or reorders the lines of a video. The window of the program shows them at once. Read the guide about videos first. Nothing is written when something is wrong. All the numbers are those of read_lines, before this call.",
         effect: Effect::Writes,
         fields: &[
             VIDEO,
@@ -467,7 +471,7 @@ impl Tool {
     }
 }
 
-/// The settings of a line of a video, in a few words.
+/// The settings of a line of a video, in a few words. The guide has the rest.
 fn line() -> Value {
     json!({
         "type": "object",

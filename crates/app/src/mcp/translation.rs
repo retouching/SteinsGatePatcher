@@ -16,14 +16,19 @@ use crate::task;
 /// What the texts look like and what limits them, for the translators and for the agents.
 const GUIDE: &str = include_str!("../../../../docs/texts.md");
 
+/// The lines of the videos, for the agents: the translators have the studio.
+const GUIDE_OF_THE_VIDEOS: &str = include_str!("videos.md");
+/// What a guide is about.
+pub const GUIDES: &[&str] = &["texts", "videos"];
+
 /// Problems listed by a check. The rest can wait for these ones.
 const MOST_PROBLEMS: usize = 100;
 
 const SECTIONS: [Section; 6] =
     [Section::Story, Section::Interface, Section::Phone, Section::Tips, Section::Boards, Section::Launcher];
 
-pub fn guide(_: &mut Server, _: &Arguments) -> Answer {
-    said(GUIDE)
+pub fn guide(_: &mut Server, arguments: &Arguments) -> Answer {
+    said(if arguments.text("about") == Some("videos") { GUIDE_OF_THE_VIDEOS } else { GUIDE })
 }
 
 pub fn status(server: &mut Server, _: &Arguments) -> Answer {

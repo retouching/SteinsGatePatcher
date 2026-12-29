@@ -54,6 +54,9 @@ Names, nicknames, catchphrases and technical words must be translated the same w
 `search` finds how they were translated. Add what you decide after the notes that exist, with `write_notes`: the next \
 agent starts from there.
 
+`list_videos` gives the videos, where a translation can add subtitles or cover words. Never choose yourself which ones \
+get some: many need nothing. Ask the user, then read the `guide` about videos.
+
 `install` and `restore_game` change the game of the user: only call them when the user asks. No tool \
 starts the game or touches its saves. The texts and the pictures belong to the game: do not publish them \
 apart from the translation.";
