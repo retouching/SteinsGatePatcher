@@ -382,21 +382,25 @@ impl Video {
     }
 
     /// Reads the file again if someone else changed it. What changed here stays: it wins over the file for the same line,
-    /// and nothing is lost. Says whether something was read.
-    pub fn refresh(&mut self, folder: &Path) -> Result<bool> {
+    /// and nothing is lost. `others` are the same lines at other times, to go back to: they get what changed in the
+    /// file too. Says whether something was read.
+    pub fn refresh<'v>(&mut self, folder: &Path, others: impl Iterator<Item = &'v mut Self>) -> Result<bool> {
         let data = self.file(folder)?;
         if self.is_there(&data) {
             return Ok(false);
         }
         let theirs = Self::read(&self.name, &data);
-        *self = if self.is_changed() {
-            let merged = merge::merge(&Self::read(&self.name, self.there()), self, theirs);
+        let base = Self::read(&self.name, self.there());
+        let ours = if self.is_changed() {
+            let merged = merge::merge(&base, self, theirs.clone());
             // What cannot be written later is not taken.
             merged.text()?;
             merged
         } else {
-            theirs
+            theirs.clone()
         };
+        others.for_each(|other| *other = merge::merge(&base, other, theirs.clone()));
+        *self = ours;
         Ok(true)
     }
 
@@ -406,8 +410,6 @@ impl Video {
         if !self.is_changed() {
             return Ok(true);
         }
-        // Without its folder, the translation was moved or deleted. A part of it must not come back.
-        fs::metadata(folder).at(folder)?;
         let there = self.file(folder)?;
         if !self.is_there(&there) {
             return Ok(false);
@@ -434,7 +436,10 @@ impl Video {
     fn file(&self, folder: &Path) -> Result<Vec<u8>> {
         let path = folder.join(Self::path_of(&self.name));
         match fs::read(&path) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+            // Without its folder, the translation was moved or deleted: its lines are not, and must not come back.
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                fs::metadata(folder).map(|_| Vec::new()).at(folder)
+            }
             data => data.at(&path),
         }
     }
@@ -587,7 +592,8 @@ mod tests {
         fs::create_dir(folder.path.join("videos")).unwrap();
         fs::write(&path, first).unwrap();
         let mut video = Video::new("a");
-        assert!(video.refresh(&folder.path).unwrap() && !video.refresh(&folder.path).unwrap());
+        let refresh = |video: &mut Video| video.refresh(&folder.path, std::iter::empty());
+        assert!(refresh(&mut video).unwrap() && !refresh(&mut video).unwrap());
         let former = video.clone();
         video.remove(0);
         video.add(line(5.0, 6.0, "Two"));
@@ -606,18 +612,23 @@ mod tests {
         video.go_back(&later).unwrap();
         fs::write(&path, [&first[..], b"[[line]]\nfrom = 8\nto = 9\ntext = \"Mine\"\n"].concat()).unwrap();
         assert!(!video.save(&folder.path).unwrap());
-        assert!(video.refresh(&folder.path).unwrap() && video.is_changed());
-        let texts: Vec<_> = video.lines().map(|line| line.text.as_str()).collect();
-        assert_eq!(texts, ["Two", "Mine"]);
+        let mut former = former;
+        assert!(video.refresh(&folder.path, [&mut former].into_iter()).unwrap() && video.is_changed());
+        let texts = |video: &Video| -> Vec<_> { video.lines().map(|line| line.text.clone()).collect() };
+        assert_eq!(texts(&video), ["Two", "Mine"]);
+        assert!(video.save(&folder.path).unwrap());
+        video.go_back(&former).unwrap();
+        assert_eq!(texts(&video), ["One", "Mine"], "what they wrote is not undone");
+        video.go_back(&later).unwrap();
         assert!(video.save(&folder.path).unwrap());
 
         // A file that cannot be read any more does not take away what was not written.
         video.set(0, line(5.0, 7.0, "Two"));
         fs::write(&path, b"line = 3\n").unwrap();
-        assert!(video.refresh(&folder.path).is_err() && video.len() == 2 && video.is_changed());
+        assert!(refresh(&mut video).is_err() && video.len() == 1 && video.is_changed());
         // Neither does a folder that went away, and nothing brings it back.
         fs::remove_dir_all(&folder.path).unwrap();
-        assert!(video.save(&folder.path).is_err() && !folder.path.exists());
+        assert!(refresh(&mut video).is_err() && video.save(&folder.path).is_err() && !folder.path.exists());
     }
 
     /// Files that someone damaged in all kinds of ways.
