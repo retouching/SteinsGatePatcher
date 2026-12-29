@@ -510,6 +510,38 @@ fn the_corners_can_be_put_by_hand() {
     assert_eq!([2.0, 2.5, 3.0].map(|at| left(&surface, at)), [114.0, 117.0, 120.0]);
 }
 
+/// Other corners of the same surface move like the first ones.
+#[test]
+fn the_corners_can_be_changed_where_the_line_was_written() {
+    let seconds = |seconds: f64| Time::new(seconds).unwrap();
+    let from = corners([100.0, 100.0, 300.0, 200.0]);
+    let planes = [(1.0, 0.0), (2.0, 20.0), (3.0, 45.0)]
+        .map(|(at, angle)| (at, Plane::turned(angle, [50.0, 60.0]).then(Plane::shifted([angle, 0.0]))));
+    let places = |plane: &Plane, from: &[[f64; 2]; 4]| plane.places(from).unwrap().try_into().unwrap();
+    let path = planes.iter().map(|(at, plane)| Row::of_surface(seconds(*at), places(plane, &from), [2.0, 0.0]));
+    let mut surface = Surface { start: seconds(1.0), path: path.collect(), ..Surface::default() };
+    let to = [[90.0, 95.0], [310.0, 100.0], [305.0, 220.0], [100.0, 210.0]];
+    assert!(surface.accepts(&to) && !surface.accepts(&[to[1], to[0], to[2], to[3]]));
+    assert!(!surface.accepts(&[to[1], to[0], to[3], to[2]]), "it would show its other side");
+    let is_like =
+        |surface: &Surface, at: f64, plane: &Plane| farthest(&surface.at(seconds(at)).0, &places(plane, &to)) < 1e-6;
+    let (mut corrected, by_hand) = (surface.clone(), Plane::turned(90.0, [0.0; 2]));
+    surface.place(to);
+    assert!(planes.iter().all(|(at, plane)| is_like(&surface, *at, plane)));
+    assert_eq!(surface.at(seconds(2.0)).1, [2.0, 0.0]);
+    // Those that were put by hand on another image stay by hand.
+    corrected.correct(seconds(2.5), places(&by_hand, &from));
+    corrected.place(to);
+    assert!(is_like(&corrected, 1.0, &Plane::SAME) && is_like(&corrected, 2.5, &by_hand));
+    assert_eq!(corrected.fix.len(), 1);
+
+    // One that was not searched has nothing else to move.
+    let path = vec![Row::of_surface(seconds(1.0), from, [0.0; 2])];
+    let mut still = Surface { start: seconds(1.0), path, ..Surface::default() };
+    still.place(to);
+    assert_eq!([1.0, 5.0].map(|at| still.at(seconds(at)).0), [to; 2]);
+}
+
 #[test]
 fn an_image_is_made_small() {
     // Twice as large, with something else after each row.

@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use super::Time;
 use super::line::{LARGEST_BLUR, Line, Row, Surface, Track, hundredth, is_a_place};
-use super::plane::corners;
+use super::plane::{Plane, corners};
 use super::show::SCREEN;
 use crate::error::{Error, Result};
 use crate::progress::Progress;
@@ -219,6 +219,33 @@ impl Surface {
         self.fix.retain(|row| row.at != at);
         self.fix.push(Row { at, values });
         self.fix.sort_by_key(|row| row.at);
+    }
+
+    /// Puts the corners somewhere else where the line was written. The line goes on moving as it did: they are only
+    /// other points of the same surface.
+    pub fn place(&mut self, corners: [[f64; 2]; 4]) {
+        let start = self.at(self.start).0;
+        let moved = |from: &Corners, to: Corners| {
+            let plane = Plane::between(from, &to).and_then(|plane| plane.places(&corners)?.try_into().ok());
+            plane.unwrap_or(to)
+        };
+        let fixed: Vec<_> = self.fix.iter().map(|row| (row.at, moved(&start, self.at(row.at).0))).collect();
+        if self.path.iter().all(|row| row.at != self.start) {
+            self.path.push(Row { at: self.start, values: Row::between(&self.path, self.start) });
+            self.path.sort_by_key(|row| row.at);
+        }
+        let found = Row { at: self.start, values: Row::between(&self.path, self.start) }.corners();
+        for row in &mut self.path {
+            let place = if row.at == self.start { corners } else { moved(&found, row.corners()) };
+            row.values[..8].copy_from_slice(place.as_flattened());
+        }
+        self.fix.clear();
+        for (at, place) in fixed {
+            // Nothing is added there any more.
+            if at != self.start {
+                self.correct(at, place);
+            }
+        }
     }
 }
 
