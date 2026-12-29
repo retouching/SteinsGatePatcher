@@ -360,9 +360,15 @@ impl Show {
     }
 
     /// Everything that shows at a time, on a transparent image. The game and the preview do not have the same size.
-    pub fn draw(&self, at: Time, (width, height): (usize, usize)) -> Image {
+    pub fn draw(&self, at: Time, size: (usize, usize)) -> Image {
+        self.draw_in(at, [0.0, 0.0, SCREEN[0], SCREEN[1]], size)
+    }
+
+    /// The same thing for a part of the screen: its left, top, right and bottom.
+    pub fn draw_in(&self, at: Time, [left, top, right, bottom]: [f64; 4], (width, height): (usize, usize)) -> Image {
         let mut canvas = Canvas::new(Area(0, 0, width as i32, height as i32));
-        let view = view((width, height));
+        let scale = [width as f64 / (right - left), height as f64 / (bottom - top)];
+        let view = Plane::shifted([-left, -top]).then(Plane::scaled(scale));
         let poses: Vec<_> = self.at(at).filter_map(|shown| shown.pose(at)).collect();
         poses.iter().for_each(|pose| draw::under(&mut canvas, pose, view, pose.under));
         poses.iter().for_each(|pose| draw::words(&mut canvas, pose, view, pose.opacity));
@@ -828,6 +834,24 @@ mod tests {
             }
         }
         assert_eq!(seen, [true; 3]);
+    }
+
+    #[test]
+    fn a_part_of_the_screen_is_drawn_alone() {
+        let mut line = line(0.0, 2.0, "{pos 500 300}Some words");
+        line.shapes = vec![rect([400.0, 200.0], [90.0, 60.0])];
+        let show = show(&[line]);
+        let whole = show.draw(seconds(1.0), (1920, 1080));
+        let part = show.draw_in(seconds(1.0), [380.0, 190.0, 620.0, 310.0], (240, 120));
+        assert_eq!((part.width, part.height), (240, 120));
+        for (y, row) in part.pixels.as_chunks::<{ 4 * 240 }>().0.iter().enumerate() {
+            let expected = &whole.pixels[4 * ((y + 190) * 1920 + 380)..][..4 * 240];
+            assert!(row.iter().zip(expected).all(|(level, expected)| level.abs_diff(*expected) <= 1), "{y}");
+        }
+        // Three times larger, not made larger.
+        let large = show.draw_in(seconds(1.0), [380.0, 190.0, 620.0, 310.0], (720, 360));
+        let opacity = |x: usize| large.pixels[4 * (100 * 720 + x) + 3];
+        assert_eq!([opacity(59), opacity(60)], [0, 255]);
     }
 
     #[test]
