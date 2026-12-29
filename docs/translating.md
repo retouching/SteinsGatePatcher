@@ -113,6 +113,8 @@ The videos are those of your game. In the English and Chinese versions, some alr
 
 The lines also show when someone watches the video again in the gallery of the game. `imv001` plays on a phone, but its lines go where you put them on the whole screen.
 
+`imv001`, `imv004`, `imv038` and `title` are partly transparent. The studio puts black behind them, and the game puts the scene or the title there.
+
 With lines in all the videos, the installation needs up to 400 MB more on the disk of the game. Once it is done, they take a few dozen MB. The videos themselves do not change.
 
 ## Work with others

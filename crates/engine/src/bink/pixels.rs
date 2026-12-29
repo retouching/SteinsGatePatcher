@@ -9,8 +9,9 @@ const U_TO_GREEN: i32 = -5638;
 const V_TO_GREEN: i32 = -11700;
 const U_TO_BLUE: i32 = 29032;
 
-/// Writes RGBA pixels. The colors are smoothed between the pixels, as the library of the game does. The alpha is left
-/// out: where it is neither 0 nor 255, the luma is never above it, so the colors seem to be those over black.
+/// Writes RGBA pixels, over black. The colors are smoothed between the pixels, as the library of the game does. Where the
+/// alpha is neither 0 nor 255, the luma is never above it, so the colors seem to be those over black already. Where it
+/// is 0, the video has any color, and the game shows what is behind.
 pub fn paint(picture: &Picture, setup: &Setup, out: &mut [u8]) {
     let (width, height) = (setup.width, setup.height);
     let mut colors = [vec![0i16; width], vec![0i16; width]];
@@ -45,6 +46,33 @@ pub fn paint(picture: &Picture, setup: &Setup, out: &mut [u8]) {
             let green = (y + U_TO_GREEN * u + V_TO_GREEN * v) >> 14;
             let blue = (y + U_TO_BLUE * u) >> 14;
             *out = [red.clamp(0, 255) as u8, green.clamp(0, 255) as u8, blue.clamp(0, 255) as u8, 255];
+        }
+        if !picture.planes[3].is_empty() {
+            let alpha = &picture.planes[3][y * picture.pitch[3]..][..width];
+            let clear = out.as_chunks_mut::<4>().0.iter_mut().zip(alpha).filter(|(_, alpha)| **alpha == 0);
+            clear.for_each(|(out, _)| *out = [0, 0, 0, 255]);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bink::picture::Layout;
+
+    #[test]
+    fn what_is_transparent_is_black() {
+        let setup = Setup { width: 64, height: 64, flags: 0, alpha: true };
+        let mut picture = Picture::new(&Layout::new(&setup), true);
+        picture.planes[..3].iter_mut().for_each(|plane| plane.fill(128));
+        picture.planes[3].fill(255);
+        picture.planes[3][picture.pitch[3] * 2 + 5] = 0;
+        picture.planes[3][picture.pitch[3] * 2 + 6] = 1;
+        let mut pixels = vec![0; 64 * 64 * 4];
+        paint(&picture, &setup, &mut pixels);
+        for (at, pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
+            let gray = if at == 2 * 64 + 5 { 0 } else { 128 };
+            assert_eq!(*pixel, [gray, gray, gray, 255], "{at}");
         }
     }
 }
