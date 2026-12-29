@@ -44,6 +44,8 @@ enum Kind {
     Texts,
     /// Numbers and ranges of numbers, in a text.
     Ranges,
+    /// An image of a video, from 0.
+    Image,
     /// Some images before or after.
     Shift,
     /// As many numbers.
@@ -307,6 +309,35 @@ pub const TOOLS: &[Tool] = &[
         run: videos::show_video,
     },
     Tool {
+        name: "track_video",
+        title: "Follow something in a video",
+        description: "Makes a line follow a point or a surface of its video, such as a screen that moves. Looks at each image where the line shows, from one where you say where it is, and writes the path in the line. What was found on the other side stays when only one side is searched.",
+        effect: Effect::Writes,
+        fields: &[
+            VIDEO,
+            needed("line", Kind::Number, "Number of the line."),
+            needed("image", Kind::Image, "Number of the image where you saw it, from 0. The search starts there."),
+            optional("point", Kind::Numbers(2), "A point to follow: [x, y] on 1920 × 1080, on something with details."),
+            optional(
+                "corners",
+                Kind::Points(Some(4)),
+                "Or a surface: its top left, top right, bottom right and bottom left, [[x, y], …] on 1920 × 1080.",
+            ),
+            optional(
+                "side",
+                Kind::Choice(videos::SIDES),
+                "The images to search, before or after this one. The default is both.",
+            ),
+            optional("turn", Kind::Flag, "true turns the line with the point."),
+            optional(
+                "by_hand",
+                Kind::Flag,
+                "true searches nothing: it corrects the corners of a surface on this image, and those around go there little by little. Without corners, it keeps this image as it is during the next corrections.",
+            ),
+        ],
+        run: videos::track_video,
+    },
+    Tool {
         name: "write_notes",
         title: "Write the notes",
         description: "Writes the notes of the translators: names, tone, words to always translate the same way, what is left to do. Without add, it replaces what the translators wrote. Players never see them, and status shows them.",
@@ -450,8 +481,8 @@ fn line() -> Value {
             "draw": { "description": "The shapes under the words." },
             "fade": { "description": "How many seconds the words take to come and to go: [0.3, 0.5]." },
             "fade_box": { "description": "true makes the box and the shapes fade too." },
-            "track": { "description": "The point that it follows." },
-            "surface": { "description": "The surface that it follows." },
+            "track": { "description": "The point that it follows. track_video writes it." },
+            "surface": { "description": "The surface that it follows. track_video writes it." },
             "key": { "description": "What changes while it shows." },
         },
         "additionalProperties": false,
@@ -468,6 +499,7 @@ impl Field {
             Kind::Choice(words) => json!({ "type": "string", "enum": words }),
             Kind::Texts => json!({ "type": "object", "additionalProperties": { "type": "string" } }),
             Kind::Ranges => json!({ "type": "string" }),
+            Kind::Image => json!({ "type": "integer", "minimum": 0 }),
             Kind::Shift => json!({ "type": "integer" }),
             Kind::Numbers(count) => numbers(count),
             Kind::Points(None) => json!({ "type": "array", "items": numbers(2) }),
@@ -490,6 +522,8 @@ impl Field {
             Value::String(text) => text.trim().parse().ok(),
             _ => None,
         };
+        let image =
+            |value: &Value| number(value).filter(|&image| u32::try_from(image).is_ok()).map(|image| image as usize);
         let number = |value: &Value| number(value).filter(|&number| number > 0).map(|number| number as usize);
         let numbers = |value: &Value| value.as_array()?.iter().map(Value::as_f64).collect::<Option<Vec<_>>>();
         let read = match (self.kind, given) {
@@ -519,6 +553,7 @@ impl Field {
                 let all: Vec<_> = given.iter().map(|part| part.to_string().trim_matches('"').to_owned()).collect();
                 Some(Argument::Text(all.join(", ")))
             }
+            (Kind::Image, _) => image(given).map(Argument::Number),
             (Kind::Shift, _) => given.to_string().trim_matches('"').parse().ok().map(Argument::Shift),
             (Kind::Numbers(count), _) => numbers(given).filter(|numbers| numbers.len() == count).map(Argument::Numbers),
             (Kind::Points(count), Value::Array(points)) => {
@@ -540,6 +575,7 @@ impl Field {
             Kind::Choice(words) => words.join(", or "),
             Kind::Texts => "the number of each text with its translation, such as {\"12\": \"…\"}".into(),
             Kind::Ranges => "numbers and ranges of numbers, such as 2, 5-7".into(),
+            Kind::Image => "the number of an image, from 0".into(),
             Kind::Shift => "a number of images, such as 1 or -1".into(),
             Kind::Numbers(count) => format!("a list of {count} numbers"),
             Kind::Points(None) => "a list of places, such as [[960, 540]]".into(),

@@ -382,3 +382,91 @@ fn shows_images_of_a_video() {
     assert_has(&refused(json!({ "video": "imv005", "images": 1, "colors": [[2000, 9]] })), &["out of the screen"]);
     assert_has(&refused(json!({ "video": "imv006", "images": 1 })), &["imv006.bk2"]);
 }
+
+#[test]
+fn follows_something() {
+    let mut agent = at_the_movies();
+    testing::put_squares_in_a_video(&agent.folder);
+    let line = json!({ "from": 5, "to": 39, "text": "{pos 1200 600}WORDS" });
+    agent.call("write_lines", json!({ "video": "imv005", "times": "images", "lines": [line] }));
+    let track = |more: Value| {
+        let mut all = json!({ "video": "imv005", "line": 1, "image": 20 });
+        all.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        all
+    };
+    let corners = json!([[900, 300], [1500, 300], [1500, 750], [900, 750]]);
+    let answer = agent.call("track_video", track(json!({ "corners": corners })));
+    assert_has(
+        &answer,
+        &["Found on the images 5 (0.167 s) to 39 (1.301 s).", "like the image 20", "It is written in the line 1"],
+    );
+    // They go to the left by 15 pixels every three images.
+    let at = |agent: &Agent, image: u32| {
+        let line = agent.lines().line(0).clone();
+        line.surface.unwrap().at(Time::of_image(image, 30_000.0 / 1001.0)).0[0][0]
+    };
+    for (image, left) in [(5, 975.0), (20, 900.0), (39, 795.0)] {
+        assert!((at(&agent, image) - left).abs() < 1.5, "{image}: {}", at(&agent, image));
+    }
+    // The long path is only told.
+    let read = agent.call("read_lines", json!({ "video": "imv005", "times": "images" }));
+    assert_has(&read, &["\"surface\":{\"start\":20}", "the path of its surface is left out: ", "from 5 to 39"]);
+
+    let moved = json!([[850, 300], [1450, 300], [1450, 750], [850, 750]]);
+    let by_hand = agent.call("track_video", track(json!({ "image": 30, "corners": moved, "by_hand": true })));
+    assert_has(&by_hand, &["on the image 30 (1.001 s)", "between the images 20 and 39"]);
+    assert!((at(&agent, 30) - 850.0).abs() < 0.1 && (at(&agent, 20) - 900.0).abs() < 1.5);
+    // An image that is right can be kept from the next corrections.
+    let kept = at(&agent, 34);
+    assert_has(&agent.call("track_video", track(json!({ "image": 34, "by_hand": true }))), &["the image 34 "]);
+    let again = json!({ "image": 36, "corners": [[700, 300], [1300, 300], [1300, 750], [700, 750]], "by_hand": true });
+    assert_has(&agent.call("track_video", track(again)), &["between the images 34 and 39"]);
+    assert!((at(&agent, 34) - kept).abs() < 0.1 && (at(&agent, 36) - 700.0).abs() < 0.1);
+    // From there again, on one side: what is before stays, and what was put by hand after goes away.
+    agent.call("track_video", track(json!({ "corners": corners, "side": "after" })));
+    assert!((at(&agent, 30) - 840.0).abs() < 1.5 && (at(&agent, 5) - 975.0).abs() < 1.5);
+
+    let point = agent.call("track_video", track(json!({ "point": [1200, 500], "turn": true })));
+    assert_has(&point, &["does not follow its surface any more", "Found on the images 5"]);
+    let line = agent.lines().line(0).clone();
+    assert!(line.surface.is_none() && line.track.is_some_and(|track| track.turn && track.path.len() > 5));
+
+    let file = fs::read(agent.file_of_the_lines()).unwrap();
+    let mut refused = |more: Value| agent.refusal("track_video", track(more));
+    assert_has(
+        &refused(json!({ "image": 40, "corners": corners })),
+        &["does not show on the image 40: it goes from 5 to 39"],
+    );
+    assert_has(&refused(json!({ "image": 45, "corners": corners })), &["no image 45"]);
+    assert_has(&refused(json!({ "line": 2, "corners": corners })), &["no line 2"]);
+    assert_has(&refused(json!({})), &["`point` or `corners`"]);
+    assert_has(&refused(json!({ "corners": [[1, 2]] })), &["a list of 4 places"]);
+    assert_has(&refused(json!({ "corners": [[1, 2], [1, 2], [1, 2], [1, 2]] })), &["top left, top right"]);
+    assert_has(&refused(json!({ "point": [5000, 90_000] })), &["`point` must be on the screen"]);
+    assert_has(&refused(json!({ "point": [5, 9], "by_hand": true })), &["corners of a surface"]);
+    assert_has(&refused(json!({ "corners": corners, "by_hand": true })), &["follows no surface yet"]);
+    // Each image of this video is plain.
+    let line = json!({ "from": 5, "to": 39, "text": "WORDS" });
+    agent.call("write_lines", json!({ "video": "prologue01", "times": "images", "lines": [line] }));
+    let plain = json!({ "video": "prologue01", "line": 1, "image": 20, "corners": corners });
+    assert_has(&agent.refusal("track_video", plain), &["Nothing can be followed there"]);
+    assert!(fs::read(agent.file_of_the_lines()).unwrap() == file);
+}
+
+/// An agent that gives up gets no answer, and nothing is written.
+#[test]
+fn a_search_can_be_given_up() {
+    let mut agent = at_the_movies();
+    testing::put_squares_in_a_video(&agent.folder);
+    let line = json!({ "from": 0, "to": 44, "text": "WORDS" });
+    agent.call("write_lines", json!({ "video": "imv005", "times": "images", "lines": [line] }));
+    let file = fs::read(agent.file_of_the_lines()).unwrap();
+    let progress = Arc::new(Progress::default());
+    progress.cancel();
+    agent.server.progress = progress;
+    let tool = TOOLS.iter().find(|tool| tool.name == "track_video").unwrap();
+    let given = json!({ "video": "imv005", "line": 1, "image": 3, "point": [960, 500] });
+    let answer = agent.server.call(tool, &given);
+    assert_eq!((answer["isError"].as_bool(), answer["content"][0]["text"].as_str()), (Some(true), Some("Cancelled.")));
+    assert!(fs::read(agent.file_of_the_lines()).unwrap() == file);
+}

@@ -1,10 +1,13 @@
-//! The tools about the videos of the game: the lines that the translation adds to them and how they look.
+//! The tools about the videos of the game: the lines that the translation adds to them, how they look, and what they
+//! follow.
 
 mod lines;
 mod sheet;
+mod track;
 
 pub use lines::{TIMES, read_lines, write_lines};
 pub use sheet::{LINES, show_video};
+pub use track::{SIDES, track_video};
 
 use std::collections::BTreeMap;
 use std::fmt::{self, Display, Write};
