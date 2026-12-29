@@ -4,11 +4,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use eframe::egui::emath::GuiRounding;
-use eframe::egui::text::{LayoutJob, TextFormat};
+use eframe::egui::text::{CCursor, CCursorRange, LayoutJob, TextFormat};
 use eframe::egui::{
     Align, Area, Color32, CursorIcon, FontId, Frame, Galley, Id, Key, KeyboardShortcut, Label, Layout, Margin,
     Modifiers, Order, Pos2, Rect, RectAlign, Response, Role, ScrollArea, Sense, Shadow, Shape, Stroke, StrokeKind,
-    TextStyle, Ui, UiBuilder, Vec2, WidgetInfo, WidgetText, pos2, vec2,
+    TextEdit, TextStyle, Ui, UiBuilder, Vec2, WidgetInfo, WidgetText, pos2, vec2,
 };
 use eframe::epaint::RectShape;
 use sgp_engine::Place;
@@ -390,7 +390,7 @@ impl View<'_> {
             // The list is not on the large screen.
             self.studio.is_large = false;
             (self.studio.takes_focus, self.studio.is_list_waiting) = (false, false);
-            ui.memory_mut(|memory| memory.request_focus(search_id()));
+            self.studio.take_the_search(ui);
         }
         if self.studio.part == Part::Videos {
             self.video_shortcuts(ui);
@@ -757,6 +757,22 @@ pub(super) fn written(ui: &Ui, text: &str, width: f32) -> Arc<Galley> {
     let mut job = writing(text, theme::TEXT);
     job.wrap.max_width = width;
     ui.painter().layout_job(job)
+}
+
+impl Studio {
+    /// Gives the keyboard to the search, with its words selected: what is typed takes their place.
+    fn take_the_search(&self, ui: &Ui) {
+        let words = match self.part {
+            Part::Texts(_) => &self.words,
+            Part::Pictures => &self.gallery.search,
+            Part::Videos => &self.videos.search,
+        };
+        let end = CCursor::new(words.chars().count());
+        let mut state = TextEdit::load_state(ui.ctx(), search_id()).unwrap_or_default();
+        state.cursor.set_char_range(Some(CCursorRange::two(CCursor::default(), end)));
+        state.store(ui.ctx(), search_id());
+        ui.memory_mut(|memory| memory.request_focus(search_id()));
+    }
 }
 
 pub(super) fn search_id() -> Id {

@@ -536,6 +536,8 @@ fn a_search_goes_back_where_it_started() {
     press_with(&mut window, Modifiers::COMMAND, Key::PageUp);
     assert_eq!(studio(&window).part, Part::Texts(Section::Phone));
     assert!(studio(&window).is_choosing);
+    // Other words take the place of those that are there.
+    look_for(&mut window, "nothing");
     // Whoever opens a text that was found is there from now on.
     look_for(&mut window, "tuttu");
     press(&mut window, &[Key::Enter]);
