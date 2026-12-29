@@ -22,7 +22,10 @@ use crate::drawing::Fonts;
 use crate::edition::Edition;
 use crate::error::{Error, Result};
 use crate::game::Game;
+use crate::install::official;
 use crate::movies::{Movie, Quality};
+use crate::mpk::Archive;
+use crate::patch::BACKGROUNDS;
 use crate::report::{ProblemKind, Report};
 use crate::sc3::Script;
 use crate::translation::Files;
@@ -57,7 +60,6 @@ impl GameLines {
         files: &Files,
         (edition, scripts): (Edition, &[Script]),
         fonts: &Fonts,
-        backgrounds: usize,
         report: &mut Report,
     ) -> Result<Self> {
         let movies = Movie::all(game);
@@ -93,6 +95,10 @@ impl GameLines {
         };
         let unknown: Vec<_> = films.iter().map(|film| film.number).filter(|&number| !sites::is_known(number)).collect();
         unknown.into_iter().for_each(|number| leave_out(&mut films, number));
+        if films.is_empty() {
+            return Ok(Self::default());
+        }
+        let backgrounds = Archive::open(&official(game, BACKGROUNDS)?)?.entries().len();
         loop {
             let plan = plates::plan(&films);
             match changed(scripts, &plan, backgrounds)? {

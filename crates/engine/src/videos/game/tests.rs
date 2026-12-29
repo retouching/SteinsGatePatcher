@@ -686,7 +686,7 @@ fn the_scripts_of_the_game_play_the_videos_where_they_should() {
     let files = Files::open(&translation).unwrap();
     let mut report = Report::default();
     let scripts = (catalog.edition, &catalog.scripts[..]);
-    let lines = GameLines::read(&game, &files, scripts, &Fonts::default(), 507, &mut report).unwrap();
+    let lines = GameLines::read(&game, &files, scripts, &Fonts::default(), &mut report).unwrap();
     assert_eq!((report.problems, report.lines), (vec![], known.len()));
 
     for (entry, script) in &lines.scripts {

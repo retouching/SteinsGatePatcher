@@ -87,9 +87,8 @@ impl Patch {
             report.add(LAUNCHER, 0, ProblemKind::UnknownLauncher);
         }
         let mut texts = Texts::build(&catalog, &files, &sheet, &fonts, &replaced, &mut report)?;
-        let backgrounds = Archive::open(&official(game, BACKGROUNDS)?)?.entries().len();
         let scripts = (catalog.edition, &catalog.scripts[..]);
-        let lines = GameLines::read(game, &files, scripts, &fonts, backgrounds, &mut report)?;
+        let lines = GameLines::read(game, &files, scripts, &fonts, &mut report)?;
         report.problems.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
         // The pictures and the fonts are long to read: their sizes are enough.
         let mut seal = std::mem::take(&mut texts.seal);
