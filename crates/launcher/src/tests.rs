@@ -121,11 +121,18 @@ impl Bench {
         self.harness.state().as_ref().unwrap()
     }
 
-    /// Until the pages have moved into place.
+    /// Until the pages have moved into place, with the controllers that the window looks for by itself.
     fn wait(&mut self) {
         for _ in 0..60 {
             self.harness.step();
         }
+        let since = std::time::Instant::now();
+        while self.window().search.as_ref().is_some_and(|search| !search.is_wanted) {
+            assert!(since.elapsed().as_secs() < 20);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            self.harness.step();
+        }
+        self.harness.step();
     }
 
     fn click(&mut self, name: &str) {

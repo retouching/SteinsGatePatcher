@@ -37,11 +37,11 @@ enum List {
     Controllers,
 }
 
-struct Search {
+pub struct Search {
     found: Receiver<Found>,
     since: Instant,
     /// The player asked for it.
-    is_wanted: bool,
+    pub is_wanted: bool,
 }
 
 /// What the window needs to know before it opens.
@@ -69,7 +69,7 @@ pub struct Window {
     /// The last line of the log about them.
     note: String,
     source: Source,
-    search: Option<Search>,
+    pub search: Option<Search>,
     /// What the search gave, until the next click.
     pub notice: Option<String>,
     controller: Option<Controller>,
