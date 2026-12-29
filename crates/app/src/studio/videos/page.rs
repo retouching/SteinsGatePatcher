@@ -1,9 +1,12 @@
 //! The page of a video: its picture, and what goes under it.
 
+use std::time::Duration;
+
 use eframe::egui::emath::GuiRounding;
 use eframe::egui::{Color32, Label, Pos2, Rect, Stroke, StrokeKind, TextureId, Ui, pos2, vec2};
 use eframe::epaint::RectShape;
 
+use super::line;
 use crate::button;
 use crate::studio::view::{BEZEL, View};
 use crate::theme;
@@ -23,9 +26,12 @@ impl View<'_> {
         self.studio.videos.open(ui.ctx());
         let note = self.note();
         widgets::announce(ui, "about the video", note.unwrap_or_default(), false);
+        let lines = if self.studio.is_large { 0.0 } else { line::height(ui) + GAP };
+        let (page, area) = (area, area.with_max_y(area.bottom() - lines));
         let under = button::HEIGHT + GAP + if note.is_some() { NOTE } else { 0.0 };
         let screen = area.with_max_y((area.bottom() - under).round());
         self.film(ui, screen);
+        self.removal(ui, screen);
         if let Some(note) = note {
             let middle = screen.left_bottom() + vec2(8.0, (GAP + NOTE) / 2.0);
             Icon::Warning.paint(ui.painter(), middle, theme::SOFT);
@@ -34,7 +40,28 @@ impl View<'_> {
         }
         let bar = area.with_min_y(area.bottom() - button::HEIGHT);
         within(ui, bar, |ui| self.playback(ui, bar));
+        if !self.studio.is_large {
+            let lines = page.with_min_y(area.bottom() + GAP);
+            within(ui, lines, |ui| self.line_page(ui, lines));
+        }
         self.messages(ui, screen.shrink(BEZEL + GAP));
+    }
+
+    /// Tells for a while that some lines have just left, over the top of the picture.
+    fn removal(&self, ui: &Ui, screen: Rect) {
+        const WHILE: f64 = 2.6;
+        let removed = self.studio.videos.removed;
+        let left = removed.map_or(0.0, |(_, at)| at + WHILE - ui.input(|input| input.time));
+        let words = removed.filter(|_| left > 0.0).map(|(count, _)| self.t.removed_lines(count));
+        widgets::announce(ui, "removed lines", words.as_deref().unwrap_or_default(), false);
+        let Some(words) = words else { return };
+        ui.ctx().request_repaint_after(Duration::from_secs_f64(left));
+        let words = widgets::lines_of(ui, theme::small(words).color(theme::TEXT), screen.width() - 60.0, 2);
+        let size = words.size() + vec2(28.0, 16.0);
+        let place = Rect::from_min_size(screen.center_top() + vec2(-size.x / 2.0, BEZEL + GAP), size);
+        let edge = Stroke::new(1.0, theme::CASE_EDGE);
+        ui.painter().rect(place, 11, theme::CASE_TOP, edge, StrokeKind::Inside);
+        ui.painter().galley(place.min + vec2(14.0, 8.0), words, theme::TEXT);
     }
 
     /// What there is to know about the video, in a few words.

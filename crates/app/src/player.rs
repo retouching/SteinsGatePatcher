@@ -140,7 +140,6 @@ impl Player {
     }
 
     /// Plays a part of the video, then stops on its last picture.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the page does not play a line again yet"))]
     pub fn play_between(&mut self, from: Duration, to: Duration) {
         let header = self.header();
         let (first, last) = (header.picture_at(from), header.picture_at(to));

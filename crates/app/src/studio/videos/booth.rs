@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use eframe::egui::{ColorImage, Context, TextureHandle, TextureId, TextureOptions};
-use sgp_engine::videos::Time;
+use sgp_engine::videos::{Line, Time};
 use sgp_engine::{Error, Movie, Quality, Result};
 
 use super::overlay::Overlay;
@@ -42,11 +42,6 @@ impl Booth {
         Time::of_image(image, self.facts.rate)
     }
 
-    /// The image that shows at a moment of the lines. The last one stays after the end.
-    pub fn image_at(&self, at: Time) -> u32 {
-        at.image(self.facts.rate).min(self.last())
-    }
-
     pub fn last(&self) -> u32 {
         self.facts.count.saturating_sub(1)
     }
@@ -55,6 +50,17 @@ impl Booth {
     pub fn go_to(&mut self, image: u32) {
         let place = self.player.header().time_of(image.min(self.last()) as usize);
         self.player.jump(place);
+    }
+
+    /// Plays a line, and stops on its last image.
+    pub fn play_line(&mut self, line: &Line) {
+        let header = self.player.header();
+        let place = |at: Time| {
+            let image = at.first_image(self.facts.rate);
+            if image > self.last() { header.duration() } else { header.time_of(image as usize) }
+        };
+        let (from, to) = (place(line.from), place(line.to));
+        self.player.play_between(from, to);
     }
 
     /// The picture of the video to show now. An older one stays until it is ready.

@@ -1487,6 +1487,16 @@ fn pictures_of_the_studio() {
             window.run_steps(3);
             window.get_by_label("Discord…").click();
         }),
+        scene("videos-list-fr", French, HD, |window| window.get_by_label("Vidéos").click()),
+        scene("videos-line-fr", French, HD, |window| open_a_line(window, 2)),
+        scene("videos-line-en", English, HD, |window| open_a_line(window, 2)),
+        scene("videos-line-middle-fr", French, vec2(980.0, 720.0), |window| open_a_line(window, 2)),
+        scene("videos-line-high-fr", French, vec2(640.0, 720.0), |window| open_a_line(window, 2)),
+        scene("videos-line-small-en", English, vec2(640.0, 420.0), |window| open_a_line(window, 2)),
+        scene("videos-line-menu-fr", French, HD, |window| {
+            open_a_line(window, 2);
+            window.get_by_label("Autres actions sur la ligne").click();
+        }),
         scene("new-fr", French, USUAL, ask_for_a_new_translation),
         scene("new-languages-fr", French, USUAL, |window| {
             ask_for_a_new_translation(window);
@@ -1515,6 +1525,26 @@ fn pictures_of_the_studio() {
         wait_for_the_studio(&mut window);
         window.render().unwrap().save(folder.join(format!("{name}.png"))).unwrap();
     }
+}
+
+/// The size of a small screen.
+const HD: Vec2 = vec2(1280.0, 720.0);
+
+/// Opens a line of the first video that has some, a little after its start.
+fn open_a_line(window: &mut Harness<'_, App>, line: usize) {
+    let studio = window.state_mut().studio.as_mut().unwrap();
+    studio.open(Part::Videos);
+    // Without the list, nothing waits for the thumbnails of all the videos.
+    studio.videos.open_lines(studio.videos.current);
+    wait_for_the_studio(window);
+    let rows: Vec<_> = window.get_by_role(Role::ListBox).query_all_by_role(Role::ListBoxOption).collect();
+    rows[line].click();
+    drop(rows);
+    window.run_steps(4);
+    let booth = window.state_mut().studio.as_mut().unwrap().videos.booth().unwrap();
+    let image = booth.image() + 35;
+    booth.go_to(image);
+    wait_for_the_studio(window);
 }
 
 fn ask_for_a_new_translation(window: &mut Harness<'_, App>) {
@@ -1551,7 +1581,7 @@ fn open_a_menu(window: &mut Harness<'_, App>, part: &str, name: &str) {
 
 /// Runs until the studio is open and has drawn everything. Behind the patcher, it has nothing to draw.
 fn wait_for_the_studio(window: &mut Harness<'_, App>) {
-    for _ in 0..4000 {
+    for _ in 0..12000 {
         window.step();
         let app = window.state_mut();
         let is_in_studio = app.is_in_studio;
@@ -1588,7 +1618,22 @@ fn visit_the_studio(window: &mut Harness<'_, App>, look: impl Fn(&mut Harness<'_
     press_with(window, Modifiers::COMMAND, Key::F);
     write(window, "prologue01");
     press(window, &[Key::Enter]);
-    look(window, "a video");
+    look(window, "a video without a line");
+    click(window, "New line");
+    write(window, "{color #ffd24a}Tuturu!{/color}");
+    look(window, "a line of a video");
+    window.get_by_role_and_label(Role::TextInput, "Start").focus();
+    look(window, "the start of a line");
+    click(window, "More actions on the line");
+    look(window, "what can be done with a line");
+    click(window, "Versions of the game");
+    look(window, "the versions of a line");
+    press(window, &[Key::Escape]);
+    click(window, "To review");
+    window.get_by_role(Role::MultilineTextInput).focus();
+    window.run_steps(2);
+    write(window, "{bold}A line with a tag that does not exist, and with a lot of words.");
+    look(window, "a line with a problem");
     window.get_by_role_and_label(Role::Button, "Volume").click();
     look(window, "the volume");
     click(window, "Audio output");

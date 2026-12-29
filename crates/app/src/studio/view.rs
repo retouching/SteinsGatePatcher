@@ -50,7 +50,7 @@ const WRITABLE: f32 = 690.0;
 const LOW: f32 = 500.0;
 /// Size of the texts to read and to write, and height of their lines.
 const WRITING: f32 = 16.0;
-const LINE: f32 = 24.0;
+pub(super) const LINE: f32 = 24.0;
 
 const NEXT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::ArrowDown);
 const PREVIOUS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::ArrowUp);
@@ -224,7 +224,8 @@ impl View<'_> {
             }
             return;
         }
-        let (list, rest) = area.split_left_right_at_x((area.left() + width_of_the_list(area)).round());
+        let width = width_of_the_list(area, is_on_videos);
+        let (list, rest) = area.split_left_right_at_x((area.left() + width).round());
         theme::well(ui.painter(), list);
         within_color(ui, list, theme::WELL, |ui| self.browser(ui));
         let rest = rest.with_min_x(rest.left() + GAP);
@@ -367,7 +368,8 @@ impl View<'_> {
                 match self.studio.part {
                     Part::Texts(_) => self.studio.step(is_forward),
                     Part::Pictures => self.studio.gallery.step(is_forward),
-                    Part::Videos => self.studio.videos.step(is_forward),
+                    Part::Videos if self.studio.videos.is_choosing => self.studio.videos.step(is_forward),
+                    Part::Videos => self.step_line(ui, is_forward),
                 }
                 self.studio.is_away = true;
             }
@@ -698,13 +700,13 @@ pub(super) fn is_low(ui: &Ui) -> bool {
 }
 
 /// The list takes its share of the window, then what the screen cannot use because of its shape: the screen
-/// and the texts under it have the same sides.
-fn width_of_the_list(area: Rect) -> f32 {
+/// and the texts under it have the same sides. The sound of a video can use all the width that there is.
+fn width_of_the_list(area: Rect, is_on_videos: bool) -> f32 {
     let [smallest, usual, largest] = LISTS;
     let share = (area.width() * LIST).clamp(smallest, usual);
     let height = area.height() - GAP - EDITOR - 2.0 * BEZEL;
     let screen = height * 16.0 / 9.0 + 2.0 * BEZEL;
-    if screen < WRITABLE { share } else { (area.width() - GAP - screen).clamp(share, largest) }
+    if is_on_videos || screen < WRITABLE { share } else { (area.width() - GAP - screen).clamp(share, largest) }
 }
 
 /// Whether what was typed is on the disk, in words.

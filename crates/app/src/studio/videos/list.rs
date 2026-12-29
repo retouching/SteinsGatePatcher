@@ -23,6 +23,10 @@ const NARROW: f32 = 280.0;
 impl View<'_> {
     pub(in crate::studio) fn video_browser(&mut self, ui: &mut Ui, area: Rect) {
         let t = self.t;
+        if !self.studio.videos.is_choosing {
+            self.line_browser(ui, area);
+            return;
+        }
         let (search, rest) = area.split_top_bottom_at_y(area.top() + button::HEIGHT);
         let videos = &mut self.studio.videos;
         let done = widgets::search_field(ui, search, search_id(), &mut videos.search, t, t.search_video());
@@ -30,7 +34,7 @@ impl View<'_> {
         if done == Search::Entered
             && let Some(&first) = videos.rows.first()
         {
-            videos.current = first;
+            videos.open_lines(first);
             self.studio.is_away = true;
             self.studio.takes_focus = true;
         }
@@ -114,7 +118,10 @@ impl View<'_> {
         if takes_focus {
             ui.memory_mut(|memory| memory.request_focus(id));
         }
-        if let Some(number) = opened.or(moved) {
+        if let Some(number) = opened {
+            self.studio.videos.open_lines(number);
+            (self.studio.is_away, self.studio.takes_focus) = (true, true);
+        } else if let Some(number) = moved {
             self.studio.videos.current = number;
             self.studio.is_away = true;
         }

@@ -480,12 +480,35 @@ pub fn menu_under(field: Rect, button: &Response, name: &str, items: impl FnOnce
     show_menu(button, name, popup.align(RectAlign::BOTTOM_START), items);
 }
 
-/// Where a menu asks its first line to take the keyboard, and where it asks its last one.
+/// A menu where someone clicked with the other button of the mouse, once `Popup::open_id` has opened it. The keyboard
+/// goes to `back` when it closes.
+pub fn menu_at(ui: &Ui, (id, name): (Id, &str), place: Pos2, back: Id, items: impl FnOnce(&mut Ui)) {
+    let popup = Popup::new(id, ui.ctx().clone(), place, ui.layer_id()).kind(PopupKind::Menu);
+    let popup = popup.open_memory(None).close_behavior(PopupCloseBehavior::CloseOnClick).accessible_name(name);
+    let was_open = popup.is_open();
+    popup.show(|ui| {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        items(ui);
+    });
+    if was_open && !Popup::is_any_open(ui.ctx()) && !ui.ctx().text_edit_focused() {
+        ui.memory_mut(|memory| memory.request_focus(back));
+    }
+}
+
 /// What a button opens to set something, over the page: it stays there while someone uses it. A click elsewhere or
 /// Escape closes it.
 pub fn panel(button: &Response, name: &str, align: RectAlign, content: impl FnOnce(&mut Ui)) {
-    let popup = Popup::menu(button).align(align).gap(6.0).accessible_name(name);
-    let popup = popup.close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+    show_panel(button, name, Popup::menu(button).align(align), content);
+}
+
+/// The same with an identifier of its own: `Popup::open_id` opens it, and not a click on the button.
+pub fn panel_of(button: &Response, (id, name): (Id, &str), align: RectAlign, content: impl FnOnce(&mut Ui)) {
+    let popup = Popup::from_response(button).id(id).kind(PopupKind::Menu).open_memory(None);
+    show_panel(button, name, popup.align(align), content);
+}
+
+fn show_panel(button: &Response, name: &str, popup: Popup<'_>, content: impl FnOnce(&mut Ui)) {
+    let popup = popup.gap(6.0).accessible_name(name).close_behavior(PopupCloseBehavior::CloseOnClickOutside);
     let (id, was_open) = (popup.get_id(), popup.is_open());
     let shown = popup.show(|ui| {
         ui.set_max_width(ui.ctx().content_rect().width() - 40.0);
@@ -511,6 +534,7 @@ pub fn panel(button: &Response, name: &str, align: RectAlign, content: impl FnOn
     }
 }
 
+/// Where a menu asks its first line to take the keyboard, and where it asks its last one.
 fn first_line() -> Id {
     Id::unique("first line of the menu")
 }
@@ -559,12 +583,20 @@ fn show_menu(button: &Response, name: &str, popup: Popup<'_>, items: impl FnOnce
 
 /// A line of a menu.
 pub fn menu_item(ui: &mut Ui, is_ready: bool, label: &str) -> Response {
+    menu_item_with(ui, is_ready, label, "")
+}
+
+/// The same with a few words at its end: the keys that do the same thing, or what is chosen.
+pub fn menu_item_with(ui: &mut Ui, is_ready: bool, label: &str, more: &str) -> Response {
     /// What the roundness of the menu leaves at this distance from its edge.
     const ROUND: u8 = 4;
     const SIDE: f32 = 10.0;
     let sense = if is_ready { Sense::click() } else { Sense::focusable_noninteractive() };
     let text = WidgetText::from(label).into_galley(ui, None, f32::INFINITY, TextStyle::Button);
-    let size = vec2((text.size().x + 2.0 * SIDE).max(210.0), 34.0);
+    let more = (!more.is_empty()).then(|| WidgetText::from(theme::small(more)));
+    let more = more.map(|more| more.into_galley(ui, None, f32::INFINITY, TextStyle::Small));
+    let apart = more.as_ref().map_or(0.0, |more| 24.0 + more.size().x);
+    let size = vec2((text.size().x + apart + 2.0 * SIDE).max(210.0), 34.0);
     // As wide as the menu.
     let (rect, response) = ui.allocate_at_least(size, sense);
     response.widget_info(|| WidgetInfo::labeled(Role::MenuItem, is_ready, label));
@@ -578,6 +610,10 @@ pub fn menu_item(ui: &mut Ui, is_ready: bool, label: &str) -> Response {
         painter.multiply_opacity(ui.visuals().disabled_alpha());
     }
     painter.galley(pos2(rect.left() + SIDE, rect.center().y - text.size().y / 2.0), text, theme::TEXT);
+    if let Some(more) = more {
+        let start = rect.right_center() - vec2(SIDE + more.size().x, more.size().y / 2.0);
+        painter.galley(start, more, theme::FAINT);
+    }
     if !ui.is_sizing_pass() {
         let is_first = ui.data_mut(|data| data.remove_temp::<bool>(first_line())).is_some();
         // Each line takes it from the one before.
@@ -809,6 +845,12 @@ pub enum Icon {
     Volume,
     Mute,
     Headphones,
+    Plus,
+    Minus,
+    /// Plays the same thing again.
+    Again,
+    /// From a moment to another one.
+    To,
 }
 
 impl Icon {
@@ -930,6 +972,21 @@ impl Icon {
                     let ear = Rect::from_min_max(at(x - 1.6, 0.0), at(x + 1.6, 6.0));
                     painter.rect_stroke(ear, 1, stroke, StrokeKind::Middle);
                 }
+            }
+            Self::Plus => {
+                line(&[(-5.5, 0.0), (5.5, 0.0)]);
+                line(&[(0.0, -5.5), (0.0, 5.5)]);
+            }
+            Self::Minus => line(&[(-5.5, 0.0), (5.5, 0.0)]),
+            Self::Again => {
+                line(&[(-6.5, -5.5), (-6.5, 5.5)]);
+                line(&[(6.5, -5.5), (6.5, 5.5)]);
+                let triangle = vec![at(-2.6, -3.8), at(3.4, 0.0), at(-2.6, 3.8)];
+                painter.add(Shape::convex_polygon(triangle, color, Stroke::new(1.0, color)));
+            }
+            Self::To => {
+                line(&[(-6.0, 0.0), (6.0, 0.0)]);
+                line(&[(1.5, -4.0), (6.0, 0.0), (1.5, 4.0)]);
             }
             Self::Enlarge => {
                 for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
@@ -1141,8 +1198,10 @@ pub fn write_line(ui: &mut Ui, area: Rect, (left, right): (i8, i8), is_wrong: bo
 pub fn write_text(ui: &mut Ui, id: impl AsIdSalt, margin: Margin, edit: TextEdit<'_>) -> Response {
     let area = ui.max_rect();
     ui.spacing_mut().scroll.bar_outer_margin = 4.0;
+    // Its frame can be lower than what egui keeps for a list.
+    let list = ScrollArea::vertical().auto_shrink(false).min_scrolled_height(0.0).id_salt(id);
     // Away from the round corners.
-    let list = ScrollArea::vertical().auto_shrink(false).id_salt(id).scroll_bar_rect(area.shrink2(vec2(0.0, 9.0)));
+    let list = list.scroll_bar_rect(area.shrink2(vec2(0.0, 9.0)));
     let write = |ui: &mut Ui| {
         let response = ui.add(whole(area, margin, edit));
         if response.has_focus() {

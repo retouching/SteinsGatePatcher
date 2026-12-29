@@ -43,12 +43,22 @@ pub struct Button<'a> {
     name: Option<&'a str>,
     help: Option<&'a str>,
     reason: Option<&'a str>,
+    is_for_the_mouse: bool,
     least: f32,
 }
 
 impl<'a> Button<'a> {
     pub fn new(label: &'a str) -> Self {
-        Self { label, is_main: false, sign: Sign::Nothing, name: None, help: None, reason: None, least: LEAST }
+        Self {
+            label,
+            is_main: false,
+            sign: Sign::Nothing,
+            name: None,
+            help: None,
+            reason: None,
+            is_for_the_mouse: false,
+            least: LEAST,
+        }
     }
 
     /// What there is to do next.
@@ -62,7 +72,22 @@ impl<'a> Button<'a> {
 
     /// Goes back to where someone comes from.
     pub fn back(label: &'a str) -> Self {
-        Self { sign: Sign::Before(Icon::Back), ..Self::new(label) }
+        Self::new(label).with(Icon::Back)
+    }
+
+    /// Adds something to a list.
+    pub fn adds(label: &'a str) -> Self {
+        Self::new(label).with(Icon::Plus)
+    }
+
+    /// The keyboard has its own keys for it, and does not come on it.
+    pub fn for_the_mouse(self) -> Self {
+        Self { is_for_the_mouse: true, ..self }
+    }
+
+    /// With a sign before its words.
+    pub fn with(self, icon: Icon) -> Self {
+        Self { sign: Sign::Before(icon), ..self }
     }
 
     /// For the places without room for words.
@@ -149,7 +174,11 @@ impl<'a> Button<'a> {
 impl Widget for Button<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let is_ready = self.is_ready();
-        let sense = if is_ready { Sense::click() } else { Sense::focusable_noninteractive() };
+        let sense = match (is_ready, self.is_for_the_mouse) {
+            (true, false) => Sense::click(),
+            (true, true) => Sense::CLICK,
+            (false, _) => Sense::focusable_noninteractive(),
+        };
         let (rect, response) = ui.allocate_exact_size(vec2(self.width(ui), HEIGHT), sense);
         let is_enabled = is_ready && ui.is_enabled();
         response.widget_info(|| WidgetInfo::labeled(Role::Button, is_enabled, self.name.unwrap_or(self.label)));

@@ -2,7 +2,10 @@
 
 mod bar;
 mod booth;
+mod edit;
 mod hearing;
+mod line;
+mod lines;
 mod list;
 mod overlay;
 mod page;
@@ -11,6 +14,7 @@ mod scout;
 mod worker;
 
 use eframe::egui::{Context, TextureOptions};
+use sgp_engine::videos::Time;
 use sgp_engine::{Movie, Project, Result};
 
 pub use self::booth::Booth;
@@ -20,13 +24,20 @@ use self::scout::{Found, Wanted};
 use self::worker::Worker;
 use super::Progress;
 
-/// The videos to list.
+/// The videos to list, or the lines of one of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Filter {
     All,
     WithLines,
     ToReview,
     Problems,
+}
+
+/// What the start and the end of the lines are counted in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unit {
+    Time,
+    Images,
 }
 
 pub struct Videos {
@@ -37,6 +48,19 @@ pub struct Videos {
     /// The videos of the list.
     pub rows: Vec<usize>,
     pub current: usize,
+    /// The videos are listed, and not the lines of one of them.
+    pub is_choosing: bool,
+    /// The lines to list.
+    kept: Filter,
+    unit: Unit,
+    /// The keyboard goes to the text of the line.
+    wants_text: bool,
+    /// The video goes to the line that is open, as soon as it can.
+    comes: bool,
+    /// When the line that someone is marking starts, as long as they hold its key.
+    marked: Option<Time>,
+    /// How many lines have just left, and when.
+    removed: Option<(usize, f64)>,
     /// Nothing until the videos are shown.
     scout: Option<Worker<Wanted, Found>>,
     /// The video that is open, as long as the page is there.
@@ -52,7 +76,7 @@ impl Videos {
         let mut reels: Vec<_> = Movie::all(project.game()).into_iter().map(Reel::new).collect();
         for reel in &mut reels {
             // What cannot be read now is tried again with the other files.
-            let _ = reel.video.refresh(project.folder(), std::iter::empty());
+            let _ = reel.refresh(project.folder());
             reel.check(project);
         }
         let current = reels.iter().position(|reel| !reel.video.is_empty()).unwrap_or(0);
@@ -62,6 +86,13 @@ impl Videos {
             filter: Filter::All,
             rows: Vec::new(),
             current,
+            is_choosing: true,
+            kept: Filter::All,
+            unit: Unit::Time,
+            wants_text: false,
+            comes: false,
+            marked: None,
+            removed: None,
             scout: None,
             booth: None,
             hearing,
@@ -76,7 +107,6 @@ impl Videos {
         &self.reels[number]
     }
 
-    #[cfg(test)]
     pub fn current(&self) -> &Reel {
         &self.reels[self.current]
     }
@@ -116,8 +146,44 @@ impl Videos {
         self.current = next.copied().unwrap_or(self.current);
     }
 
+    /// Lists the lines of a video. From what is left to look at in all of them, it opens on the first line of this kind.
+    pub fn open_lines(&mut self, number: usize) {
+        (self.current, self.is_choosing, self.kept) = (number, false, Filter::All);
+        let reel = &mut self.reels[number];
+        let is_wanted = |&line: &usize| match self.filter {
+            Filter::All | Filter::WithLines => false,
+            Filter::ToReview => reel.video.line(line).review,
+            Filter::Problems => reel.problem_of(line).is_some(),
+        };
+        if let Some(line) = reel.order().into_iter().find(is_wanted) {
+            reel.choose(Some(line));
+            self.comes = true;
+        }
+    }
+
+    /// Opens the first line of a kind, among all the videos.
+    pub fn open_first(&mut self, filter: Filter) {
+        self.search.clear();
+        self.filter = filter;
+        self.list();
+        if let Some(&first) = self.rows.first() {
+            self.open_lines(first);
+        }
+    }
+
     /// Opens the chosen video, unless it is there or cannot be shown.
     fn open(&mut self, ctx: &Context) {
+        let reel = &mut self.reels[self.current];
+        if reel.current().is_none() {
+            reel.choose(reel.order().first().copied());
+        }
+        self.bring(ctx);
+        if std::mem::take(&mut self.comes) {
+            self.come();
+        }
+    }
+
+    fn bring(&mut self, ctx: &Context) {
         if self.booth.as_ref().is_some_and(|booth| booth.number == self.current) {
             return;
         }
@@ -129,8 +195,9 @@ impl Videos {
         }
         match Booth::open(ctx, self.current, &reel.movie, self.hearing.cards.clone()) {
             Ok(mut booth) => {
-                let first = reel.video.lines().map(|line| line.from).min();
-                let place = reel.place.or(first.map(|at| booth.image_at(at))).unwrap_or(0);
+                reel.facts = Some(booth.facts);
+                let first = reel.current_line().map(|line| line.from.first_image(booth.facts.rate));
+                let place = reel.place.or(first).unwrap_or(0);
                 booth.go_to(place);
                 booth.player.set_speed(self.speed);
                 self.hearing.set(&booth.player);
@@ -145,6 +212,27 @@ impl Videos {
         if let Some(mut booth) = self.booth.take() {
             self.reels[booth.number].place = Some(booth.image());
         }
+    }
+
+    /// Shows the line that is open, unless the image that is there does.
+    fn come(&mut self) {
+        let (Some(booth), Some(line)) = (&mut self.booth, self.reels[self.current].current_line()) else { return };
+        let image = booth.image();
+        if line.shows_at(booth.time_of(image)) {
+            return;
+        }
+        // Once its words have come.
+        let half = (line.to.seconds() - line.from.seconds()) / 2.0;
+        let at = line.from.seconds() + line.fade[0].seconds().min(half);
+        booth.player.pause();
+        booth.go_to(Time::new(at).unwrap_or(line.from).first_image(booth.facts.rate));
+    }
+
+    /// The image of the screen, and when it starts.
+    fn here(&mut self) -> Option<(u32, Time)> {
+        let booth = self.booth.as_mut()?;
+        let image = booth.image();
+        Some((image, booth.time_of(image)))
     }
 
     pub fn play_or_pause(&mut self) {
@@ -212,7 +300,7 @@ impl Videos {
     pub fn refresh(&mut self, project: &Project) -> Result<()> {
         let (mut has_changed, mut result) = (false, Ok(()));
         for reel in &mut self.reels {
-            match reel.video.refresh(project.folder(), std::iter::empty()) {
+            match reel.refresh(project.folder()) {
                 Ok(false) => {}
                 Ok(true) => {
                     has_changed = true;
@@ -220,6 +308,37 @@ impl Videos {
                 }
                 Err(error) => result = result.and(Err(error)),
             }
+        }
+        if has_changed {
+            self.list();
+        }
+        result
+    }
+
+    /// How many videos have lines that are not on the disk.
+    pub fn changes(&self) -> usize {
+        self.reels.iter().filter(|reel| reel.video.is_changed()).count()
+    }
+
+    /// Writes the lines that have changed. What someone else wrote meanwhile stays.
+    pub fn save(&mut self, project: &Project) -> Result<()> {
+        /// Nobody writes a file more often than this in a row.
+        const TRIES: usize = 4;
+        let (mut result, mut has_changed) = (Ok(()), false);
+        for reel in self.reels.iter_mut().filter(|reel| reel.video.is_changed()) {
+            let mut write = || {
+                for _ in 0..TRIES {
+                    if reel.video.save(project.folder())? {
+                        break;
+                    }
+                    if reel.refresh(project.folder())? {
+                        reel.check(project);
+                        has_changed = true;
+                    }
+                }
+                Ok(())
+            };
+            result = result.and(write());
         }
         if has_changed {
             self.list();
@@ -243,7 +362,7 @@ impl Videos {
     #[cfg(test)]
     pub fn is_busy(&mut self) -> bool {
         self.hearing.is_busy()
-            || self.scout.as_ref().is_some_and(Worker::is_busy)
+            || self.is_choosing && self.scout.as_ref().is_some_and(Worker::is_busy)
             || self.booth.as_mut().is_some_and(|booth| !booth.is_drawn())
     }
 

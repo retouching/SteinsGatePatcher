@@ -4,6 +4,9 @@ use eframe::egui::{
     EventFilter, Id, Key, Modifiers, Rect, RectAlign, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 
+use super::Unit;
+use super::line::text_id;
+use super::reel::Side;
 use crate::button::{self, Button};
 use crate::player::SPEEDS;
 use crate::studio::view::View;
@@ -27,9 +30,13 @@ impl View<'_> {
         let Some(booth) = &mut videos.booth else { return };
         let (is_playing, image) = (booth.player.is_playing(), booth.image());
         let (now, length) = (booth.time_of(image).seconds(), booth.facts.length.seconds());
-        let clocks = [format!("{} / {}", t.time(now), t.time(length)), t.time(now)];
+        let (now, end) = match videos.unit {
+            Unit::Time => (t.time(now), t.time(length)),
+            Unit::Images => (image.to_string(), booth.last().to_string()),
+        };
+        let clocks = [format!("{now} / {end}"), now];
         // The numbers change, and nothing moves.
-        let widest = [format!("{0} / {0}", t.time(length)), t.time(length)];
+        let widest = [format!("{end} / {end}"), end];
         let widest = widest
             .map(|words| ui.painter().layout_job(theme::small_figures(ui, &words, theme::SOFT)).size().x.ceil() + 2.0);
         let button = button::HEIGHT + GAP;
@@ -52,7 +59,7 @@ impl View<'_> {
             let next = Button::icon(Icon::Right, t.next_image()).help(t.next_image_help());
             step += i32::from(at(ui, left.take(square), "next image", |ui| ui.add(next)).clicked());
         }
-        let right = 3.0 * button + widest[clock] + GAP;
+        let right = 3.0 * button + widest[clock];
         let rail = left.take(left.0.width() - right - GAP);
         let words = left.take(widest[clock]);
         let [volume, more, enlarge] = [(); 3].map(|()| left.take(square));
@@ -181,7 +188,58 @@ impl View<'_> {
                 videos.step_images(by);
             }
         }
+        if !videos.is_choosing {
+            self.line_shortcuts(ui);
+        }
     }
+
+    /// Goes to the next line, or to the previous one. Someone who writes goes on in its text.
+    pub(in crate::studio) fn step_line(&mut self, ui: &Ui, is_forward: bool) {
+        let is_writing = is_in_the_text(ui);
+        self.studio.step_line(is_forward);
+        self.studio.videos.wants_text |= is_writing;
+    }
+
+    /// The keys that change the lines.
+    fn line_shortcuts(&mut self, ui: &Ui) {
+        let studio = &mut *self.studio;
+        // Before the text and its own keys.
+        let pressed = |modifiers, key| ui.input_mut(|input| input.consume_key(modifiers, key));
+        let (none, ctrl) = (Modifiers::NONE, Modifiers::COMMAND);
+        for (key, side) in [(Key::F8, Side::Start), (Key::F9, Side::End)] {
+            if pressed(none, key) {
+                studio.set_side_here(side);
+            }
+        }
+        if pressed(none, Key::F5) {
+            studio.play_line();
+        }
+        studio.mark_line(ui.input(|input| input.key_down(Key::F7)));
+        // With Shift first: the other one takes them too.
+        if pressed(ctrl | Modifiers::SHIFT, Key::Z) || pressed(ctrl, Key::Y) {
+            studio.go_through_changes(false);
+        } else if pressed(ctrl, Key::Z) {
+            studio.go_through_changes(true);
+        }
+        if pressed(ctrl, Key::D) {
+            studio.duplicate_line();
+        }
+        if pressed(ctrl, Key::K) {
+            studio.cut_line();
+        }
+        if pressed(ctrl, Key::Delete) {
+            studio.remove_lines();
+        }
+        if pressed(ctrl, Key::Enter) {
+            studio.accept_lines();
+            self.step_line(ui, true);
+        }
+    }
+}
+
+/// Whether someone writes in the text of the line.
+fn is_in_the_text(ui: &Ui) -> bool {
+    ui.memory(|memory| memory.has_focus(text_id()))
 }
 
 /// Puts a button at its place. What it has opened stays there when the window has no room for the others.
@@ -190,10 +248,10 @@ pub(super) fn at<R>(ui: &mut Ui, area: Rect, name: &str, add: impl FnOnce(&mut U
 }
 
 /// What is left of a line, to put things from its left to its right.
-struct Row(Rect);
+pub(super) struct Row(pub Rect);
 
 impl Row {
-    fn take(&mut self, width: f32) -> Rect {
+    pub fn take(&mut self, width: f32) -> Rect {
         let (place, rest) = self.0.split_left_right_at_x(self.0.left() + width);
         self.0 = rest.with_min_x(rest.left() + GAP);
         place
@@ -201,10 +259,10 @@ impl Row {
 }
 
 /// What the keyboard can be on without a use for the space.
-fn free_places() -> [Id; 2] {
-    [rail_id(), Id::unique("videos")]
+fn free_places() -> [Id; 3] {
+    [rail_id(), Id::unique("videos"), super::lines::list_id()]
 }
 
-fn rail_id() -> Id {
+pub(super) fn rail_id() -> Id {
     Id::unique("place in the video")
 }

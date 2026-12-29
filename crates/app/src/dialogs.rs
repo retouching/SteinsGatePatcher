@@ -475,7 +475,7 @@ fn show_unsaved(ui: &Ui, t: Language, studio: &mut Studio, actions: &mut Vec<Act
         (unsaved, _) => {
             let reason = unsaved.as_ref().map_or_default(|error| t.error_in_the_studio(error));
             let others = [studio.has_unsaved_details(), studio.has_unsaved_notes()];
-            let mut lost = t.would_be_lost(studio.project.changes(), others);
+            let mut lost = t.would_be_lost(studio.project.changes(), studio.videos.changes(), others);
             if studio.holds_a_picture() {
                 lost += &format!("\n{}", t.picture_would_be_lost());
             }

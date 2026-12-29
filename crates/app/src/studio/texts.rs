@@ -130,9 +130,10 @@ impl View<'_> {
             Filter::ToReview => t.nothing_to_review(),
             Filter::Problems => t.no_problem(),
         };
-        match self.elsewhere() {
-            0 => here.to_owned(),
-            texts => format!("{here}\n{}", t.elsewhere(texts)),
+        match (self.elsewhere(), studio.wanted_in_the_videos()) {
+            (0, 0) => here.to_owned(),
+            (0, lines) => format!("{here}\n{}", t.in_the_videos(lines)),
+            (texts, _) => format!("{here}\n{}", t.elsewhere(texts)),
         }
     }
 
@@ -151,7 +152,8 @@ impl View<'_> {
             }
             return;
         }
-        let way_out = (self.elsewhere() > 0).then_some(t.go_there());
+        let is_elsewhere = self.elsewhere() + self.studio.wanted_in_the_videos() > 0;
+        let way_out = is_elsewhere.then_some(t.go_there());
         if widgets::nothing(ui, &self.why_no_row(), way_out) {
             self.studio.go_to_wanted();
         }
@@ -249,7 +251,12 @@ impl View<'_> {
         let words = error.as_ref().map(|(_, problem)| format!("{}. {}", t.unreadable_file(), t.problem(problem)));
         widgets::announce(ui, "unreadable", &words.unwrap_or_default(), false);
         match error {
-            Some((line, problem)) => self.unreadable_file(ui, [right, footer], line, &problem),
+            Some((line, problem)) => {
+                let file = self.studio.project.documents()[self.studio.current.file].path.clone();
+                // There is no field for the keyboard: it goes on along the texts, if they are in the list.
+                let has_rows = !self.studio.is_choosing && !self.studio.rows.is_empty();
+                self.unreadable_file(ui, [right, footer], &file, (line, &problem), has_rows.then(list_id));
+            }
             None => {
                 self.translation(ui, right);
                 within(ui, footer, |ui| self.editor_footer(ui));
@@ -393,17 +400,24 @@ impl View<'_> {
     }
 
     /// In the place of the translation, when its file cannot be read: nothing is written over it.
-    fn unreadable_file(&mut self, ui: &mut Ui, [area, footer]: [Rect; 2], line: usize, problem: &ProblemKind) {
+    /// `list` is where the keyboard can go on.
+    pub(super) fn unreadable_file(
+        &mut self,
+        ui: &mut Ui,
+        [area, footer]: [Rect; 2],
+        file: &str,
+        (line, problem): (usize, &ProblemKind),
+        list: Option<Id>,
+    ) {
         let t = self.t;
-        let file = &self.studio.project.documents()[self.studio.current.file].path;
         let path = self.studio.folder().join(file);
         let name = file.rsplit('/').next().unwrap_or(file);
         let place = if line == 0 { name.to_owned() } else { format!("{name}:{line}") };
         theme::well(ui.painter(), area);
-        let list = ScrollArea::vertical().auto_shrink(false).id_salt("unreadable");
-        let list = list.scroll_bar_rect(area.shrink2(vec2(0.0, 9.0)));
+        let words = ScrollArea::vertical().auto_shrink(false).id_salt("unreadable");
+        let words = words.scroll_bar_rect(area.shrink2(vec2(0.0, 9.0)));
         within_color(ui, area.shrink2(vec2(12.0, 10.0)), theme::WELL, |ui| {
-            list.show(ui, |ui| {
+            words.show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 4.0;
                 // The first line stands at the height of the first line of the original.
                 ui.spacing_mut().interact_size.y = 0.0;
@@ -423,10 +437,8 @@ impl View<'_> {
                 let open = Button::main(t.open_folder());
                 button::at_the_end(ui, open.width(ui));
                 let open = ui.add(open);
-                // There is no field for the keyboard: it goes on along the texts, if they are in the list.
                 if !self.is_behind && std::mem::take(&mut self.studio.takes_focus) {
-                    let has_rows = !self.studio.is_choosing && !self.studio.rows.is_empty();
-                    let place = if has_rows { list_id() } else { open.id };
+                    let place = list.unwrap_or(open.id);
                     ui.memory_mut(|memory| memory.request_focus(place));
                 }
                 if open.clicked() {

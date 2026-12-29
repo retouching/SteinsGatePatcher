@@ -28,8 +28,8 @@ use self::gallery::{Gallery, Wanted as WantedPictures};
 use self::menus::Thumbnails;
 #[cfg(test)]
 pub use self::videos::Booth;
-use self::videos::Videos;
 pub use self::videos::{Chosen, Hearing};
+use self::videos::{Filter as Kind, Videos};
 pub use self::view::{BAR, GLASS, View, state};
 use self::viewer::{Drawn, Lit, Subject, Viewer};
 use self::watch::Watch;
@@ -588,7 +588,10 @@ impl Studio {
     }
 
     pub fn is_saved(&self) -> bool {
-        !self.project.is_changed() && !self.has_unsaved_details() && !self.has_unsaved_notes()
+        !self.project.is_changed()
+            && self.videos.changes() == 0
+            && !self.has_unsaved_details()
+            && !self.has_unsaved_notes()
     }
 
     pub fn has_unsaved_details(&self) -> bool {
@@ -611,7 +614,8 @@ impl Studio {
         let _turn = self.turns.texts();
         let (details, notes) = (self.save_details(), self.save_notes());
         let was_told = self.unsaved.is_some();
-        self.unsaved = self.project.save().and(details).and(notes).err();
+        let videos = self.videos.save(&self.project);
+        self.unsaved = self.project.save().and(videos).and(details).and(notes).err();
         // The message comes with the first failure only, and leaves once everything is saved.
         match (&self.unsaved, was_told) {
             (Some(_), false) => self.tell(Message::NotSaved),
@@ -710,6 +714,9 @@ impl Studio {
     /// Goes to a part, where it was left. The part that is open goes back to its list.
     pub fn open(&mut self, part: Part) {
         self.words.clear();
+        if part == self.part && part == Part::Videos {
+            self.videos.is_choosing = true;
+        }
         if part == self.part && matches!(part, Part::Texts(_)) {
             self.list();
             self.choose();
@@ -825,6 +832,15 @@ impl Studio {
         *self.elsewhere.get_or_init(count)
     }
 
+    /// How many lines of the videos are what the filter looks for. They are listed with the videos.
+    pub fn wanted_in_the_videos(&self) -> usize {
+        match self.filter {
+            Filter::All | Filter::ToDo => 0,
+            Filter::ToReview => self.videos.left().to_review,
+            Filter::Problems => self.videos.left().wrong,
+        }
+    }
+
     pub fn is_searching(&self) -> bool {
         !self.words.trim().is_empty()
     }
@@ -924,12 +940,16 @@ impl Studio {
         if is_forward { sets[at + 1..].iter().find_map(first_of) } else { sets[..at].iter().rev().find_map(first_of) }
     }
 
-    /// Goes to the first text that the filter keeps, wherever it is in the game.
+    /// Goes to the first text that the filter keeps, wherever it is in the game. After all of them come the lines of the
+    /// videos.
     pub fn go_to_wanted(&mut self) {
         let mut sets = self.shelves.iter().flat_map(|shelf| &shelf.sets);
         let first = |&set: &Set| Some((set, texts_of(&self.project, set).find(|&place| self.is_wanted(set, place))?));
         if let Some((set, place)) = sets.find_map(first) {
             self.go(set, place);
+        } else if self.wanted_in_the_videos() > 0 {
+            self.open(Part::Videos);
+            self.videos.open_first(if self.filter == Filter::Problems { Kind::Problems } else { Kind::ToReview });
         }
     }
 

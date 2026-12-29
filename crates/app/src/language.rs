@@ -247,7 +247,7 @@ texts! {
     next_image_help: "Alt\u{a0}+\u{a0}→. With Shift, 5 seconds.", "Alt\u{a0}+\u{a0}→. Avec Maj, 5 secondes.";
     place_in_the_video: "Place in the video", "Position dans la vidéo";
     how_it_shows: "Display and speed", "Affichage et vitesse";
-volume: "Volume", "Volume";
+    volume: "Volume", "Volume";
     audio_output: "Audio output", "Sortie audio";
     usual_output: "Default", "Par défaut";
     unplugged: "unplugged", "débranchée";
@@ -255,6 +255,44 @@ volume: "Volume", "Volume";
         "La sortie audio choisie est débranchée. Le son passe par celle par défaut.";
     damaged_images: "Some images of this video are damaged.", "Des images de cette vidéo sont abîmées.";
     my_texts: "My texts", "Mes textes";
+    lines: "Lines of the video", "Lignes de la vidéo";
+    shown_lines: "Lines to show", "Lignes à afficher";
+    all_lines: "All", "Toutes";
+    no_line: "No line.\nA video can stay as it is.", "Aucune ligne.\nUne vidéo peut rester comme elle est.";
+    no_line_here: "No line here.", "Aucune ligne ici.";
+    new_line: "New line", "Nouvelle ligne";
+    new_line_help: "Starts at the image on the screen.", "Commence à l’image affichée.";
+    only_a_drawing: "Drawing", "Dessin";
+    line_start: "Start", "Début";
+    line_start_help: "First image where the line shows", "Première image où la ligne se voit";
+    line_end: "End", "Fin";
+    line_end_help: "Last image where the line shows", "Dernière image où la ligne se voit";
+    count_in: "Count in", "Compter en";
+    in_time: "Time", "Temps";
+    in_images: "Images", "Images";
+    earlier: "One image earlier (↓)", "Une image plus tôt (↓)";
+    later: "One image later (↑)", "Une image plus tard (↑)";
+    play_again: "Play the line again (F5)", "Rejouer la ligne (F5)";
+    line_actions: "More actions on the line", "Autres actions sur la ligne";
+    text_of_the_line: "Text of the line", "Texte de la ligne";
+    write_the_line: "Write the text of this line", "Écrivez le texte de cette ligne";
+    next_line: "Next", "Suivante";
+    next_line_help: "Enter or Ctrl\u{a0}+\u{a0}↓\nCtrl\u{a0}+\u{a0}↑: previous line\nShift\u{a0}+\u{a0}Enter: new line in the text",
+        "Entrée ou Ctrl\u{a0}+\u{a0}↓\nCtrl\u{a0}+\u{a0}↑\u{a0}: ligne précédente\nMaj\u{a0}+\u{a0}Entrée\u{a0}: retour à la ligne dans le texte";
+    last_line: "This is the last line.", "C’est la dernière ligne.";
+    line_to_review_help: "The game does not show a line that is to review. Ctrl\u{a0}+\u{a0}Enter accepts it and goes to the next one.",
+        "Le jeu ne montre pas une ligne à revoir. Ctrl\u{a0}+\u{a0}Entrée l’accepte et passe à la suivante.";
+    mark_to_review: "Mark to review", "Marquer à revoir";
+    accept_the_line: "Accept", "Accepter";
+    versions: "Versions of the game", "Versions du jeu";
+    versions_help: "Show this line to the players who have the game in:",
+        "Montrer cette ligne chez les joueurs qui ont le jeu en version\u{a0}:";
+    all_versions: "all", "toutes";
+    duplicate: "Duplicate", "Dupliquer";
+    cut_here: "Cut here", "Couper ici";
+    remove_line: "Delete", "Supprimer";
+    undo: "Undo", "Annuler";
+    redo: "Redo", "Rétablir";
     speed: "Speed", "Vitesse";
     nothing_replaced: "No picture is replaced yet.", "Aucune image n’est encore remplacée.";
     is_replaced: "Replaced", "Remplacée";
@@ -711,6 +749,80 @@ impl Language {
         }
     }
 
+    /// Several lines change together.
+    pub fn chosen_lines(self, count: usize) -> String {
+        match self {
+            English => format!("{} lines chosen", self.number(count)),
+            French => format!("{} lignes choisies", self.number(count)),
+        }
+    }
+
+    /// Lines have just left.
+    pub fn removed_lines(self, count: usize) -> String {
+        match (self, count) {
+            (English, 1) => "Line deleted. Ctrl\u{a0}+\u{a0}Z brings it back.".into(),
+            (English, _) => format!("{count} lines deleted. Ctrl\u{a0}+\u{a0}Z brings them back."),
+            (French, 1) => "Ligne supprimée. Ctrl\u{a0}+\u{a0}Z la remet.".into(),
+            (French, _) => format!("{count} lignes supprimées. Ctrl\u{a0}+\u{a0}Z les remet."),
+        }
+    }
+
+    /// How long a line shows, with the unit: in seconds, or in images of the video.
+    pub fn seconds(self, seconds: f64) -> String {
+        format!("{seconds:.2}\u{a0}s").replace('.', &self.point().to_string())
+    }
+
+    pub fn images(self, count: u32) -> String {
+        format!("{count}\u{a0}{}", if count == 1 { "image" } else { "images" })
+    }
+
+    /// How fast someone has to read a line.
+    pub fn letters_per_second(self, letters: usize) -> String {
+        match self {
+            English => format!("{letters}\u{a0}letters/s"),
+            French => format!("{letters}\u{a0}signes/s"),
+        }
+    }
+
+    /// The moment that someone wrote, in seconds. The minutes can be left out.
+    pub fn read_time(self, text: &str) -> Option<f64> {
+        let (minutes, seconds) = text.trim().rsplit_once(':').unwrap_or(("0", text.trim()));
+        let seconds: f64 = seconds.replace(',', ".").parse().ok()?;
+        let minutes = minutes.split(':').try_fold(0, |all, part| Some(60 * all + part.trim().parse::<u32>().ok()?))?;
+        (seconds >= 0.0).then(|| 60.0 * f64::from(minutes) + seconds)
+    }
+
+    /// Takes the image on the screen for the start of a line, or for its end. `key` does it too.
+    pub fn image_of_the_screen(self, key: &str) -> String {
+        match self {
+            English => format!("Image on the screen ({key})"),
+            French => format!("Image de l’écran ({key})"),
+        }
+    }
+
+    /// Keys pressed together.
+    pub fn keys(self, keys: &str) -> String {
+        let keys = keys.replace('+', "\u{a0}+\u{a0}");
+        match self {
+            English => keys,
+            French => keys.replace("Shift", "Maj").replace("Delete", "Suppr").replace("Enter", "Entrée"),
+        }
+    }
+
+    /// A version of the game, alone on a line.
+    pub fn version_of_the_game(self, edition: Edition) -> &'static str {
+        match (edition, self) {
+            (Edition::English, English) => "English",
+            (Edition::English, French) => "Anglaise",
+            (Edition::Japanese, English) => "Japanese",
+            (Edition::Japanese, French) => "Japonaise",
+            (Edition::SimplifiedChinese, English) => "Simplified Chinese",
+            (Edition::SimplifiedChinese, French) => "Chinoise simplifiée",
+            (Edition::TraditionalChinese, English) => "Traditional Chinese",
+            (Edition::TraditionalChinese, French) => "Chinoise traditionnelle",
+        }
+    }
+
     pub fn videos_found(self, count: usize) -> String {
         match (self, count) {
             (English, 1) => "1 video found".into(),
@@ -762,6 +874,17 @@ impl Language {
         }
     }
 
+    /// What a filter keeps is among the lines of the videos.
+    pub fn in_the_videos(self, lines: usize) -> String {
+        let count = self.number(lines);
+        match (self, lines) {
+            (English, 1) => "1 line is in the videos.".into(),
+            (English, _) => format!("{count} lines are in the videos."),
+            (French, 1) => "1 ligne est dans les vidéos.".into(),
+            (French, _) => format!("{count} lignes sont dans les vidéos."),
+        }
+    }
+
     /// The texts that a filter keeps are not among those that are listed.
     pub fn elsewhere(self, texts: usize) -> String {
         let count = self.number(texts);
@@ -797,14 +920,21 @@ impl Language {
         }
     }
 
-    /// What is lost if the window closes now: some texts, and maybe the last changes of the details and of the notes.
-    pub fn would_be_lost(self, texts: usize, [has_details, has_notes]: [bool; 2]) -> String {
+    /// What is lost if the window closes now: some texts, and maybe the last changes of some videos, of the details and
+    /// of the notes.
+    pub fn would_be_lost(self, texts: usize, videos: usize, [has_details, has_notes]: [bool; 2]) -> String {
         let [one, several, details, notes, and] = match self {
             English => ["text", "texts", "your changes in the details", "your last notes", "and"],
             French => ["texte", "textes", "vos changements dans la fiche", "vos dernières notes", "et"],
         };
+        let lines = match (self, videos) {
+            (English, 1) => "your changes in 1 video".into(),
+            (English, _) => format!("your changes in {videos} videos"),
+            (French, 1) => "vos changements dans 1 vidéo".into(),
+            (French, _) => format!("vos changements dans {videos} vidéos"),
+        };
         let count = format!("{} {}", self.number(texts), if texts == 1 { one } else { several });
-        let all = [(texts > 0, count.as_str()), (has_details, details), (has_notes, notes)];
+        let all = [(texts > 0, &*count), (videos > 0, &*lines), (has_details, details), (has_notes, notes)];
         let mut lost: Vec<_> = all.into_iter().filter(|(is_lost, _)| *is_lost).map(|(_, name)| name).collect();
         let last = lost.pop().unwrap_or_default();
         let is_alone = lost.is_empty();
@@ -1742,19 +1872,23 @@ mod tests {
 
     #[test]
     fn what_would_be_lost_is_told() {
-        assert_eq!(English.would_be_lost(1, [false, false]), "If you quit now, 1 text is lost.");
-        assert_eq!(English.would_be_lost(0, [false, true]), "If you quit now, your last notes are lost.");
+        assert_eq!(English.would_be_lost(1, 0, [false, false]), "If you quit now, 1 text is lost.");
+        assert_eq!(English.would_be_lost(0, 0, [false, true]), "If you quit now, your last notes are lost.");
         assert_eq!(
-            English.would_be_lost(1234, [true, true]),
+            English.would_be_lost(1234, 0, [true, true]),
             "If you quit now, 1,234 texts, your changes in the details and your last notes are lost."
         );
-        assert_eq!(French.would_be_lost(1, [false, false]), "Si vous quittez maintenant, 1 texte est perdu.");
+        assert_eq!(French.would_be_lost(1, 0, [false, false]), "Si vous quittez maintenant, 1 texte est perdu.");
         assert_eq!(
-            French.would_be_lost(0, [false, true]),
+            French.would_be_lost(0, 1, [false, false]),
+            "Si vous quittez maintenant, vos changements dans 1 vidéo sont perdus."
+        );
+        assert_eq!(
+            French.would_be_lost(0, 0, [false, true]),
             "Si vous quittez maintenant, vos dernières notes sont perdues."
         );
         assert_eq!(
-            French.would_be_lost(1, [true, false]),
+            French.would_be_lost(1, 0, [true, false]),
             "Si vous quittez maintenant, 1 texte et vos changements dans la fiche sont perdus."
         );
     }
