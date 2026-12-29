@@ -410,6 +410,39 @@ fn shows_images_of_a_video() {
     assert_has(&refused(json!({ "video": "imv006", "images": 1 })), &["imv006.bk2"]);
 }
 
+/// `prologue01` has a tone that is heard half of the time.
+#[test]
+fn shows_the_sound_of_a_video() {
+    let mut agent = at_the_movies();
+    let line = json!({ "from": 10, "to": 40, "text": "WORDS" });
+    agent.call("write_lines", json!({ "video": "prologue01", "times": "images", "lines": [line] }));
+    let mut show = |arguments: Value| {
+        let mut all = json!({ "video": "prologue01" });
+        all.as_object_mut().unwrap().extend(arguments.as_object().unwrap().clone());
+        let (text, mut pictures) = agent.answer("show_sound", &all, false);
+        (text, image::load_from_memory(&pictures.remove(0)).unwrap().to_rgb8())
+    };
+    let (text, whole) = show(json!({}));
+    assert_has(
+        &text,
+        &[
+            "from the image 0 (0 s) to 89 (2.97 s)",
+            "in green, on the images: 29 (0.968 s), 59 (1.969 s), 89 (2.97 s).",
+            "in blue, on the images: 15 (0.501 s), 45 (1.502 s), 75 (2.503 s).",
+        ],
+    );
+    assert_eq!(whole.dimensions(), (1536, 184));
+    let (text, part) = show(json!({ "images": "20-40" }));
+    assert_has(&text, &["in green, on the images: 29 (0.968 s).", "in blue, on the images: none."]);
+    assert_eq!(part.dimensions(), whole.dimensions());
+    assert_eq!(show(json!({ "seconds": 1 })).1.dimensions(), whole.dimensions());
+
+    let mut refused = |arguments: Value| agent.refusal("show_sound", arguments);
+    assert_has(&refused(json!({ "video": "imv005" })), &["imv005 has no sound."]);
+    assert_has(&refused(json!({ "video": "prologue01", "images": "80-90" })), &["no image 90"]);
+    assert_has(&refused(json!({ "video": "prologue01", "images": 1, "seconds": 1 })), &["and not both"]);
+}
+
 #[test]
 fn follows_something() {
     let mut agent = at_the_movies();

@@ -1,10 +1,12 @@
-//! The tools about the videos of the game: the lines that the translation adds to them, how they look, and what they
-//! follow.
+//! The tools about the videos of the game: the lines that the translation adds to them, how they look, what they
+//! follow, and what is heard.
 
+mod hearing;
 mod lines;
 mod sheet;
 mod track;
 
+pub use hearing::show_sound;
 pub use lines::{TIMES, read_lines, write_lines};
 pub use sheet::{LINES, show_video};
 pub use track::{SIDES, track_video};

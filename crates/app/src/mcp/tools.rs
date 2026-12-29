@@ -313,6 +313,18 @@ pub const TOOLS: &[Tool] = &[
         run: videos::show_video,
     },
     Tool {
+        name: "show_sound",
+        title: "Look at the sound of a video",
+        description: "Draws the sound of a video, or of a part of it, above its lines, and gives the images where something starts and stops being heard. It helps to time the lines on the voices, but does not say what they are.",
+        effect: Effect::None,
+        fields: &[
+            VIDEO,
+            optional("images", Kind::Ranges, "Only from an image to another one, from 0, such as 100-460."),
+            optional("seconds", Kind::Ranges, "Or from a time to another one, such as 4-16. Under 15, it is larger."),
+        ],
+        run: videos::show_sound,
+    },
+    Tool {
         name: "track_video",
         title: "Follow something in a video",
         description: "Makes a line follow a point or a surface of its video, such as a screen that moves. Looks at each image where the line shows, from one where you say where it is, and writes the path in the line. What was found on the other side stays when only one side is searched.",

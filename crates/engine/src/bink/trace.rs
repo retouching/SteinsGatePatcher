@@ -74,6 +74,13 @@ pub fn starts(volumes: &[f32]) -> Vec<f64> {
     found
 }
 
+/// Where a sound gets weaker all at once, in seconds from its start. It takes what `volumes` gives.
+pub fn ends(volumes: &[f32]) -> Vec<f64> {
+    let backwards: Vec<_> = volumes.iter().rev().copied().collect();
+    let length = volumes.len() as f64 / COLUMNS as f64;
+    starts(&backwards).into_iter().rev().map(|start| length - start).collect()
+}
+
 /// Draws how strong each frequency is along a sound, with a fast Fourier transform.
 pub struct Spectrum {
     /// What the samples are multiplied by: those of the ends count less.
@@ -197,6 +204,10 @@ mod tests {
         let volumes = volumes(&sound.mono(0..sound.length).unwrap(), sound.rate);
         assert_eq!(volumes.len(), 200);
         assert_eq!(starts(&volumes), [0.7]);
+        assert!(ends(&volumes).is_empty(), "it is heard until the end");
+        let backwards: Vec<_> = volumes.iter().rev().copied().collect();
+        let ends = ends(&backwards);
+        assert!(ends.len() == 1 && (ends[0] - 1.3).abs() < 1e-9, "{ends:?}");
         assert!(starts(&[-90.0; 50]).is_empty());
         assert!(starts(&[]).is_empty());
     }

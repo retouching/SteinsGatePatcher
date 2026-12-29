@@ -106,6 +106,12 @@ pub fn show_video(server: &mut Server, arguments: &Arguments) -> Answer {
 
 /// The images that an agent asks for.
 fn wanted(arguments: &Arguments, reel: Reel) -> Result<Vec<u32>, Refusal> {
+    let found = asked(arguments, reel)?.ok_or("show_video needs `images` or `seconds`.")?;
+    Ok(found.into_iter().flat_map(|(first, last)| first..=last).collect())
+}
+
+/// The first and the last image of each part of the video that an agent names, if it names some.
+pub(super) fn asked(arguments: &Arguments, reel: Reel) -> Result<Option<Vec<(u32, u32)>>, Refusal> {
     let found: Vec<_> = match (arguments.text("images"), arguments.text("seconds")) {
         (Some(images), None) => ranges::<u32>(images).ok_or("`images` must be such as 12, 40-60, from 0.")?,
         (None, Some(seconds)) => {
@@ -114,12 +120,13 @@ fn wanted(arguments: &Arguments, reel: Reel) -> Result<Vec<u32>, Refusal> {
             let images = found.into_iter().map(|(first, last)| Some((image(first)?, image(last)?)));
             images.collect::<Option<_>>().ok_or("`seconds` must be times of the video.")?
         }
-        _ => return Err("show_video needs `images` or `seconds`, and not both.".into()),
+        (Some(_), Some(_)) => return Err("Give `images` or `seconds`, and not both.".into()),
+        (None, None) => return Ok(None),
     };
     for image in found.iter().flat_map(|&(first, last)| [first, last]) {
         reel.check(image)?;
     }
-    Ok(found.into_iter().flat_map(|(first, last)| first..=last).collect())
+    Ok(Some(found))
 }
 
 /// Some of the images, at the same distance from each other, with the first and the last one.
@@ -214,7 +221,7 @@ impl Part {
 }
 
 /// Some words, with the middle of their bottom at a pixel.
-fn label(words: &str, [x, y]: [f64; 2]) -> Line {
+pub(super) fn label(words: &str, [x, y]: [f64; 2]) -> Line {
     Line {
         to: Time::of_image(1, 1.0),
         text: format!("{{pos {x} {y}}}{{size 15}}{{box #000000b0}}{words}"),
@@ -223,7 +230,7 @@ fn label(words: &str, [x, y]: [f64; 2]) -> Line {
 }
 
 /// Draws marks on an image, whose places are its pixels.
-fn mark(image: &mut Image, marks: &[Line], project: &Project, edition: Edition) {
+pub(super) fn mark(image: &mut Image, marks: &[Line], project: &Project, edition: Edition) {
     let mut video = Video::new("");
     marks.iter().for_each(|mark| _ = video.add(mark.clone()));
     let show: Show = video.in_studio(edition, project.fonts());

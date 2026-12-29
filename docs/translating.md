@@ -106,7 +106,7 @@ If a file is damaged, for example by a merge in Git, the studio shows the line t
 
 ## Translate with an AI agent
 
-An AI agent such as Claude Code can use the studio by itself. It reads the scenes with who speaks, writes the translations, looks at the screen to check the line breaks, searches the game, translates the pictures and makes the `.sgpatch` file.
+An AI agent such as Claude Code can use the studio by itself. It reads the scenes with who speaks, writes the translations, looks at the screen to check the line breaks, searches the game, translates the pictures and makes the `.sgpatch` file. It can also write the lines of the videos. It sees their images and a drawing of their sound, but it cannot hear them: tell it what is said.
 
 1. Click **More**, then **Translate with an AI agent…**.
 2. Copy the commands for Claude Code and run them in a terminal. The first one removes the former settings. When there are none, it answers with an error that you can ignore. For another agent, copy the settings instead (MCP).

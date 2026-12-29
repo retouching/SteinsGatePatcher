@@ -409,6 +409,7 @@ Two commands work without a window, in the language of the settings:
 - `mcp/videos/lines.rs`: the lines of a video as JSON. It has no list of the settings: a line goes through its TOML, so a new setting of `Line` is there at once
 - `mcp/videos/sheet.rs`: the images of a video with their lines, a grid, and the colors of the video
 - `mcp/videos/track.rs`: follows a point or a surface for a line, or puts its corners by hand
+- `mcp/videos/hearing.rs`: the sound of a video as a picture, with its lines, and the images where something starts and stops being heard
 
 Each call reads the files again before its work and saves before its answer. The answers are in English, and the pictures are JPEG files. A mistake of the agent is an answer with `isError` that says what to do.
 
