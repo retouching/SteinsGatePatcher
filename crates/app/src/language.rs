@@ -435,6 +435,10 @@ texts! {
     remove_the_correction_help: "Removes what was corrected at this image.", "Enlève la correction de cette image.";
     click_a_point: "Click what the text has to follow: a corner, a letter, a stain.",
         "Cliquez sur ce que le texte doit suivre\u{a0}: un coin, une lettre, une tache.";
+    point_in_the_middle: "Point in the middle", "Point au milieu";
+    point_in_the_middle_help: "The arrows then move it on the picture.", "Les flèches le déplacent ensuite sur l’image.";
+    move_the_point: "The arrows move the circle, by ten pixels with Shift. Enter starts the tracking.",
+        "Les flèches déplacent le cercle, de dix pixels avec Maj. Entrée lance le suivi.";
     correct_the_point: "If the circle moves away from the point, click the point again.",
         "Si le cercle s’écarte du point, cliquez de nouveau sur le point.";
     drag_a_surface: "Drag a frame over what the text has to follow: a screen, a sheet, a sign.",

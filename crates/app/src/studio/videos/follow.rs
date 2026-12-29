@@ -21,7 +21,7 @@ use super::keys::set_times;
 use super::panel::Settings;
 use super::place::Point;
 use super::reel::About;
-use super::screen::arrows;
+use super::screen::{arrows, screen_id};
 use crate::button::{self, Button};
 use crate::language::Language;
 use crate::studio::Studio;
@@ -80,6 +80,8 @@ pub(super) struct Following {
     subject: Subject,
     /// The corner that the arrows move.
     corner: Option<usize>,
+    /// The point that the arrows move, at an image. Nothing was searched from there yet.
+    aim: Option<(Time, Point)>,
     held: Option<Held>,
     search: Option<Search>,
     told: Option<Told>,
@@ -225,7 +227,7 @@ impl Studio {
         if let Some(booth) = &mut videos.booth {
             booth.player.pause();
         }
-        let following = Following { line, subject, corner: None, held: None, search: None, told: None };
+        let following = Following { line, subject, corner: None, aim: None, held: None, search: None, told: None };
         videos.mode = Some(Mode::Following(Box::new(following)));
         (videos.comes, videos.has_texts, videos.picking) = (true, true, None);
         videos.work_on_the_lines();
@@ -235,6 +237,12 @@ impl Studio {
         if let Some(Mode::Following(following)) = &mut self.videos.mode { Some(following) } else { None }
     }
 
+    /// The point that the arrows have moved at the image of the screen.
+    fn aim(&mut self) -> Option<Point> {
+        let image = self.videos.image_in_the_line()?;
+        self.following()?.aim.filter(|(at, _)| image.contains(at)).map(|(_, point)| point)
+    }
+
     pub(super) fn stop_following(&mut self) {
         self.change_lines(About::Alone, |reel| reel.edit(|line| (line.track, line.surface) = (None, None)));
         self.videos.mode = None;
@@ -242,6 +250,7 @@ impl Studio {
 
     /// Searches the other images, from the one of the screen. A place is the point to follow.
     fn follow_from_here(&mut self, ctx: &Context, place: Option<Point>, way: Way) {
+        let place = place.or(self.aim());
         let Some((image, at)) = self.videos.here().filter(|_| self.is_the_line_there()) else { return };
         let reel = self.videos.current();
         let (Some(line), Some(facts)) = (reel.current_line().cloned(), reel.facts) else { return };
@@ -273,7 +282,7 @@ impl Studio {
         }
         let movie = self.videos.current().movie.clone();
         if let Some(following) = self.following() {
-            (following.told, following.held) = (None, None);
+            (following.told, following.held, following.aim) = (None, None, None);
             following.search = Some(search(ctx, movie, span, &line, wanted));
         }
     }
@@ -333,6 +342,7 @@ impl View<'_> {
     /// The keys that work while someone shows what to follow, but in a field.
     pub(super) fn keys_of_the_following(&mut self, ui: &Ui, is_free: bool) {
         let pressed = |key| ui.input_mut(|input: &mut InputState| input.consume_key(Modifiers::NONE, key));
+        let has_an_aim = self.studio.aim().is_some();
         let Some(following) = self.studio.following() else { return };
         let is_searching = following.search.is_some();
         if pressed(Key::Escape) {
@@ -342,7 +352,11 @@ impl View<'_> {
                 self.studio.videos.mode = None;
             }
         } else if is_free && !is_searching && pressed(Key::Enter) {
-            self.studio.videos.mode = None;
+            if has_an_aim {
+                self.studio.follow_from_here(ui.ctx(), None, Way::Usual);
+            } else {
+                self.studio.videos.mode = None;
+            }
         }
     }
 
@@ -490,6 +504,7 @@ impl View<'_> {
         let (has_a_surface, has_a_path) = (surface.is_some(), line.track.is_some() || surface.is_some());
         let is_known = line.track.is_some() || surface.is_some_and(|surface| surface.path.len() > 1);
         let is_narrow = area.width() < NARROW;
+        let has_an_aim = self.studio.aim().is_some();
         let Some(following) = self.studio.following() else { return };
         let subject = following.subject;
         let is_gone = matches!(&following.told, Some(Told::Found(Report { gone: Some(_), .. }) | Told::Refused(_)));
@@ -507,22 +522,30 @@ impl View<'_> {
             let place = left.take(button.width(ui));
             self.opens(ui, place, ("corners", t.corners(), button), Self::numbers_of_the_corners);
         }
-        if !has_a_path && subject == Subject::Surface {
-            // The corners have numbers, which need no mouse.
-            let button = Button::new(t.frame_in_the_middle()).help(t.frame_in_the_middle_help());
-            let button = button.unless((!is_there).then(|| t.not_at_this_image()));
+        if !has_a_path && !has_an_aim {
+            // The corners have numbers, and the arrows move a point: neither needs a mouse.
+            let (name, help) = match subject {
+                Subject::Point => (t.point_in_the_middle(), t.point_in_the_middle_help()),
+                Subject::Surface => (t.frame_in_the_middle(), t.frame_in_the_middle_help()),
+            };
+            let button = Button::new(name).help(help).unless((!is_there).then(|| t.not_at_this_image()));
             let place = left.take(button.width(ui));
-            if at(ui, place, "frame in the middle", |ui| ui.add(button)).clicked() {
-                self.studio.frame_the_middle();
+            if at(ui, place, "in the middle", |ui| ui.add(button)).clicked() {
+                match subject {
+                    Subject::Point => self.studio.aim_at_the_middle(ui.ctx()),
+                    Subject::Surface => self.studio.frame_the_middle(),
+                }
             }
         }
         // The next step is the last button, and the orange one.
-        let wants_a_search = has_a_path && (!is_known || is_gone);
+        let can_search = has_a_path || has_an_aim;
+        let wants_a_search = can_search && (!is_known || is_gone || has_an_aim);
         let label = if is_known { t.follow_from_here() } else { t.follow_it() };
         let search = Button::new(label).main_if(wants_a_search).help(t.follow_it_help());
         let search = search.unless((!is_there).then(|| t.not_at_this_image()));
         let done = if has_a_path { Button::new(t.done()) } else { Button::new(t.cancel()) };
-        let done = done.main_if(has_a_path && !wants_a_search).help(t.done_help());
+        let done_help = if has_an_aim { t.stop_help() } else { t.done_help() };
+        let done = done.main_if(has_a_path && !wants_a_search).help(done_help);
         let mut right = left.0;
         let mut from_the_right = |width: f32| {
             let (rest, place) = right.split_left_right_at_x(right.right() - width);
@@ -530,7 +553,7 @@ impl View<'_> {
             place
         };
         let widths = [&search, &done].map(|button| button.width(ui));
-        let [search_place, done_place] = match (has_a_path, wants_a_search) {
+        let [search_place, done_place] = match (can_search, wants_a_search) {
             (false, _) => [Rect::NOTHING, from_the_right(widths[1])],
             (true, true) => [0, 1].map(|number| from_the_right(widths[number])),
             (true, false) => {
@@ -545,7 +568,7 @@ impl View<'_> {
             widgets::menu(&more, t.search_actions(), RectAlign::BOTTOM_END, |ui| self.ways_to_search(ui, is_there));
         }
         let add_search = |view: &mut Self, ui: &mut Ui| {
-            if has_a_path && at(ui, search_place, "follow", |ui| ui.add(search)).clicked() {
+            if can_search && at(ui, search_place, "follow", |ui| ui.add(search)).clicked() {
                 view.studio.follow_from_here(ui.ctx(), None, Way::Usual);
             }
         };
@@ -633,6 +656,7 @@ impl View<'_> {
         let by = arrows(ui, response);
         if by != [0.0; 2] {
             self.studio.move_the_corner(by);
+            self.studio.move_the_aim(by);
         }
         if !self.studio.is_the_line_there() {
             return;
@@ -659,8 +683,10 @@ impl View<'_> {
     }
 
     fn show_what_it_follows(&mut self, ui: &Ui, response: &Response, frame: Frame, now: Time) {
+        let t = self.t;
         let texture = self.studio.videos.booth.as_ref().and_then(super::booth::Booth::texture);
         let line = self.studio.videos.current().current_line().cloned();
+        let aim = self.studio.aim();
         let (Some(line), Some(following)) = (line, self.studio.following()) else { return };
         let is_searching = following.search.is_some();
         let subject = following.subject;
@@ -684,7 +710,7 @@ impl View<'_> {
             }
             if let Some((Take::Corner(number), ..)) = held {
                 texture.iter().for_each(|&video| frame.enlarge(ui, video, outline.0[number]));
-                frame.tell(ui, &self.t.precise_coordinates(corners[number]));
+                frame.tell(ui, &t.precise_coordinates(corners[number]));
             }
             let over = response.hover_pos().and_then(|mouse| part_of(&outline, mouse));
             cursor = match held.map(|(take, ..)| take).or(over).filter(|_| !is_searching) {
@@ -699,14 +725,13 @@ impl View<'_> {
         }
         if subject == Subject::Point {
             let known = line.track.as_ref().map(|track| Known::between(&track.path, now));
-            let place = match held {
-                Some((_, _, to)) => Some(to),
-                None => known.map(|[x, y, _]| [x, y]),
-            };
-            if let Some(place) = place.map(|place| frame.on_the_window(place)) {
-                draw_a_target(ui, place);
-                if held.is_some() {
-                    texture.iter().for_each(|&video| frame.enlarge(ui, video, place));
+            let chosen = held.map(|(_, _, to)| to).or(aim);
+            if let Some(place) = chosen.or(known.map(|[x, y, _]| [x, y])) {
+                let there = frame.on_the_window(place);
+                draw_a_target(ui, there);
+                if chosen.is_some() {
+                    texture.iter().for_each(|&video| frame.enlarge(ui, video, there));
+                    frame.tell(ui, &t.precise_coordinates(place));
                 }
             }
             if !is_searching {
@@ -749,6 +774,7 @@ impl Studio {
     /// How the last search ended, or what to do now, then the same with fewer words.
     fn about_the_following(&mut self, t: Language) -> Vec<String> {
         let is_there = self.is_the_line_there();
+        let has_an_aim = self.aim().is_some();
         let Some(line) = self.videos.current().current_line() else { return Vec::new() };
         let is_known = line.surface.as_ref().is_some_and(|surface| surface.path.len() > 1);
         let (has_a_track, has_a_surface) = (line.track.is_some(), line.surface.is_some());
@@ -756,6 +782,7 @@ impl Studio {
         let is_a_point = following.subject == Subject::Point;
         let words = match (&following.told, is_a_point) {
             _ if !is_there => t.not_at_this_image().to_owned(),
+            _ if has_an_aim => t.move_the_point().to_owned(),
             (Some(Told::Dropped), _) => t.search_was_dropped().to_owned(),
             (Some(Told::Refused(Refusal::Plain)), _) => t.nothing_to_follow().to_owned(),
             (Some(Told::Refused(Refusal::BadStart)), _) => t.nothing_there().to_owned(),
@@ -783,6 +810,18 @@ impl Studio {
         let mut corners = surface.at(image.start).0;
         corners[corner] = [corners[corner][0] + x, corners[corner][1] + y];
         self.put_the_corners(About::typing("corner"), corners);
+    }
+
+    /// Moves the point to follow: the one that was found at this image, or the one that the arrows have moved.
+    fn move_the_aim(&mut self, [x, y]: Point) {
+        let Some(image) = self.videos.image_in_the_line() else { return };
+        let track = self.videos.current().current_line().and_then(|line| line.track.as_ref());
+        let known = track.map(|track| Known::between(&track.path, image.start)).map(|[x, y, _]| [x, y]);
+        let Some(from) = self.aim().or(known) else { return };
+        let is_free = |following: &&mut Following| following.subject == Subject::Point && following.search.is_none();
+        if let Some(following) = self.following().filter(is_free) {
+            following.aim = Some((image.start, on_the_screen([from[0] + x, from[1] + y])));
+        }
     }
 
     /// Puts the corners of the surface somewhere at the image of the screen.
@@ -824,6 +863,7 @@ impl Studio {
             }
         };
         following.corner = if let Some(Take::Corner(corner)) = take { Some(corner) } else { None };
+        following.aim = None;
         following.held = take.map(|take| Held { take, from, to: from, mouse, has_moved: false, surface });
         self.videos.reels[self.videos.current].settle();
     }
@@ -872,7 +912,21 @@ impl Studio {
         });
     }
 
-    /// The same without a mouse: a frame in the middle of what shows of the video.
+    /// A point without a mouse: it starts in the middle of what shows of the video, and the arrows move it.
+    fn aim_at_the_middle(&mut self, ctx: &Context) {
+        let Some(image) = self.videos.image_in_the_line() else { return };
+        let [left, top, right, bottom] = self.videos.zoom.part();
+        let middle = [f64::midpoint(left, right), f64::midpoint(top, bottom)].map(f64::round);
+        if let Some(following) = self.following() {
+            following.aim = Some((image.start, middle));
+        }
+        if let Some(booth) = &mut self.videos.booth {
+            booth.player.pause();
+        }
+        ctx.memory_mut(|memory| memory.request_focus(screen_id()));
+    }
+
+    /// A surface without a mouse: a frame in the middle of what shows of the video.
     fn frame_the_middle(&mut self) {
         let Some(image) = self.videos.image_in_the_line() else { return };
         let [left, top, right, bottom] = self.videos.zoom.part();

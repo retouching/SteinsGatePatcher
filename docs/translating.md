@@ -101,7 +101,7 @@ Some videos have words on a phone or a paper, which can move. Your line can cove
 
 To place a corner well, make the video larger with Ctrl + wheel, then drag it with the middle button of the mouse.
 
-Without a mouse, **Frame in the middle** puts a frame on the screen, and **Corners** has the numbers of each corner. For a shape, **Add in the middle** is in its **⋯** menu, and the arrows move it. Only **Track a point** needs the mouse.
+Without a mouse, **Frame in the middle** puts a frame on the screen, and **Corners** has the numbers of each corner. **Point in the middle** puts a point there: the arrows move it, and Enter starts the tracking. For a shape, **Add in the middle** is in its **⋯** menu, and the arrows move it too.
 
 The ◇ next to a setting is for what changes during the line. It keeps the value of this image, and the setting goes little by little from one ◆ to the next. Drag them along the sound to move them.
 

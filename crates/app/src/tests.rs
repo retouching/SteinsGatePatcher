@@ -1640,6 +1640,13 @@ fn pictures_of_the_studio() {
         }),
         scene("videos-point-fr", French, HD, follow_a_point),
         scene("videos-point-small-fr", French, vec2(640.0, 420.0), follow_a_point),
+        scene("videos-point-keys-fr", French, HD, |window| {
+            write_on_the_phone(window);
+            click(window, "Place");
+            enter(window, "Suivre un point");
+            enter(window, "Point au milieu");
+            press_with(window, Modifiers::SHIFT, Key::ArrowLeft);
+        }),
         scene("videos-zoom-fr", French, HD, |window| {
             follow_the_phone(window);
             click(window, "Affichage et vitesse");
@@ -1929,6 +1936,8 @@ fn visit_the_studio(window: &mut Harness<'_, App>, look: impl Fn(&mut Harness<'_
     enter(window, "Stop tracking");
     enter(window, "Track a point");
     look(window, "a point to track");
+    enter(window, "Point in the middle");
+    look(window, "a point that the arrows move");
     let place = window.get_by_label("Tracking on the screen").rect().lerp_inside(vec2(0.5, 0.4));
     for name in ["a point on a plain image", "a point that is lost"] {
         click_at(window, place);

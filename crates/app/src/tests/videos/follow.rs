@@ -40,6 +40,12 @@ pub(super) fn corners(window: &Harness<'_, App>, image: u32) -> [[f64; 2]; 4] {
     line(window).surface.unwrap().at(Time::of_image(image, RATE)).0
 }
 
+/// Where the point is at an image.
+pub(super) fn point(window: &Harness<'_, App>, image: u32) -> [f64; 2] {
+    let [x, y, _] = Row::between(&line(window).track.unwrap().path, Time::of_image(image, RATE));
+    [x, y]
+}
+
 /// Whether two places are the same, give or take what the mouse cannot do on this window.
 #[track_caller]
 pub(super) fn is_close(found: [f64; 2], wanted: [f64; 2], room: f64) {
@@ -54,7 +60,7 @@ fn start(window: &mut Harness<'_, App>, what: &str) {
 }
 
 /// Waits for the end of a search.
-fn wait_for_the_search(window: &mut Harness<'_, App>) {
+pub(super) fn wait_for_the_search(window: &mut Harness<'_, App>) {
     wait_until(window, |window| window.query_by_label("Stop").is_none());
     wait_for_the_studio(window);
 }

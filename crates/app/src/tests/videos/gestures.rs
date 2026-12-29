@@ -376,3 +376,37 @@ fn a_surface_is_shown_with_the_keyboard() {
     let corners = line.surface.as_ref().unwrap().at(line.from).0;
     assert_eq!(corners, [[720.0, 405.0], [1200.0, 405.0], [1200.0, 675.0], [720.0, 675.0]]);
 }
+
+#[test]
+fn a_point_is_shown_with_the_keyboard() {
+    let bench = Bench::with_videos();
+    let mut window = follow::open_the_squares(&bench);
+    enter(&mut window, "Place");
+    enter(&mut window, "Track a point");
+    enter(&mut window, "Point in the middle");
+    window.get_by_label("Track");
+    // The keyboard is on the picture: from the middle to a square.
+    let far = |window: &mut Harness<'_, App>, key: Key, times: usize| {
+        (0..times).for_each(|_| press_with(window, Modifiers::SHIFT, key));
+    };
+    far(&mut window, Key::ArrowLeft, 46);
+    far(&mut window, Key::ArrowUp, 4);
+    press(&mut window, &[Key::ArrowDown, Key::ArrowDown, Key::ArrowRight]);
+    assert!(all_lines(&window)[0].track.is_none());
+    press(&mut window, &[Key::Enter]);
+    follow::wait_for_the_search(&mut window);
+    let point = |window: &Harness<'_, App>, image: u32| follow::point(window, image);
+    assert_eq!(point(&window, 20), [501.0, 502.0]);
+    follow::is_close(point(&window, 39), [396.0, 502.0], 5.0);
+
+    // The arrows go on from what was found.
+    window.get_by_label("Tracking on the screen").focus();
+    window.run_steps(2);
+    press(&mut window, &[Key::ArrowRight]);
+    press(&mut window, &[Key::Enter]);
+    follow::wait_for_the_search(&mut window);
+    assert_eq!(point(&window, 20), [502.0, 502.0]);
+    // Without another place, Enter ends it.
+    press(&mut window, &[Key::Enter]);
+    assert!(window.query_by_label("Tracking on the screen").is_none());
+}
