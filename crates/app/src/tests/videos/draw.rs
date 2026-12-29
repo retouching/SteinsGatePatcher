@@ -90,7 +90,7 @@ fn someone_draws_each_shape() {
 }
 
 #[test]
-fn a_shape_moves_and_grows() {
+fn a_shape_moves_grows_and_turns() {
     let bench = Bench::with_videos();
     let mut window = open_the_tools(&bench);
     drag(&mut window, (400.0, 300.0), (800.0, 500.0), NONE);
@@ -116,6 +116,20 @@ fn a_shape_moves_and_grows() {
     let [left, top, wider, higher] = sides(&shape(&window));
     is_close(&[left, top, wider], &[451.0, 400.0, 649.0]);
     assert!((wider / higher - width / height).abs() < 0.01, "{wider} × {higher}");
+
+    // The handle is above its middle.
+    let (middle, half) = ((left + wider / 2.0) as f32, (higher / 2.0) as f32);
+    let scale = 1920.0 / picture(&window).width();
+    let up = 30.5 * scale;
+    let centre = top as f32 + half;
+    drag(&mut window, (middle, top as f32 - up), (middle + half + up, centre + 8.0), Modifiers::SHIFT);
+    assert_eq!(shape(&window).turn, 90.0);
+    // Its corners have turned with it: the first one is at the top right now.
+    let wide = (wider / 2.0) as f32;
+    drag(&mut window, (middle + half, centre - wide), (middle + half, centre - wide - 100.0), NONE);
+    let [.., grown, same] = sides(&shape(&window));
+    is_close(&[grown, same], &[wider + 100.0, higher]);
+    assert_eq!(shape(&window).turn, 90.0);
 
     press(&mut window, &[Key::Delete]);
     assert_eq!(shapes(&window), []);

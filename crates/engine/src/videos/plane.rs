@@ -1,4 +1,4 @@
-//! Moves and leans what is flat.
+//! Moves, turns and leans what is flat.
 
 /// Where the points of a plane go on another one.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -15,6 +15,16 @@ impl Plane {
 
     pub const fn shifted([x, y]: Point) -> Self {
         Self([1.0, 0.0, x, 0.0, 1.0, y, 0.0, 0.0, 1.0])
+    }
+
+    /// Clockwise, in degrees.
+    pub fn turned(angle: f64, [x, y]: Point) -> Self {
+        if angle == 0.0 {
+            return Self::SAME;
+        }
+        let (sin, cos) = angle.to_radians().sin_cos();
+        let turn = Self([cos, -sin, 0.0, sin, cos, 0.0, 0.0, 0.0, 1.0]);
+        Self::shifted([-x, -y]).then(turn).then(Self::shifted([x, y]))
     }
 
     /// Takes four corners to four others. Nothing if one of them has no surface.
@@ -138,10 +148,12 @@ mod tests {
     }
 
     #[test]
-    fn one_plane_then_another() {
+    fn moves_and_turns() {
+        let turn = Plane::turned(90.0, [10.0, 10.0]);
+        assert!(near(turn.place([20.0, 10.0]).unwrap(), [10.0, 20.0]), "clockwise");
         let plane = Plane::scaled([2.0, 2.0]).then(Plane::shifted([5.0, 0.0]));
         assert!(near(plane.place([1.0, 1.0]).unwrap(), [7.0, 2.0]));
-        assert!((plane.scale([3.0, 3.0]) - 2.0).abs() < 1e-9);
+        assert!((plane.then(turn).scale([3.0, 3.0]) - 2.0).abs() < 1e-9);
     }
 
     #[test]

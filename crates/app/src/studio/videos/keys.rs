@@ -95,6 +95,7 @@ fn set(line: &mut Line, what: Setting, value: &Key, usual: Point) {
         Setting::Opacity | Setting::Box | Setting::Blur => {}
         Setting::Place => line.set_pos(value.pos.filter(|place| *place != usual)),
         Setting::Size => _ = value.size.map(|size| line.set_look(0..0, Look::Size(size))),
+        Setting::Angle => line.set_turn([value.turn.unwrap_or_default(); 2]),
         Setting::Shape(number, _) => {
             let changed = value.shapes.first();
             if let (Some(shape), Some(changed)) = (line.shapes.get_mut(number), changed) {
@@ -116,6 +117,7 @@ fn change(shape: &mut Shape, by: &ShapeKey) {
         }
         Form::Polygon { points } => by.points.iter().for_each(|changed| points.clone_from(changed)),
     }
+    shape.turn = by.turn.unwrap_or(shape.turn);
     shape.opacity = by.opacity.unwrap_or(shape.opacity);
     shape.color = by.color.unwrap_or(shape.color);
 }
@@ -127,7 +129,8 @@ pub(super) fn all_of(number: usize, shape: &Shape) -> ShapeKey {
         Form::Pen { points, width } => (None, None, Some(points.clone()), Some(*width)),
         Form::Polygon { points } => (None, None, Some(points.clone()), None),
     };
-    ShapeKey { number, at, size, points, width, opacity: Some(shape.opacity), color: Some(shape.color) }
+    let (turn, opacity, color) = (Some(shape.turn), Some(shape.opacity), Some(shape.color));
+    ShapeKey { number, at, size, points, width, turn, opacity, color }
 }
 
 /// What is not the same in a shape. Its other settings have no key more after this change.
@@ -142,6 +145,7 @@ pub(super) fn difference(number: usize, before: &Shape, after: &Shape) -> Key {
         size: new(&before.size, after.size),
         points: new(&before.points, after.points),
         width: new(&before.width, after.width),
+        turn: new(&before.turn, after.turn),
         opacity: new(&before.opacity, after.opacity),
         color: new(&before.color, after.color),
     };
@@ -166,6 +170,14 @@ fn mark(line: &mut Line, image: &Range<Time>, what: &[Setting], shown: &Key, usu
         }
         let has_others = line.keys_of(what).next().is_some();
         if !is_there {
+            let turn = line.turn();
+            if what == Setting::Angle && !has_others && turn[0] != turn[1] {
+                // The words went on turning until the end.
+                let last = Time::new(line.to.seconds() - 0.001).unwrap_or(line.from).max(line.from);
+                for (at, turn) in [line.from, last].into_iter().zip(turn) {
+                    line.put_key(Key { at, turn: Some(turn), ..Key::default() });
+                }
+            }
             put(line, image.clone(), what, value);
         } else if !has_others {
             // What showed stays, without any key.
@@ -229,6 +241,13 @@ impl Videos {
         place_of(&line, image.start, self.current().video.place())
     }
 
+    /// How much they lean at the first image of the line and at its last one. With keys, it is what shows now.
+    pub(super) fn turn_of(&mut self, number: usize) -> [f64; 2] {
+        let line = self.current().video.line(number).clone();
+        let image = self.image_in(&line);
+        Key::value(&line.keys, image.start, |key| key.turn).map_or(line.turn(), |turn| [turn; 2])
+    }
+
     /// When the image of the screen starts and ends in the line that is open.
     pub(super) fn image_in_the_line(&mut self) -> Option<Range<Time>> {
         let line = self.current().current_line()?.clone();
@@ -247,13 +266,36 @@ impl Studio {
 
     /// Gives values to some lines, by their numbers, where the video is.
     pub(super) fn give_each(&mut self, about: About, values: Vec<(usize, Key)>) {
+        self.change_each(about, values, |line, image, values, usual| give(line, image, &values, usual));
+    }
+
+    /// Leans the words of some lines, at their first image and at their last one. With keys, they lean as much at the
+    /// image where the video is.
+    pub(super) fn turn_each(&mut self, about: About, angles: Vec<(usize, [f64; 2])>) {
+        self.change_each(about, angles, |line, image, turn, usual| {
+            if line.keys_of(Setting::Angle).next().is_none() {
+                line.set_turn(turn);
+            } else {
+                give(line, image, &Key { turn: Some(turn[0]), ..Key::default() }, usual);
+            }
+        });
+    }
+
+    /// Changes some lines, each with what is for it. `change` also knows the image where the video is, and the usual
+    /// place of the words.
+    fn change_each<T>(
+        &mut self,
+        about: About,
+        lines: Vec<(usize, T)>,
+        change: impl Fn(&mut Line, &Range<Time>, T, Point),
+    ) {
         let videos = &mut self.videos;
-        let changed: Vec<_> = values
+        let changed: Vec<_> = lines
             .into_iter()
-            .map(|(number, values)| {
+            .map(|(number, by)| {
                 let mut line = videos.current().video.line(number).clone();
                 let image = videos.image_in(&line);
-                give(&mut line, &image, &values, videos.current().video.place());
+                change(&mut line, &image, by, videos.current().video.place());
                 (number, line)
             })
             .collect();

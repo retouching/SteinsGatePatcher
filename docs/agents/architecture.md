@@ -103,7 +103,7 @@ A video has one file, `videos/<name>.toml`, for all the versions of the game. Th
 | `line` | What a line has, its checks, its keys, and how it is cut in two |
 | `words` | The tags of a text |
 | `block` | Puts the letters next to each other, as outlines |
-| `plane` | Homographies: what is on a surface of the video |
+| `plane` | Homographies: what turns, and what is on a surface of the video |
 | `show` | Where everything is and how it looks at a time |
 | `track` | Follows a point or a surface in the images of the video, for the `path` of a line |
 | `ink`, `draw` | Fills the outlines, blurs, and lays everything on an image |
@@ -283,7 +283,7 @@ The bright orange belongs to the tubes, the bars, what is translated or installe
 | `bar`, `options`, `hearing` | The playback with its keys, what shows and how fast, the volume and the output |
 | `panel`, `style`, `place` | What **Style** and **Place** open |
 | `keys` | What a line does at one image: the diamonds next to the settings, and which keys a change goes to |
-| `screen` | The words on the picture, which someone drags, and the edges of their box |
+| `screen` | The words on the picture, which someone drags and turns, and the edges of their box |
 | `draw`, `follow` | The tools that take the place of the line under the picture: the shapes, then the point or the surface that a line follows |
 | `pick` | The dropper |
 | `frame`, `zoom` | Where the screen of the game is on the window, and the part of it that shows |

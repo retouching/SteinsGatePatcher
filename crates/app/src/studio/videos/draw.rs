@@ -5,11 +5,11 @@ use eframe::egui::{
     Color32, CursorIcon, Id, InputState, Key, Modifiers, Pos2, Rect, RectAlign, Response, Role, Sense, Stroke,
     StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
-use sgp_engine::videos::{Aspect, Color, FAR, Form, MOST_POINTS, Setting, Shape, Show, Time};
+use sgp_engine::videos::{Aspect, Color, FAR, Form, LARGEST_ANGLE, MOST_POINTS, Setting, Shape, Show, Time};
 
 use super::Mode;
 use super::bar::{Row, at};
-use super::frame::{self, Frame, Outline, distance_to, is_far};
+use super::frame::{self, Frame, Outline, angle_from, distance_to, half, is_far, straightened, turned};
 use super::keys::{MARKS, difference};
 use super::panel::{PLACE, Settings, swatches, value};
 use super::place::Point;
@@ -59,6 +59,7 @@ enum Take {
     Move,
     /// One of its corners, from the top left.
     Corner(usize),
+    Turn,
 }
 
 /// What the mouse holds. Places are those of the file of the line.
@@ -447,7 +448,7 @@ impl View<'_> {
         let t = self.t;
         self.change_keys(ui);
         let Some((number, shape)) = self.studio.chosen_shape() else { return };
-        let names = [t.place(), t.dimensions(), t.points(), t.width_of_the_pen(), t.opacity(), t.color()];
+        let names = [t.place(), t.dimensions(), t.points(), t.width_of_the_pen(), t.angle(), t.opacity(), t.color()];
         let settings = Settings::new(ui, &names, 2.0 * FIELD + GAP + MARKS);
         let is_drawn = |what| super::keys::aspects_of(&shape.form).contains(&what);
         for (what, name) in Aspect::ALL.into_iter().zip(names) {
@@ -470,7 +471,11 @@ impl View<'_> {
                 let place = row.take(FIELD);
                 let words = t.number_of_a_shape(what, side);
                 let id = Id::unique(("number of a shape", what, side));
-                let unit = if what == Aspect::Opacity { "%" } else { "" };
+                let unit = match what {
+                    Aspect::Angle => "°",
+                    Aspect::Opacity => "%",
+                    _ => "",
+                };
                 if let Some((asked, about)) = self.number(ui, place, (id, &words, t.number_help()), (Some(now), unit)) {
                     self.studio.change_the_shape(about, |shape| write_a_field(shape, what, side, asked));
                 }
@@ -531,17 +536,23 @@ impl View<'_> {
             && let Some(outline) = outline(&shape, &on_the_window)
         {
             outline.draw(ui, theme::HOT);
+            if !matches!(take, Some(Take::Corner(_) | Take::Move)) {
+                outline.draw_the_handle(ui, frame.seen);
+            }
             outline.0.iter().for_each(|&corner| frame::grip(ui, corner, false));
             if let Some(mouse) = response.hover_pos() {
-                let over = take.or_else(|| part_of(&outline, mouse));
+                let over = take.or_else(|| part_of(&outline, frame, mouse));
                 cursor = match over {
                     Some(Take::Corner(corner)) => frame::stretches(outline.0[corner] - outline.0[(corner + 2) % 4]),
+                    Some(Take::Turn) if take.is_some() => CursorIcon::Grabbing,
+                    Some(Take::Turn) => CursorIcon::Grab,
                     Some(Take::Move) => CursorIcon::Grabbing,
                     _ => cursor,
                 };
             }
             let [left, top, right, bottom] = shape.bounds();
             match take {
+                Some(Take::Turn) => frame.tell(ui, &self.t.degrees(shape.turn)),
                 Some(Take::Move) => frame.tell(ui, &self.t.coordinates([left, top])),
                 Some(Take::Corner(_)) => frame.tell(ui, &self.t.sides([right - left, bottom - top])),
                 _ => {}
@@ -571,7 +582,7 @@ impl Studio {
         let (line, tool) = (drawing.line, drawing.tool);
         let on_the_window = |point: Point| show.on_screen(line, at, point).map(|place| frame.on_the_window(place));
         let over = chosen.as_ref().filter(|_| drawing.points.is_empty());
-        let over = over.and_then(|(_, shape)| part_of(&outline(shape, &on_the_window)?, mouse));
+        let over = over.and_then(|(_, shape)| part_of(&outline(shape, &on_the_window)?, frame, mouse));
         let held = |take, shape| Some(Held { take, from: point, mouse, has_moved: false, shape, path: vec![point] });
         if let Some(part) = over {
             drawing.held = held(part, chosen.map(|(_, shape)| shape));
@@ -652,6 +663,11 @@ impl Studio {
                 shift(&mut after, by.map(f64::round));
                 after
             }
+            Take::Turn => {
+                let middle = middle_of(&before);
+                let angle = before.turn + angle_from(middle, point) - angle_from(middle, from);
+                Shape { turn: half(straightened(angle, modifiers)), ..before }
+            }
             Take::Corner(corner) => stretched(&before, corner, by, modifiers.shift),
         };
         self.change_the_shape(About::Held("shape"), |shape| *shape = after);
@@ -674,8 +690,11 @@ impl Studio {
 }
 
 /// The part of a shape that the mouse can take without moving all of it.
-fn part_of(outline: &Outline, mouse: Pos2) -> Option<Take> {
+fn part_of(outline: &Outline, frame: Frame, mouse: Pos2) -> Option<Take> {
     const AROUND: f32 = 9.0;
+    if outline.has_the_handle(frame.seen, mouse)[0] {
+        return Some(Take::Turn);
+    }
     let near = |&(_, corner): &(usize, Pos2)| corner.distance(mouse) < AROUND;
     // The nearest one: they can be close to each other.
     let corners = outline.0.into_iter().enumerate().filter(near);
@@ -684,20 +703,26 @@ fn part_of(outline: &Outline, mouse: Pos2) -> Option<Take> {
 
 /// What is around a shape on the window. Nothing if it cannot be seen.
 fn outline(shape: &Shape, on_the_window: &impl Fn(Point) -> Option<Pos2>) -> Option<Outline> {
-    let [left, top, right, bottom] = sides_of(shape);
+    let ([left, top, right, bottom], middle) = (sides_of(shape), middle_of(shape));
     let corners = [[left, top], [right, top], [right, bottom], [left, bottom]];
     let mut places = [Pos2::ZERO; 4];
     for (place, corner) in places.iter_mut().zip(corners) {
-        *place = on_the_window(corner)?;
+        *place = on_the_window(turned(corner, middle, shape.turn))?;
     }
     Some(Outline(places))
 }
 
-/// Left, top, right and bottom. A stroke goes around them.
+/// Left, top, right and bottom, before it turns. A stroke goes around them.
 fn sides_of(shape: &Shape) -> [f64; 4] {
     let [left, top, right, bottom] = shape.bounds();
     let by = if let Form::Pen { width, .. } = &shape.form { width / 2.0 } else { 0.0 };
     [left + by, top + by, right - by, bottom - by]
+}
+
+/// The place that a shape turns around.
+fn middle_of(shape: &Shape) -> Point {
+    let [left, top, right, bottom] = shape.bounds();
+    [(left + right) / 2.0, (top + bottom) / 2.0]
 }
 
 fn shift(shape: &mut Shape, [x, y]: Point) {
@@ -725,11 +750,12 @@ fn rect_between(from: Point, to: Point, is_square: bool) -> Option<(Point, Point
     Some((ends.map(|(start, _)| start), ends.map(|(_, length)| length)))
 }
 
-/// A shape once one of its corners has moved. The opposite one stays where it is.
+/// A shape once one of its corners has moved. The opposite one stays where it is, even if the shape is turned.
 fn stretched(shape: &Shape, corner: usize, by: Point, keeps_its_proportions: bool) -> Shape {
-    let sides = sides_of(shape);
+    let (sides, middle) = (sides_of(shape), middle_of(shape));
     let [left, top, right, bottom] = sides;
     let is_first = [matches!(corner, 0 | 3), matches!(corner, 0 | 1)];
+    let by = turned(by, [0.0; 2], -shape.turn);
     let before = [right - left, bottom - top];
     let mut size = [0, 1].map(|axis| {
         let grown = if is_first[axis] { before[axis] - by[axis] } else { before[axis] + by[axis] };
@@ -745,6 +771,10 @@ fn stretched(shape: &Shape, corner: usize, by: Point, keeps_its_proportions: boo
         let [start, end] = [sides[axis], sides[axis + 2]];
         if is_first[axis] { end - size[axis] } else { start }
     });
+    // It turns around another place now.
+    let new = [start[0] + size[0] / 2.0, start[1] + size[1] / 2.0];
+    let there = turned(new, middle, shape.turn);
+    let start = [0, 1].map(|axis| start[axis] + there[axis] - new[axis]);
     let mut shape = shape.clone();
     match &mut shape.form {
         Form::Rect { at, size: own } | Form::Oval { at, size: own } => (*at, *own) = (start, size),
@@ -761,8 +791,9 @@ fn stretched(shape: &Shape, corner: usize, by: Point, keeps_its_proportions: boo
 }
 
 /// Whether a place is on a shape, or on a stroke with a little room around it.
-fn touches(shape: &Shape, [x, y]: Point) -> bool {
+fn touches(shape: &Shape, point: Point) -> bool {
     const AROUND: f64 = 8.0;
+    let [x, y] = turned(point, middle_of(shape), -shape.turn);
     let [left, top, right, bottom] = shape.bounds();
     match &shape.form {
         Form::Rect { .. } => (left..=right).contains(&x) && (top..=bottom).contains(&y),
@@ -828,6 +859,7 @@ fn fields_of(shape: &Shape, what: Aspect) -> Vec<f64> {
         (Aspect::Place, Form::Rect { at, .. } | Form::Oval { at, .. }) => at.to_vec(),
         (Aspect::Size, Form::Rect { size, .. } | Form::Oval { size, .. }) => size.to_vec(),
         (Aspect::Width, Form::Pen { width, .. }) => vec![*width],
+        (Aspect::Angle, _) => vec![shape.turn],
         (Aspect::Opacity, _) => vec![shape.opacity * 100.0],
         _ => Vec::new(),
     }
@@ -838,6 +870,7 @@ fn write_a_field(shape: &mut Shape, what: Aspect, side: usize, value: f64) {
         (Aspect::Place, Form::Rect { at, .. } | Form::Oval { at, .. }) => at[side] = value.clamp(-FAR, FAR),
         (Aspect::Size, Form::Rect { size, .. } | Form::Oval { size, .. }) => size[side] = value.clamp(1.0, FAR),
         (Aspect::Width, Form::Pen { width, .. }) => *width = value.clamp(1.0, FAR),
+        (Aspect::Angle, _) => shape.turn = value.clamp(-LARGEST_ANGLE, LARGEST_ANGLE),
         (Aspect::Opacity, _) => shape.opacity = (value / 100.0).clamp(0.0, 1.0),
         _ => {}
     }

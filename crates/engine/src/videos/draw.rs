@@ -3,7 +3,7 @@
 use super::ink::{Canvas, Group, Mask};
 use super::line::{Form, Shape};
 use super::plane::{Plane, bounds, corners};
-use super::show::{Layer, Pose};
+use super::show::{Layer, Pose, turn_of};
 use crate::image::Area;
 
 type Point = [f64; 2];
@@ -56,7 +56,7 @@ fn outline(shape: &Shape, plane: Plane) -> Option<(Vec<Point>, Option<f64>)> {
 pub fn under(canvas: &mut Canvas, pose: &Pose, view: Plane, opacity: f64) {
     let plane = pose.plane.then(view);
     for shape in &pose.shapes {
-        let Some((points, width)) = outline(shape, plane) else { continue };
+        let Some((points, width)) = outline(shape, turn_of(shape).then(plane)) else { continue };
         let area = pixels(bounds(&points), width.unwrap_or(0.0) / 2.0 + 1.0).shared(canvas.area);
         let mask = if let Some(width) = width {
             let mut mask = Mask::empty(area);
@@ -69,8 +69,8 @@ pub fn under(canvas: &mut Canvas, pose: &Pose, view: Plane, opacity: f64) {
         };
         canvas.paint(&mask, shape.color, shape.opacity * opacity);
     }
-    if let Some((around, color)) = pose.back
-        && let Some(points) = plane.places(&corners(around))
+    if let Some((around, turn, color)) = pose.back
+        && let Some(points) = turn.then(plane).places(&corners(around))
     {
         let mask = Mask::inside([points.as_slice()], pixels(bounds(&points), 0.0).shared(canvas.area));
         canvas.paint(&mask, color, opacity);
@@ -175,14 +175,14 @@ pub fn area(pose: &Pose, layer: Layer, view: Plane) -> Option<[f64; 4]> {
     match layer {
         Layer::Under => {
             for shape in &pose.shapes {
-                if let Some((outline, width)) = outline(shape, plane) {
+                if let Some((outline, width)) = outline(shape, turn_of(shape).then(plane)) {
                     let [left, top, right, bottom] = bounds(&outline);
                     let half = width.unwrap_or(0.0) / 2.0;
                     points.extend([[left - half, top - half], [right + half, bottom + half]]);
                 }
             }
-            if let Some((around, _)) = pose.back {
-                points.extend(plane.places(&corners(around)).into_iter().flatten());
+            if let Some((around, turn, _)) = pose.back {
+                points.extend(turn.then(plane).places(&corners(around)).into_iter().flatten());
             }
         }
         Layer::Text => {
@@ -306,7 +306,13 @@ mod tests {
     }
 
     #[test]
-    fn leans_with_a_surface() {
+    fn turns_and_leans() {
+        let straight = ink(&draw(&line("{pos 960 540}Some words"), 1.0), 128);
+        let turned = ink(&draw(&line("{pos 960 540}{rot 90}Some words"), 1.0), 128);
+        let size = |[left, top, right, bottom]: [usize; 4]| [right - left, bottom - top];
+        let ([wide, tall], [turned_wide, turned_tall]) = (size(straight), size(turned));
+        assert!(wide.abs_diff(turned_tall) <= 1 && tall.abs_diff(turned_wide) <= 1);
+
         let mut line = line("{pos 960 500}{box #ffffff}{color #000000}Some words");
         let to = [[900.0, 400.0], [1100.0, 450.0], [1100.0, 550.0], [900.0, 600.0]];
         let path = vec![
@@ -376,9 +382,8 @@ mod tests {
 
     #[test]
     fn an_enlarged_drawing_has_no_dark_fringe() {
-        let mut line = line("{pos 960 300}{edge none}{color #ffffff}{i}Some words");
-        line.shapes =
-            vec![Shape::new(Form::Pen { points: vec![[860.0, 420.0], [1060.0, 440.0]], width: 40.0 }, Color::WHITE)];
+        let mut line = line("{pos 960 300}{edge none}{color #ffffff}{rot 7}Some words");
+        line.shapes = vec![Shape { turn: 3.0, ..rect([850.0, 400.0], [220.0, 60.0], "#ffffff") }];
         let image = draw(&line, 1.0);
         let area = Area(760, 200, 1160, 500);
         // White on white: nothing shows, unless the edges are mixed with another color.
@@ -422,15 +427,20 @@ mod tests {
             ),
             line("{pos 480 420}{edge #d01010}Contour rouge"),
             line("{pos 1440 420}{edge none}Sans contour"),
-            line("{pos 480 640}{box #203040}Sur un fond"),
-            line("{pos 1440 700}{box #ffffff}{color #d01010}{b}Envoi du mail…{/b}\n{size 36}deux tailles{/size}"),
+            line("{pos 480 640}{rot -12}{box #203040}Penché, sur un fond"),
+            line(
+                "{pos 1440 700}{rot 25}{box #ffffff}{color #d01010}{b}Envoi du mail…{/b}\n{size 36}deux tailles{/size}",
+            ),
         ];
         let mut shapes = line("{pos 960 540}{box #000000c0}Des formes");
         let color = |text: &str| Color::read(text).unwrap();
         shapes.shapes = vec![
             rect([200.0, 150.0], [400.0, 200.0], "#ffffff"),
-            Shape { opacity: 0.7, ..rect([800.0, 150.0], [300.0, 160.0], "#3a8fd0") },
-            Shape::new(Form::Oval { at: [1300.0, 120.0], size: [400.0, 200.0] }, color("#ffd24a")),
+            Shape { turn: 20.0, opacity: 0.7, ..rect([800.0, 150.0], [300.0, 160.0], "#3a8fd0") },
+            Shape {
+                turn: -30.0,
+                ..Shape::new(Form::Oval { at: [1300.0, 120.0], size: [400.0, 200.0] }, color("#ffd24a"))
+            },
             Shape {
                 opacity: 0.6,
                 ..Shape::new(
@@ -467,7 +477,7 @@ mod tests {
             ],
             ..Surface::default()
         });
-        let mut keys = line("{pos 960 540}{box #203040}Des réglages");
+        let mut keys = line("{pos 960 540}{box #203040}{rot 0 30}Des réglages");
         keys.fade = [seconds(1.0), seconds(1.0)];
         keys.shapes = vec![Shape::new(Form::Oval { at: [300.0, 300.0], size: [120.0, 120.0] }, color("#ffd24a"))];
         keys.keys = vec![
@@ -517,7 +527,7 @@ mod tests {
             }
         }
         // The edge of a drawing that the game enlarges.
-        let image = draw(&line("{pos 960 540}{i}{color #ffd24a}Aé"), 1.0);
+        let image = draw(&line("{pos 960 540}{rot 5}{color #ffd24a}Aé"), 1.0);
         let large = enlarged(&image, Area(900, 460, 1020, 560), 10);
         std::fs::write(folder.join("line-enlarged.png"), over_a_picture(&large).to_png()).unwrap();
         // The others do not show at the same time.

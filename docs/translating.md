@@ -71,7 +71,7 @@ To draw a picture yourself, choose it there and click **Save as a PNG**. Draw yo
 3. Drag the ends of the line along the sound. They stop at the images, at the other lines, and where a sound starts.
 4. Click **Next**, or press Enter, for the line after.
 
-**Style** changes the size, the colors, the outline, the background, the opacity, the blur and the fades. The dropper takes a color in the video. **Place** puts the text in one of nine places of the screen. You can also drag the text on the video, and drag the edges of its background. Press Escape while you drag something to put it back.
+**Style** changes the size, the colors, the outline, the background, the opacity, the blur and the fades. The dropper takes a color in the video. **Place** puts the text in one of nine places of the screen and turns it. You can also drag the text on the video, turn it with the handle above it, and drag the edges of its background. Press Escape while you drag something to put it back.
 
 Click **Images** next to the times to count in images. The end is then the last image where the line shows.
 

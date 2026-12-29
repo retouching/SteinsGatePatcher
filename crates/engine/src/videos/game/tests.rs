@@ -158,13 +158,13 @@ fn compare(pictures: &[Picture], reel: &Reel, rank: i32, most: f64, name: &str) 
     count
 }
 
-/// Words that stay, others that fade, and some that move with the image.
+/// Words that stay, others that fade, some that move with the image, and a label that turns.
 fn lines(length: f64) -> Vec<Line> {
     let path = (0..=20).map(|step| {
         let share = f64::from(step) / 20.0;
-        Row { at: seconds(2.0 + share), values: [300.0 * share, -80.0 * share] }
+        Row { at: seconds(2.0 + share), values: [300.0 * share, -80.0 * share, 1.0] }
     });
-    let track = Track { start: seconds(2.0), path: path.collect() };
+    let track = Track { start: seconds(2.0), turn: false, path: path.collect() };
     vec![
         line(0.0, 1.5, "First words"),
         Line { fade: [seconds(0.3), seconds(0.2)], ..line(1.5, 3.4, "Fading words") },
@@ -470,18 +470,18 @@ fn plates_have_what_the_studio_draws() {
     check_the_plates(&lines(7.0), 7.0, false, &[1, 44, 45, 48, 57, 60, 70, 78, 87, 89, 90, 97, 100, 120, 165, 207]);
     check_the_plates(&lines(4.0), 4.0, true, &[0, 1, 44, 47, 69, 78, 87, 93, 119]);
     let back = Line { fade: [seconds(0.3), seconds(0.2)], ..line(1.0, 2.0, "{box #000000}Words on a box") };
-    let growing = Line {
+    let turning = Line {
         keys: vec![
-            Key { at: seconds(1.0), size: Some(40.0), ..Key::default() },
-            Key { at: seconds(2.0), size: Some(90.0), ..Key::default() },
+            Key { at: seconds(1.0), turn: Some(0.0), ..Key::default() },
+            Key { at: seconds(2.0), turn: Some(40.0), ..Key::default() },
         ],
-        ..line(1.0, 2.0, "{pos 700 400}Growing words")
+        ..line(1.0, 2.0, "{pos 700 400}Turning words")
     };
     let still = line(0.5, 2.5, "{pos 1200 300}Still words");
-    check_the_plates(&[back, still, growing], 3.0, false, &[14, 15, 20, 30, 33, 38, 45, 55, 58, 60, 74, 75]);
+    check_the_plates(&[back, still, turning], 3.0, false, &[14, 15, 20, 30, 33, 38, 45, 55, 58, 60, 74, 75]);
 }
 
-/// Words that follow one another for the whole video, on two lines of the screen, with some that fade or move.
+/// Words that follow one another for the whole video, on two lines of the screen, with some that fade, move or turn.
 fn many_lines(length: f64, each: f64) -> Vec<Line> {
     let count = (length / each) as usize;
     let of = |number: usize| {
@@ -491,8 +491,8 @@ fn many_lines(length: f64, each: f64) -> Vec<Line> {
             1 => line.fade = [seconds(0.2), seconds(0.2)],
             2 => line.text.insert_str(0, "{pos 960 200}"),
             3 => {
-                let row = |share: f64| Row { at: seconds(from + share * each), values: [300.0 * share, 0.0] };
-                line.track = Some(Track { start: line.from, path: vec![row(0.0), row(0.9)] });
+                let row = |share: f64| Row { at: seconds(from + share * each), values: [300.0 * share, 0.0, 1.0] };
+                line.track = Some(Track { start: line.from, turn: false, path: vec![row(0.0), row(0.9)] });
             }
             _ => {}
         }
@@ -518,13 +518,13 @@ fn a_long_video_can_have_many_lines() {
     }
 }
 
-fn growing(from: f64, to: f64, place: &str) -> Line {
+fn turning(from: f64, to: f64, place: &str) -> Line {
     Line {
         keys: vec![
-            Key { at: seconds(from), size: Some(20.0), ..Key::default() },
-            Key { at: seconds(to), size: Some(200.0), ..Key::default() },
+            Key { at: seconds(from), turn: Some(0.0), size: Some(40.0), ..Key::default() },
+            Key { at: seconds(to), turn: Some(3000.0), size: Some(200.0), ..Key::default() },
         ],
-        ..line(from, to, &format!("{{pos {place}}}Words that grow"))
+        ..line(from, to, &format!("{{pos {place}}}Words that turn"))
     }
 }
 
@@ -532,7 +532,7 @@ fn growing(from: f64, to: f64, place: &str) -> Line {
 #[test]
 fn what_changes_is_as_smooth_as_the_video() {
     let film = |number: usize| {
-        let lines = [line(0.5, 1.5, "Words"), growing(2.0, 6.0, "960 540"), line(7.0, 9.0, "Other words")];
+        let lines = [line(0.5, 1.5, "Words"), turning(2.0, 6.0, "960 540"), line(7.0, 9.0, "Other words")];
         Film { number, show: show(&lines), rate: 30.0, end: seconds(10.0), loops: false }
     };
     let plan = plan(&(0..35).map(film).collect::<Vec<_>>());
@@ -547,7 +547,7 @@ fn what_changes_is_as_smooth_as_the_video() {
 /// Everything that can change does, at each image, for longer than what the plates have room for.
 #[test]
 fn lines_that_always_change_do_it_less_often() {
-    let lines = [growing(1.0, 100.0, "960 540"), line(105.0, 108.0, "Words"), growing(2.0, 90.0, "300 300")];
+    let lines = [turning(1.0, 100.0, "960 540"), line(105.0, 108.0, "Words"), turning(2.0, 90.0, "300 300")];
     let film = |number: usize, lines: &[Line], length: f64, loops: bool| Film {
         number,
         show: show(lines),
@@ -555,7 +555,7 @@ fn lines_that_always_change_do_it_less_often() {
         end: seconds(length),
         loops,
     };
-    let around = growing(0.0, 4.0, "960 540");
+    let around = turning(0.0, 4.0, "960 540");
     let films = [film(34, &lines, 118.0, false), film(9, &[around], 4.0, true), film(11, &lines[..1], 118.0, false)];
     let plan = plan(&films);
     assert!(plan.left_out.is_empty());
@@ -778,9 +778,9 @@ fn a_shape_beyond_the_corner_of_the_screen_can_be_drawn() {
     show(&[line]).draw(seconds(1.0), (1920, 1080));
 }
 
-fn rows(rows: &[(f64, [f64; 2])]) -> Option<Track> {
+fn rows(rows: &[(f64, [f64; 3])]) -> Option<Track> {
     let path: Vec<_> = rows.iter().map(|&(at, values)| Row { at: seconds(at), values }).collect();
-    Some(Track { start: path[0].at, path })
+    Some(Track { start: path[0].at, turn: false, path })
 }
 
 /// What the plates and the studio show at some images, over black: how much of the screen is white.
@@ -814,7 +814,7 @@ fn is_whole(whites: &[(f64, f64)]) {
 fn credits_that_scroll_are_whole() {
     let names: Vec<_> = (1..=40).map(|number| format!("Name number {number}")).collect();
     let credits = Line {
-        track: rows(&[(0.0, [0.0; 2]), (10.0, [0.0, -3700.0])]),
+        track: rows(&[(0.0, [0.0; 3]), (10.0, [0.0, -3700.0, 0.0])]),
         ..line(0.0, 10.0, &format!("{{pos 960 3715}}{}", names.join("\n")))
     };
     is_whole(&whites(credits, 10.0, &[30, 100, 150, 200, 250, 280]));
@@ -823,7 +823,7 @@ fn credits_that_scroll_are_whole() {
 #[test]
 fn words_that_come_from_far_show() {
     let words = Line {
-        track: rows(&[(0.0, [0.0; 2]), (4.0, [0.0, -2400.0])]),
+        track: rows(&[(0.0, [0.0; 3]), (4.0, [0.0, -2400.0, 0.0])]),
         ..line(0.0, 6.0, "{pos 960 2940}Words that come from far")
     };
     is_whole(&whites(words, 6.0, &[110, 140, 170]));
@@ -832,14 +832,14 @@ fn words_that_come_from_far_show() {
 /// The plates of the start load while the video plays: the lines that come later must still be on time.
 #[test]
 fn loads_do_not_delay_the_whole_video() {
-    let growing = Line {
+    let turning = Line {
         keys: vec![
-            Key { at: seconds(0.1), size: Some(40.0), ..Key::default() },
-            Key { at: seconds(1.9), size: Some(120.0), ..Key::default() },
+            Key { at: seconds(0.1), turn: Some(0.0), ..Key::default() },
+            Key { at: seconds(1.9), turn: Some(90.0), ..Key::default() },
         ],
-        ..line(0.1, 2.0, "{pos 960 540}Growing words")
+        ..line(0.1, 2.0, "{pos 960 540}Turning words")
     };
-    let plan = planned(36, &[growing, line(6.0, 8.0, "Last words")], 10.0, false);
+    let plan = planned(36, &[turning, line(6.0, 8.0, "Last words")], 10.0, false);
     let mut machine = installed("SG02_03.SCX", &behind(36, false, BEHIND, 700), &plan);
     machine.set(Setting { load: 0.1, ..Setting::default() }, [(36, 10.0, false)]);
     machine.start(SCENE, 0);

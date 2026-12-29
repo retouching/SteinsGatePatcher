@@ -55,8 +55,13 @@ fn fields(line: &Line) -> Fields {
     if *fade_box {
         fields.push(("fade_box", Field::Flag(true)));
     }
-    if let Some(Track { start, path }) = track {
-        fields.push(("track", Field::Table(vec![("start", time(start)), ("path", rows(path, 2))])));
+    if let Some(Track { start, turn, path }) = track {
+        let mut fields_of_track = vec![("start", time(start))];
+        if *turn {
+            fields_of_track.push(("turn", Field::Flag(true)));
+        }
+        fields_of_track.push(("path", rows(path, 2)));
+        fields.push(("track", Field::Table(fields_of_track)));
     }
     if let Some(Surface { start, path, fix, blur }) = surface {
         let mut fields_of_surface = vec![("start", time(start))];
@@ -81,7 +86,7 @@ fn rows<const N: usize>(rows: &[Row<N>], least: usize) -> Field {
 }
 
 fn shape_fields(shape: &Shape) -> Fields {
-    let Shape { form, color, opacity } = shape;
+    let Shape { form, color, opacity, turn } = shape;
     let (name, mut others) = match form {
         Form::Rect { at, size } => ("rect", vec![("at", pair(at)), ("size", pair(size))]),
         Form::Oval { at, size } => ("oval", vec![("at", pair(at)), ("size", pair(size))]),
@@ -95,6 +100,9 @@ fn shape_fields(shape: &Shape) -> Fields {
     if *opacity != 1.0 {
         others.push(("opacity", Field::Number(*opacity)));
     }
+    if *turn != 0.0 {
+        others.push(("turn", Field::Number(*turn)));
+    }
     others
 }
 
@@ -103,7 +111,7 @@ fn pair(pair: &[f64; 2]) -> Field {
 }
 
 fn key_fields(key: &Key) -> Fields {
-    let Key { at, hold, opacity, bounds, pos, size, blur, shapes } = key;
+    let Key { at, hold, opacity, bounds, pos, size, turn, blur, shapes } = key;
     let mut fields = vec![("at", Field::Number(at.seconds()))];
     let blur = blur.map(|[x, y]| if x == y { Field::Number(x) } else { pair(&[x, y]) });
     let values = [
@@ -111,6 +119,7 @@ fn key_fields(key: &Key) -> Fields {
         ("box", bounds.map(|bounds| Field::Numbers(bounds.to_vec()))),
         ("pos", pos.as_ref().map(pair)),
         ("size", size.map(Field::Number)),
+        ("rot", turn.map(Field::Number)),
         ("blur", blur),
     ];
     fields.extend(values.into_iter().filter_map(|(name, value)| Some((name, value?))));
@@ -122,13 +131,14 @@ fn key_fields(key: &Key) -> Fields {
 }
 
 fn shape_key_fields(key: &ShapeKey) -> Fields {
-    let ShapeKey { number, at, size, points, width, opacity, color } = key;
+    let ShapeKey { number, at, size, points, width, turn, opacity, color } = key;
     let values = [
         ("number", Some(Field::Number(*number as f64 + 1.0))),
         ("at", at.as_ref().map(pair)),
         ("size", size.as_ref().map(pair)),
         ("points", points.clone().map(Field::Points)),
         ("width", width.map(Field::Number)),
+        ("turn", turn.map(Field::Number)),
         ("opacity", opacity.map(Field::Number)),
         ("color", color.map(|color| Field::Text(color.to_string()))),
     ];
@@ -688,25 +698,25 @@ mod tests {
 
     #[test]
     fn adds_things_to_a_line() {
-        let shape =
-            Shape { opacity: 0.5, ..Shape::new(Form::Oval { at: [1.0, 2.0], size: [30.0, 40.0] }, Color::BLACK) };
+        let shape = Shape { turn: 12.0, ..Shape::new(Form::Oval { at: [1.0, 2.0], size: [30.0, 40.0] }, Color::BLACK) };
         let (gone, new) = edited(1, |line| line.shapes.push(shape.clone()));
         assert_eq!(gone, [""; 0]);
-        assert_eq!(new, ["  { shape = \"oval\", at = [1, 2], size = [30, 40], color = \"#000000\", opacity = 0.5 },"]);
+        assert_eq!(new, ["  { shape = \"oval\", at = [1, 2], size = [30, 40], color = \"#000000\", turn = 12 },"]);
         let (gone, new) = edited(0, |line| {
             line.shapes.push(shape);
             line.fade = [seconds(0.25); 2];
             line.track = Some(Track {
                 start: seconds(5.0),
+                turn: false,
                 path: vec![
-                    Row { at: seconds(6.0), values: [12.346, 5.0] },
-                    Row { at: seconds(5.0), values: [10.0, 5.0] },
+                    Row { at: seconds(6.0), values: [12.346, 5.0, 0.0] },
+                    Row { at: seconds(5.0), values: [10.0, 5.0, 0.0] },
                 ],
             });
             line.keys.push(Key { at: seconds(5.5), blur: Some([2.0; 2]), ..Key::default() });
         });
         assert_eq!(gone, [""; 0]);
-        let expected = "draw = [\n  { shape = \"oval\", at = [1, 2], size = [30, 40], color = \"#000000\", opacity = 0.5 },\n]\n\
+        let expected = "draw = [\n  { shape = \"oval\", at = [1, 2], size = [30, 40], color = \"#000000\", turn = 12 },\n]\n\
                         fade = [0.25, 0.25]\n\n[line.track]\nstart = 5\npath = [\n  [5, 10, 5],\n  [6, 12.35, 5],\n]\n\n\
                         [[line.key]]\nat = 5.5\nblur = 2";
         let (new, expected): (Vec<_>, Vec<_>) =
@@ -716,10 +726,10 @@ mod tests {
             "{new:#?}"
         );
         // A key before the others, and one between them.
-        let at = |line: &mut Line, at: f64| line.keys.push(Key { at: seconds(at), size: Some(30.0), ..Key::default() });
+        let at = |line: &mut Line, at: f64| line.keys.push(Key { at: seconds(at), turn: Some(3.0), ..Key::default() });
         let (gone, new) = edited(1, |line| [10.5, 12.0].into_iter().for_each(|time| at(line, time)));
         assert_eq!(gone, [""; 0]);
-        assert_eq!(new.iter().filter(|row| *row == "size = 30").count(), 2);
+        assert_eq!(new.iter().filter(|row| *row == "rot = 3").count(), 2);
     }
 
     #[test]
@@ -867,11 +877,11 @@ mod tests {
         let text = "[[line]]\nfrom = 1\nto = \"end\"\nreview = \"no\"\ndraw = [\n  { shape = \"star\" },\n  { shape = \"oval\", at = [1, 2], size = [3, 4], color = \"#fff\" },\n]\n";
         let mut video = video(text);
         let mut line = Line { to: seconds(3.0), ..video.line(0).clone() };
-        line.shapes[0].opacity = 0.5;
+        line.shapes[0].turn = 5.0;
         video.set(0, line);
         let keys: Vec<_> = video.entries[0].issues.iter().map(|issue| issue.key).collect();
         assert_eq!(keys, ["review"]);
-        assert_eq!(written(&video), text.replace("\"end\"", "3").replace("\"#fff\" }", "\"#fff\", opacity = 0.5 }"));
+        assert_eq!(written(&video), text.replace("\"end\"", "3").replace("\"#fff\" }", "\"#fff\", turn = 5 }"));
     }
 
     #[test]

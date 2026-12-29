@@ -5,7 +5,7 @@ use std::ops::Range;
 use unicode_normalization::UnicodeNormalization;
 
 use super::Mistake;
-use super::line::{Color, SIZES, is_a_place};
+use super::line::{Color, SIZES, is_a_place, is_angle};
 use crate::drawing::is_wide;
 use crate::report::ProblemKind;
 
@@ -36,6 +36,8 @@ pub struct Words {
     /// The letters and the ends of the lines.
     pub letters: Vec<(char, Style)>,
     pub pos: Option<[f64; 2]>,
+    /// The angle when the line starts, and when it ends.
+    pub turn: Option<[f64; 2]>,
     /// Color of the box.
     pub back: Option<Color>,
     pub edge: Edge,
@@ -55,6 +57,7 @@ pub enum Token<'t> {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Tag {
     Pos([f64; 2]),
+    Turn([f64; 2]),
     Box(Color),
     Edge(Edge),
     Start(Passage),
@@ -89,6 +92,7 @@ impl Tag {
     fn of_the_line(self) -> Option<&'static str> {
         match self {
             Self::Pos(_) => Some("pos"),
+            Self::Turn(_) => Some("rot"),
             Self::Box(_) => Some("box"),
             Self::Edge(_) => Some("edge"),
             Self::Start(_) | Self::End(_) => None,
@@ -152,6 +156,10 @@ fn tag(tag: &str) -> Token<'_> {
     };
     let read = match (name, &values[..]) {
         ("pos", [x, y]) => number(x).zip(number(y)).map(|(x, y)| [x, y]).filter(|&pos| is_a_place(pos)).map(Tag::Pos),
+        ("rot", [first, rest @ ..]) if rest.len() < 2 => {
+            let turn = number(first).zip(number(rest.first().unwrap_or(first))).map(|(first, last)| [first, last]);
+            turn.filter(|turn| turn.iter().copied().all(is_angle)).map(Tag::Turn)
+        }
         ("size", [size]) => number(size).filter(is_a_size).map(|size| Tag::Start(Passage::Size(size))),
         ("color", _) => return color(|color| Tag::Start(Passage::Color(color))),
         ("box", []) => Some(Tag::Box(Color::BLACK)),
@@ -204,6 +212,7 @@ impl Words {
             }
             match tag {
                 Tag::Pos(pos) => words.pos = Some(pos),
+                Tag::Turn(turn) => words.turn = Some(turn),
                 Tag::Box(color) => words.back = Some(color),
                 Tag::Edge(edge) => words.edge = edge,
                 Tag::Start(passage) => open.push(passage.name()),
@@ -323,10 +332,11 @@ mod tests {
 
     #[test]
     fn reads_the_tags() {
-        let text = "{pos 960.25 -20}{box #000}{edge #ffffff80}a{size 40}{b}b{/size}{color #d01010}c{/b}{i}d{{";
+        let text =
+            "{pos 960.25 -20}{rot -20 40}{box #000}{edge #ffffff80}a{size 40}{b}b{/size}{color #d01010}c{/b}{i}d{{";
         let (words, wrong) = Words::read(text);
         assert_eq!(wrong, []);
-        assert_eq!(words.pos, Some([960.25, -20.0]));
+        assert_eq!((words.pos, words.turn), (Some([960.25, -20.0]), Some([-20.0, 40.0])));
         assert_eq!((words.back, words.edge), (Some(Color::BLACK), Edge::Of(Color([255, 255, 255, 128]))));
         let usual = Style::default();
         let red = Style { color: Color([0xd0, 0x10, 0x10, 255]), ..usual };
@@ -338,7 +348,7 @@ mod tests {
             ('{', Style { is_italic: true, ..red }),
         ];
         assert_eq!(words.letters, expected);
-        assert_eq!(Words::read("{box}{edge none}x").0.edge, Edge::None);
+        assert_eq!(Words::read("{box}{edge none}{rot 12}x").0.turn, Some([12.0, 12.0]));
         assert_eq!(letters("e\u{301}\r\nb\n\n"), "é\nb", "letters in one piece, and no line after the last one");
         assert!(Words::read("{b} \n{/b}").0.is_blank());
     }
@@ -359,6 +369,9 @@ mod tests {
             "size x",
             "size 1e9",
             "size -4",
+            "rot",
+            "rot 1 2 3",
+            "rot inf",
             "/pos",
             "/box",
             "/x",
@@ -414,7 +427,7 @@ mod tests {
         assert_eq!(cut("{b}un {/b}deux"), ["{b}un{/b}", "deux"], "nothing is opened for nothing");
         assert_eq!(cut("un {b}deux{/b}"), ["un", "{b}deux{/b}"]);
         assert_eq!(cut("{pos 1 2}{box #ffffff}un deux"), ["{pos 1 2}{box #ffffff}un", "{pos 1 2}{box #ffffff}deux"]);
-        assert_eq!(cut("un deux{pos 1 2}"), ["{pos 1 2}un", "{pos 1 2}deux"]);
+        assert_eq!(cut("un deux{rot 12}"), ["{rot 12}un", "{rot 12}deux"]);
         assert_eq!(
             cut("{{un {size 30}de{color #000000}ux tr{/size}ois"),
             ["{{un {size 30}de{color #000000}ux{/color}{/size}", "{size 30}{color #000000}tr{/size}ois"]

@@ -112,6 +112,7 @@ impl Overlay {
 /// Whether a line that shows looks different on the next image.
 fn is_moving(line: &Line, at: Time) -> bool {
     let (since, left) = (at.seconds() - line.from.seconds(), line.to.seconds() - at.seconds());
+    let [first, last] = line.turn();
     let is_fading = since < line.fade[0].seconds() || left <= line.fade[1].seconds();
-    is_fading || line.track.is_some() || line.surface.is_some() || !line.keys.is_empty()
+    is_fading || first != last || line.track.is_some() || line.surface.is_some() || !line.keys.is_empty()
 }

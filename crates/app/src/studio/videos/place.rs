@@ -1,10 +1,10 @@
-//! Where the words of a line are on the screen, and what they follow.
+//! Where the words of a line are on the screen, and how they lean.
 
 use eframe::egui::{
     Align, Color32, Id, Layout, Rect, RectAlign, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, WidgetInfo, vec2,
 };
 use sgp_engine::Project;
-use sgp_engine::videos::{Key, Line, SCREEN, Setting, Spot, Time, Video, What};
+use sgp_engine::videos::{Key, LARGEST_ANGLE, Line, SCREEN, Setting, Spot, Time, Video, What};
 
 use super::Told;
 use super::bar::{Row, at};
@@ -16,7 +16,7 @@ use crate::button::{self, Button};
 use crate::studio::view::View;
 use crate::theme;
 use crate::view::is_one_click;
-use crate::widgets::{self, Choices, Way};
+use crate::widgets::{self, Choices, Icon, Way};
 
 /// What stays free around the words, on a screen of 1920 × 1080.
 const SIDE: f64 = 96.0;
@@ -27,7 +27,7 @@ const BOTTOM: f64 = 1000.0;
 const WIDTH: f32 = 284.0;
 const GRID: f32 = 240.0;
 const FIELD: f32 = 74.0;
-const GAP: f32 = 6.0;
+const ARROW: f32 = 16.0;
 
 pub(super) type Point = [f64; 2];
 
@@ -39,10 +39,10 @@ impl View<'_> {
         ui.spacing_mut().item_spacing.y = 6.0;
         ui.set_width(WIDTH.min(ui.available_width()));
         ui.set_max_height(ui.ctx().content_rect().height() - AROUND);
-        ScrollArea::vertical().show(ui, |ui| self.places(ui));
+        ScrollArea::vertical().show(ui, |ui| self.places_and_angles(ui));
     }
 
-    fn places(&mut self, ui: &mut Ui) {
+    fn places_and_angles(&mut self, ui: &mut Ui) {
         let t = self.t;
         let videos = &mut self.studio.videos;
         let Some((number, line)) = videos.current().current().zip(videos.current().current_line().cloned()) else {
@@ -56,15 +56,12 @@ impl View<'_> {
         if let Some(cell) = self.grid(ui, current) {
             self.put(|line, project| place_of(cell, self::around(line, project)));
         }
-        let (_, row) = ui.allocate_space(vec2(ui.available_width(), button::HEIGHT));
-        let (row, marks) = row.split_left_right_at_x(row.right() - MARKS);
-        let start = (row.right() - 2.0 * FIELD - 2.0 * GAP).max(row.left());
-        widgets::line_of(ui, theme::small(t.coordinates_of_the_text()), row.left_center(), start - row.left());
-        let mut fields = Row(row.with_min_x(start));
+        let (fields, marks) = self.fields(ui, t.coordinates_of_the_text());
         for (axis, name) in ["X", "Y"].into_iter().enumerate() {
             let id = Id::unique(("place of a line", axis));
-            let shown = (Some(place[axis]), "");
-            if let Some((at, about)) = self.number(ui, fields.take(FIELD), (id, name, t.number_help()), shown) {
+            if let Some((at, about)) =
+                self.number(ui, fields[2 * axis], (id, name, t.number_help()), (Some(place[axis]), ""))
+            {
                 let by = [0, 1].map(|other| if other == axis { at - place[axis] } else { 0.0 });
                 let by = on_the_screen(&[place], by);
                 let place = [place[0] + by[0], place[1] + by[1]];
@@ -94,8 +91,10 @@ impl View<'_> {
         }
 
         ui.separator();
+        self.angles(ui, number, &line);
+        ui.separator();
         self.what_the_line_follows(ui, &line);
-        self.way_through_the_keys(ui, &[Setting::Place]);
+        self.way_through_the_keys(ui, &[Setting::Place, Setting::Angle]);
     }
 
     /// The way to the tools that make the line follow something.
@@ -118,6 +117,41 @@ impl View<'_> {
         if is_following && ui.add(Button::new(t.stop_following()).help(t.stop_following_help())).clicked() {
             self.studio.stop_following();
         }
+    }
+
+    /// How the words lean at the first image and at the last one, or at this image when they have keys.
+    fn angles(&mut self, ui: &mut Ui, number: usize, line: &Line) {
+        let t = self.t;
+        let (fields, marks) = self.fields(ui, t.angle());
+        let turn = self.studio.videos.turn_of(number);
+        let names = if line.keys_of(Setting::Angle).next().is_some() {
+            &[[t.angle(), t.number_help()]][..]
+        } else {
+            Icon::To.paint(ui.painter(), fields[1].center(), theme::FAINT);
+            &[[t.first_angle(), t.first_angle_help()], [t.last_angle(), t.last_angle_help()]]
+        };
+        for (side, &[name, help]) in names.iter().enumerate() {
+            let id = Id::unique(("angle of a line", side));
+            if let Some((angle, about)) = self.number(ui, fields[2 * side], (id, name, help), (Some(turn[side]), "°"))
+            {
+                let angle = angle.clamp(-LARGEST_ANGLE, LARGEST_ANGLE);
+                let chosen = self.studio.videos.current().chosen().clone();
+                let angles = chosen.into_iter();
+                let angles = angles.map(|line| (line, turned(self.studio.videos.turn_of(line), side, angle))).collect();
+                self.studio.turn_each(about, angles);
+            }
+        }
+        self.marks(ui, marks, t.angle(), &[Setting::Angle]);
+    }
+
+    /// The places of two fields after their name, of what is between them, and of the marks of a setting.
+    fn fields(&self, ui: &mut Ui, name: &str) -> ([Rect; 3], Rect) {
+        let (_, row) = ui.allocate_space(vec2(ui.available_width(), button::HEIGHT));
+        let (row, marks) = row.split_left_right_at_x(row.right() - MARKS);
+        let start = (row.right() - 2.0 * FIELD - ARROW - 18.0).max(row.left());
+        widgets::line_of(ui, theme::small(name), row.left_center(), start - row.left());
+        let mut fields = Row(row.with_min_x(start));
+        ([FIELD, ARROW, FIELD].map(|width| fields.take(width)), marks)
     }
 
     /// Puts each of the chosen lines somewhere.
@@ -201,6 +235,15 @@ pub(super) fn on_the_screen(places: &[Point], by: Point) -> Point {
     })
 }
 
+/// Two angles once the first or the last one is another one. Words that do not turn still do not.
+fn turned(mut turn: [f64; 2], side: usize, angle: f64) -> [f64; 2] {
+    if side == 0 && turn[0] == turn[1] {
+        turn = [angle; 2];
+    }
+    turn[side] = angle;
+    turn
+}
+
 fn is_near(a: Point, b: Point) -> bool {
     (a[0] - b[0]).abs() < 4.0 && (a[1] - b[1]).abs() < 4.0
 }
@@ -216,10 +259,11 @@ fn place_of(cell: usize, [left, up, right, down]: [f64; 4]) -> Point {
 /// How far the words of a line go around their place, on the left, up, on the right and down.
 fn around(line: &Line, project: &Project) -> [f64; 4] {
     let [x, y] = SCREEN.map(|side| side / 2.0);
-    // Without what they follow.
+    // Straight, and without what they follow.
     let to = Time::new(1.0).unwrap_or_default();
     let mut alone = Line { text: line.text.clone(), to, ..Line::default() };
     alone.set_pos(Some([x, y]));
+    alone.set_turn([0.0; 2]);
     let mut video = Video::new("alone");
     video.add(alone);
     let spots = video.in_studio(project.info().edition, project.fonts()).spots(Time::default());

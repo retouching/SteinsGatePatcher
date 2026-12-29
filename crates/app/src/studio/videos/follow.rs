@@ -116,7 +116,7 @@ struct Report {
 }
 
 enum Found {
-    Point(Followed<2>),
+    Point(Followed<3>),
     Surface(Followed<10>),
 }
 
@@ -258,7 +258,7 @@ impl Studio {
         let (wanted, start) = match (subject, &line.track, &line.surface) {
             (Subject::Point, track, _) => {
                 let known = track.as_ref().map(|track| Known::between(&track.path, at));
-                let place = place.or(known);
+                let place = place.or(known.map(|[x, y, _]| [x, y]));
                 let Some(place) = place else { return };
                 (Wanted::Point(place), track.as_ref().map(|track| track.start))
             }
@@ -444,12 +444,12 @@ impl View<'_> {
         let Some(following) = self.studio.following() else { return };
         let is_lost = matches!(&following.told, Some(Told::Found(report)) if report.has_lost(image));
         let Some(line) = self.studio.videos.current().current_line() else { return };
-        let start = line.track.as_ref().map(|track| track.start);
-        let start = start.or(line.surface.as_ref().map(|surface| surface.start));
+        let (track, surface) = (line.track.clone(), line.surface.clone());
         let placed = placed_by_hand(line);
         if placed.is_empty() {
             return;
         }
+        let start = track.as_ref().map(|track| track.start).or(surface.as_ref().map(|surface| surface.start));
         let state = match placed.iter().find(|at| range.contains(at)).filter(|_| is_there) {
             Some(&at) if Some(at) == start => Some(t.start_of_the_path()),
             Some(_) => Some(t.corrected()),
@@ -473,7 +473,18 @@ impl View<'_> {
         if let Some(at) = wanted {
             self.studio.videos.seek(at.seconds());
         }
-        if state == Some(t.corrected()) {
+        if let Some(track) = track {
+            let width = |name: &str| widgets::width_of_a_switch(ui, name).ceil() + 1.0;
+            let all = t.turn_with_the_point();
+            let name = if width(all) <= row.0.width() { all } else { t.turn() };
+            let place = row.0.with_min_x(row.0.right() - width(name));
+            let switch = |ui: &mut Ui| widgets::switch(ui, true, name, track.turn);
+            if at(ui, place, "turn with the point", switch).clicked() {
+                self.studio.change_lines(About::Alone, |reel| {
+                    reel.edit(|line| line.track.iter_mut().for_each(|track| track.turn = !track.turn));
+                });
+            }
+        } else if state == Some(t.corrected()) {
             let button = Button::new(t.remove_the_correction()).help(t.remove_the_correction_help());
             let place = row.0.with_min_x(row.0.right() - button.width(ui));
             if at(ui, place, "remove the correction", |ui| ui.add(button)).clicked() {
@@ -715,7 +726,7 @@ impl View<'_> {
         if subject == Subject::Point {
             let known = line.track.as_ref().map(|track| Known::between(&track.path, now));
             let chosen = held.map(|(_, _, to)| to).or(aim);
-            if let Some(place) = chosen.or(known) {
+            if let Some(place) = chosen.or(known.map(|[x, y, _]| [x, y])) {
                 let there = frame.on_the_window(place);
                 draw_a_target(ui, there);
                 if chosen.is_some() {
@@ -805,7 +816,7 @@ impl Studio {
     fn move_the_aim(&mut self, [x, y]: Point) {
         let Some(image) = self.videos.image_in_the_line() else { return };
         let track = self.videos.current().current_line().and_then(|line| line.track.as_ref());
-        let known = track.map(|track| Known::between(&track.path, image.start));
+        let known = track.map(|track| Known::between(&track.path, image.start)).map(|[x, y, _]| [x, y]);
         let Some(from) = self.aim().or(known) else { return };
         let is_free = |following: &&mut Following| following.subject == Subject::Point && following.search.is_none();
         if let Some(following) = self.following().filter(is_free) {

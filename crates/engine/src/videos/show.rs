@@ -5,7 +5,7 @@ use std::sync::{Arc, OnceLock};
 use super::block::{Block, missing};
 use super::draw;
 use super::ink::Canvas;
-use super::line::{Color, Form, Key, Line, Row, Shape};
+use super::line::{Color, Form, Key, Line, Mix, Row, Shape, share};
 use super::plane::{Plane, bounds, corners};
 use super::words::{Edge, Words};
 use super::{Mistake, Time};
@@ -50,6 +50,7 @@ struct Shown {
 #[derive(Debug, Clone)]
 struct Ready {
     place: Point,
+    turn: Point,
     block: Block,
     back: Option<Color>,
     edge: Option<Color>,
@@ -70,8 +71,8 @@ pub(super) struct Pose<'s> {
     /// Opacity of the box and of the shapes.
     pub under: f64,
     pub shapes: Vec<Shape>,
-    /// The box, with its color.
-    pub back: Option<([f64; 4], Color)>,
+    /// The box, and what turns it.
+    pub back: Option<([f64; 4], Plane, Color)>,
 }
 
 /// What can be caught on the screen.
@@ -89,7 +90,7 @@ pub struct Spot {
     /// The number of the line in its video.
     pub line: usize,
     pub what: What,
-    /// Top left, top right, bottom right and bottom left. They lean with the surface that the line follows.
+    /// Top left, top right, bottom right and bottom left, before it turned.
     pub corners: [Point; 4],
 }
 
@@ -201,6 +202,7 @@ impl Shown {
             };
             Ready {
                 place: words.pos.unwrap_or(self.usual),
+                turn: words.turn.unwrap_or_default(),
                 block: Block::new(&words, &self.fonts),
                 back: words.back,
                 edge,
@@ -217,8 +219,10 @@ impl Shown {
             return if is_still { Some(Plane::SAME) } else { Plane::between(&from, &to) };
         }
         let Some(track) = &self.line.track else { return Some(Plane::SAME) };
-        let [[x, y], [to_x, to_y]] = [track.start, at].map(|at| Row::between(&track.path, at));
-        Some(Plane::shifted([to_x - x, to_y - y]))
+        let ([x, y, before], [to_x, to_y, after]) =
+            (Row::between(&track.path, track.start), Row::between(&track.path, at));
+        let turn = if track.turn { Plane::turned(after - before, [x, y]) } else { Plane::SAME };
+        Some(turn.then(Plane::shifted([to_x - x, to_y - y])))
     }
 
     fn fade(&self, at: Time) -> f64 {
@@ -236,6 +240,8 @@ impl Shown {
         let [x, y] = Key::value(keys, at, |key| key.pos).unwrap_or(ready.place);
         let size = Key::value(keys, at, |key| key.size).unwrap_or(block.size);
         let scale = size / block.size;
+        let turn = Key::value(keys, at, |key| key.turn)
+            .unwrap_or_else(|| ready.turn[0].mix(&ready.turn[1], share(line.from, line.to, at)));
         let blur = Key::value(keys, at, |key| key.blur)
             .or_else(|| line.surface.as_ref().filter(|surface| surface.blur).map(|surface| surface.at(at).1));
         let blur = blur.unwrap_or_default();
@@ -253,6 +259,7 @@ impl Shown {
             bounds: bounds.filter(|_| ready.back.is_some()),
             pos: Some([x, y]),
             size: Some(size),
+            turn: Some(turn),
             blur: Some(blur),
             shapes: Vec::new(),
         }
@@ -262,35 +269,36 @@ impl Shown {
         let (line, ready) = (&self.line, self.ready()?);
         let block = &ready.block;
         let plane = self.plane(at)?;
-        let Key { opacity, bounds, pos, size, blur, .. } = self.state(ready, at);
-        let scale = size? / block.size;
+        let Key { opacity, bounds, pos, size, turn, blur, .. } = self.state(ready, at);
+        let ([x, y], scale) = (pos?, size? / block.size);
+        let turn = Plane::turned(turn?, [x, y - block.height * scale / 2.0]);
         let fade = self.fade(at);
         Some(Pose {
             block,
             edge: ready.edge,
             plane,
-            words: Plane::scaled([scale; 2]).then(Plane::shifted(pos?)),
+            words: Plane::scaled([scale; 2]).then(Plane::shifted([x, y])).then(turn),
             blur: blur.filter(|&blur| !is_sharp(blur)).map(|blur| blur.map(seen)),
             opacity: fade * opacity?,
             under: if line.fade_box { fade } else { 1.0 },
             shapes: (0..line.shapes.len()).map(|number| line.shape_at(number, at)).collect(),
-            back: bounds.zip(ready.back),
+            back: ready.back.zip(bounds).map(|(color, bounds)| (bounds, turn, color)),
         })
     }
 
     fn spots(&self, at: Time) -> [Vec<Spot>; 2] {
         let Some(pose) = self.pose(at) else { return Default::default() };
-        let spot = |what: What, plane: Plane, bounds: [f64; 4]| {
-            let corners = plane.places(&corners(bounds))?.try_into().ok()?;
+        let spot = |what: What, turn: Plane, bounds: [f64; 4]| {
+            let corners = turn.then(pose.plane).places(&corners(bounds))?.try_into().ok()?;
             Some(Spot { line: self.number, what, corners })
         };
         let shapes = pose.shapes.iter().enumerate();
         let mut under: Vec<_> =
-            shapes.filter_map(|(number, shape)| spot(What::Shape(number), pose.plane, shape.bounds())).collect();
-        under.extend(pose.back.and_then(|(bounds, _)| spot(What::Box, pose.plane, bounds)));
+            shapes.filter_map(|(number, shape)| spot(What::Shape(number), turn_of(shape), shape.bounds())).collect();
+        under.extend(pose.back.and_then(|(bounds, turn, _)| spot(What::Box, turn, bounds)));
         let Block { width, height, .. } = pose.block;
         let block = [-width / 2.0, -height, width / 2.0, 0.0];
-        let text = if pose.block.runs.is_empty() { None } else { spot(What::Text, pose.words.then(pose.plane), block) };
+        let text = if pose.block.runs.is_empty() { None } else { spot(What::Text, pose.words, block) };
         [under, text.into_iter().collect()]
     }
 
@@ -312,6 +320,7 @@ impl Shown {
             }
             Layer::Under => {
                 for shape in &pose.shapes {
+                    let plane = turn_of(shape).then(pose.plane);
                     let [x, y, right, bottom] = shape.bounds();
                     let (points, width) = match &shape.form {
                         Form::Rect { .. } | Form::Oval { .. } => (&corners([x, y, right, bottom])[..], 0.0),
@@ -319,14 +328,14 @@ impl Shown {
                         Form::Polygon { points } => (&points[..], 0.0),
                     };
                     // What is behind the horizon is not drawn.
-                    if let Some(points) = pose.plane.places(points) {
+                    if let Some(points) = plane.places(points) {
                         look.points.extend(points);
                         look.style.extend(channels(shape.color));
                         look.style.extend([width, shape.opacity]);
                     }
                 }
-                if let Some((bounds, color)) = pose.back
-                    && let Some(points) = pose.plane.places(&corners(bounds))
+                if let Some((bounds, turn, color)) = pose.back
+                    && let Some(points) = turn.then(pose.plane).places(&corners(bounds))
                 {
                     look.points.extend(points);
                     look.style.extend(channels(color));
@@ -352,6 +361,12 @@ fn seen(blur: f64) -> f64 {
 
 fn is_sharp(blur: Point) -> bool {
     blur.map(seen) == [0.0; 2]
+}
+
+/// What turns a shape around its middle.
+pub(super) fn turn_of(shape: &Shape) -> Plane {
+    let [left, top, right, bottom] = shape.bounds();
+    Plane::turned(shape.turn, [(left + right) / 2.0, (top + bottom) / 2.0])
 }
 
 impl Show {
@@ -614,9 +629,9 @@ mod tests {
         Shape::new(Form::Rect { at, size }, Color::WHITE)
     }
 
-    fn track(rows: &[(f64, Point)]) -> Option<Track> {
+    fn track(rows: &[(f64, [f64; 3])], turn: bool) -> Option<Track> {
         let path = rows.iter().map(|&(at, values)| Row { at: seconds(at), values }).collect();
-        Some(Track { start: seconds(rows[0].0), path })
+        Some(Track { start: seconds(rows[0].0), turn, path })
     }
 
     fn surface(rows: &[(f64, Point, f64)], blur: Point) -> Option<Surface> {
@@ -644,6 +659,7 @@ mod tests {
     fn tells_where_everything_is() {
         let mut first = line(1.0, 3.0, "{box}One");
         first.shapes = vec![rect([100.0, 200.0], [300.0, 40.0])];
+        first.shapes[0].turn = 90.0;
         let show = show(&[first, line(2.0, 4.0, "{pos 500 300}Two")]);
         let names = |at: f64| show.spots(seconds(at)).iter().map(|spot| (spot.line, spot.what)).collect::<Vec<_>>();
         assert_eq!(names(0.999), []);
@@ -652,9 +668,10 @@ mod tests {
         assert_eq!(names(2.0), [(0, What::Shape(0)), (0, What::Box), (0, What::Text), (1, What::Text)]);
         assert_eq!(names(3.0), [(1, What::Text)], "the end is not in the line");
 
-        let shape = of(&show, What::Shape(0), 1.0);
-        assert_eq!(shape.bounds(), [100.0, 200.0, 400.0, 240.0]);
-        assert!(shape.holds([120.0, 220.0]) && !shape.holds([250.0, 80.0]));
+        let turned = of(&show, What::Shape(0), 1.0);
+        let [left, top, right, bottom] = turned.bounds();
+        assert!(near([left, top], [230.0, 70.0]) && near([right, bottom], [270.0, 370.0]));
+        assert!(turned.holds([250.0, 80.0]) && !turned.holds([120.0, 220.0]));
         let (words, back) = (of(&show, What::Text, 1.0).bounds(), of(&show, What::Box, 1.0).bounds());
         assert!(near([words[0] - back[0], back[2] - words[2]], [0.35 * 54.0; 2]));
         assert!(near([words[1] - back[1], back[3] - words[3]], [0.12 * 54.0; 2]));
@@ -662,15 +679,34 @@ mod tests {
     }
 
     #[test]
+    fn a_line_turns_around_the_middle_of_its_words() {
+        let show = show(&[line(0.0, 10.0, "{rot 0 90}{box}Words")]);
+        let middle = |at: f64| {
+            let corners = of(&show, What::Text, at).corners;
+            [0, 1].map(|axis| corners.iter().map(|corner| corner[axis]).sum::<f64>() / 4.0)
+        };
+        assert!([2.5, 5.0, 9.99].iter().all(|&at| near(middle(0.0), middle(at))));
+        let [a, b, ..] = of(&show, What::Box, 5.0).corners;
+        assert!((b[1] - a[1] - (b[0] - a[0])).abs() < 1e-6 && b[1] > a[1], "45 degrees, clockwise");
+    }
+
+    #[test]
     fn follows_a_point_and_a_surface() {
         let mut tracked = line(0.0, 10.0, "{pos 500 500}Words");
-        tracked.track = track(&[(1.0, [500.0, 400.0]), (3.0, [700.0, 500.0])]);
-        let show = self::show(&[tracked]);
+        tracked.track = track(&[(1.0, [500.0, 400.0, 10.0]), (3.0, [700.0, 500.0, 100.0])], false);
+        let show = self::show(&[tracked.clone()]);
         assert!(near(bottom(&show, 1.0), [500.0, 500.0]));
         assert!(near(bottom(&show, 2.0), [600.0, 550.0]));
         assert!(near(bottom(&show, 9.0), [700.0, 600.0]));
-        assert!(near(show.on_screen(0, seconds(3.0), [500.0, 500.0]).unwrap(), [700.0, 600.0]));
-        assert!(near(show.in_line(0, seconds(3.0), [700.0, 600.0]).unwrap(), [500.0, 500.0]));
+        tracked.track.as_mut().unwrap().turn = true;
+        let show = self::show(&[tracked.clone()]);
+        // A quarter of a turn: what was under the point is on its left.
+        assert_eq!(
+            show.on_screen(0, seconds(3.0), [500.0, 500.0]).map(|place| near(place, [600.0, 500.0])),
+            Some(true)
+        );
+        let back = show.in_line(0, seconds(3.0), [600.0, 500.0]).unwrap();
+        assert!(near(back, [500.0, 500.0]));
 
         let mut on_surface = line(0.0, 10.0, "{pos 1000 500}{box}Words");
         on_surface.surface = surface(&[(1.0, [0.0; 2], 1.0), (2.0, [100.0, 0.0], 0.5)], [4.0, 0.0]);
@@ -704,7 +740,7 @@ mod tests {
 
     #[test]
     fn the_state_of_a_line_is_what_shows() {
-        let mut keyed = line(0.0, 10.0, "{size 40}{pos 500 400}{box}Words");
+        let mut keyed = line(0.0, 10.0, "{size 40}{rot 0 90}{pos 500 400}{box}Words");
         keyed.fade = [seconds(4.0); 2];
         let square = corners([0.0, 0.0, 100.0, 100.0]);
         let path = vec![Row::of_surface(seconds(0.0), square, [6.0, 0.0])];
@@ -712,7 +748,7 @@ mod tests {
         let state = show(&[keyed.clone()]).state(0, seconds(5.0)).unwrap();
         let back = of(&show(&[keyed.clone()]), What::Box, 0.0).bounds();
         assert_eq!((state.opacity, state.pos, state.size), (Some(1.0), Some([500.0, 400.0]), Some(40.0)));
-        assert_eq!(state.blur, Some([6.0, 0.0]));
+        assert_eq!((state.turn, state.blur), (Some(45.0), Some([6.0, 0.0])));
         assert!(near([state.bounds.unwrap()[0], state.bounds.unwrap()[1]], [back[0], back[1]]));
 
         // Put in a key, it changes nothing.
@@ -776,7 +812,7 @@ mod tests {
         use Change::*;
         use Layer::*;
         let mut moving = line(0.0, 4.0, "One");
-        moving.track = track(&[(1.0, [500.0, 400.0]), (2.0, [530.0, 400.0])]);
+        moving.track = track(&[(1.0, [500.0, 400.0, 0.0]), (2.0, [530.0, 400.0, 0.0])], false);
         let show = show(&[moving.clone()]);
         let [piece] = &show.pieces(30.0, seconds(20.0))[..] else { panic!() };
         let part = &piece.parts[0];
@@ -784,15 +820,14 @@ mod tests {
         assert!(near(part.steps[0].shift, [0.0; 2]) && near(part.steps[30].shift, [30.0, 0.0]));
         assert_eq!((part.steps[1].at, part.steps[30].at), (Time(1033), seconds(2.0)));
 
-        // It gets smaller for a second, and it is still before and after.
-        moving.track = None;
-        moving.surface = surface(&[(1.0, [0.0; 2], 1.0), (2.0, [0.0; 2], 0.5)], [0.0; 2]);
-        let changing = pieces(&[moving.clone()]);
-        let changes: Vec<_> = changing.iter().map(|(from, to, parts)| (*from, *to, parts[0].2, parts[0].3)).collect();
+        // It turns for a second, and it is still before and after.
+        moving.track = track(&[(1.0, [500.0, 400.0, 0.0]), (2.0, [500.0, 400.0, 45.0])], true);
+        let turning = pieces(&[moving.clone()]);
+        let changes: Vec<_> = turning.iter().map(|(from, to, parts)| (*from, *to, parts[0].2, parts[0].3)).collect();
         assert_eq!(changes, [(0.0, 1.033, Still, 1), (1.033, 2.0, Redrawn, 29), (2.0, 4.0, Still, 1)]);
 
-        // It does it so slowly that two images in a row look the same, but not the first and the last one.
-        moving.surface = surface(&[(0.0, [0.0; 2], 1.0), (4.0, [0.0; 2], 0.99)], [0.0; 2]);
+        // It turns so slowly that two images in a row look the same, but not the first and the last one.
+        moving.track = track(&[(0.0, [500.0, 400.0, 0.0]), (4.0, [500.0, 400.0, 1.0])], true);
         assert_eq!(pieces(&[moving])[0].2[0].2, Redrawn);
 
         // A shape that is alone can fade without another drawing. Two of them cannot.
@@ -816,7 +851,7 @@ mod tests {
         first.shapes = vec![rect([700.0, 800.0], [400.0, 60.0])];
         first.fade = [seconds(0.5); 2];
         let mut second = line(0.5, 1.5, "{pos 960 300}Two\nrows");
-        second.track = track(&[(0.5, [0.0, 0.0]), (1.5, [-600.0, 60.0])]);
+        second.track = track(&[(0.5, [0.0, 0.0, 0.0]), (1.5, [-600.0, 60.0, 0.0])], false);
         let mut third = line(0.0, 2.0, "{pos 1000 560}{color #ff0000}Three");
         third.surface = surface(&[(0.0, [0.0; 2], 1.0), (2.0, [100.0, 100.0], 0.8)], [3.0, 0.0]);
         let show = show(&[first, second, third]);
@@ -886,11 +921,12 @@ mod tests {
         let out = [ProblemKind::Video(Mistake::OffScreen)];
         assert_eq!(told(&line(0.0, 1.0, "One")), []);
         assert_eq!(told(&line(0.0, 1.0, "{pos 20 500}One")), out);
+        assert_eq!(told(&line(0.0, 1.0, "{pos 1900 100}{rot 0 -90}Many words")), out);
         let mut keyed = line(0.0, 1.0, "One");
         keyed.keys = vec![Key::default(), Key { at: seconds(0.5), pos: Some([960.0, 2000.0]), ..Key::default() }];
         assert_eq!(told(&keyed), out);
         let mut tracked = line(0.0, 1.0, "{pos 20 500}One");
-        tracked.track = track(&[(0.0, [0.0; 2])]);
+        tracked.track = track(&[(0.0, [0.0; 3])], false);
         assert_eq!(told(&tracked), []);
         assert_eq!(told(&line(0.0, 1.0, "倫")), [ProblemKind::MissingCharacter('倫')]);
     }

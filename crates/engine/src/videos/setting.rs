@@ -13,6 +13,7 @@ pub enum Setting {
     Box,
     Place,
     Size,
+    Angle,
     Blur,
     /// Something of a shape, by its number in the line.
     Shape(usize, Aspect),
@@ -25,17 +26,19 @@ pub enum Aspect {
     Size,
     Points,
     Width,
+    Angle,
     Opacity,
     Color,
 }
 
 impl Setting {
     /// Those of the words and of their box.
-    pub const WORDS: [Self; 5] = [Self::Opacity, Self::Box, Self::Place, Self::Size, Self::Blur];
+    pub const WORDS: [Self; 6] = [Self::Opacity, Self::Box, Self::Place, Self::Size, Self::Angle, Self::Blur];
 }
 
 impl Aspect {
-    pub const ALL: [Self; 6] = [Self::Place, Self::Size, Self::Points, Self::Width, Self::Opacity, Self::Color];
+    pub const ALL: [Self; 7] =
+        [Self::Place, Self::Size, Self::Points, Self::Width, Self::Angle, Self::Opacity, Self::Color];
 }
 
 impl Key {
@@ -45,12 +48,14 @@ impl Key {
             Setting::Box => self.bounds.is_some(),
             Setting::Place => self.pos.is_some(),
             Setting::Size => self.size.is_some(),
+            Setting::Angle => self.turn.is_some(),
             Setting::Blur => self.blur.is_some(),
             Setting::Shape(number, what) => self.shape(number).is_some_and(|shape| match what {
                 Aspect::Place => shape.at.is_some(),
                 Aspect::Size => shape.size.is_some(),
                 Aspect::Points => shape.points.is_some(),
                 Aspect::Width => shape.width.is_some(),
+                Aspect::Angle => shape.turn.is_some(),
                 Aspect::Opacity => shape.opacity.is_some(),
                 Aspect::Color => shape.color.is_some(),
             }),
@@ -80,6 +85,7 @@ impl Key {
             Setting::Box => give(&mut self.bounds, &mut to.bounds),
             Setting::Place => give(&mut self.pos, &mut to.pos),
             Setting::Size => give(&mut self.size, &mut to.size),
+            Setting::Angle => give(&mut self.turn, &mut to.turn),
             Setting::Blur => give(&mut self.blur, &mut to.blur),
             Setting::Shape(number, what) => {
                 let Some(from) = self.shapes.iter_mut().find(|shape| shape.number == number) else { return };
@@ -92,6 +98,7 @@ impl Key {
                     Aspect::Size => give(&mut from.size, &mut shape.size),
                     Aspect::Points => give(&mut from.points, &mut shape.points),
                     Aspect::Width => give(&mut from.width, &mut shape.width),
+                    Aspect::Angle => give(&mut from.turn, &mut shape.turn),
                     Aspect::Opacity => give(&mut from.opacity, &mut shape.opacity),
                     Aspect::Color => give(&mut from.color, &mut shape.color),
                 }
@@ -183,6 +190,7 @@ mod tests {
             size: Some([1.0; 2]),
             points: Some(vec![[1.0; 2]]),
             width: Some(1.0),
+            turn: Some(1.0),
             opacity: Some(1.0),
             color: Some(Color::WHITE),
             ..shape(1)
@@ -194,6 +202,7 @@ mod tests {
             bounds: Some([1.0; 4]),
             pos: Some([1.0; 2]),
             size: Some(1.0),
+            turn: Some(1.0),
             blur: Some([1.0; 2]),
             shapes: vec![all],
         }

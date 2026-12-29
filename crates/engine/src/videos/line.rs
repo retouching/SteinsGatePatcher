@@ -15,6 +15,8 @@ pub const FAR: f64 = 10_000.0;
 pub const MOST_POINTS: usize = 1000;
 /// Sizes of the letters.
 pub const SIZES: std::ops::RangeInclusive<f64> = 4.0..=600.0;
+/// Ten turns.
+pub const LARGEST_ANGLE: f64 = 3600.0;
 pub const LARGEST_BLUR: f64 = 100.0;
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -44,8 +46,10 @@ pub struct Line {
 pub struct Track {
     /// When the point is where it was when the line was written.
     pub start: Time,
-    /// The place of the point.
-    pub path: Vec<Row<2>>,
+    /// Whether the line turns with the point.
+    pub turn: bool,
+    /// The place of the point, then its angle.
+    pub path: Vec<Row<3>>,
 }
 
 /// A surface of the video that has the line on it.
@@ -80,6 +84,7 @@ pub struct Key {
     pub bounds: Option<[f64; 4]>,
     pub pos: Option<[f64; 2]>,
     pub size: Option<f64>,
+    pub turn: Option<f64>,
     pub blur: Option<[f64; 2]>,
     pub shapes: Vec<ShapeKey>,
 }
@@ -93,6 +98,7 @@ pub struct ShapeKey {
     pub size: Option<[f64; 2]>,
     pub points: Option<Vec<[f64; 2]>>,
     pub width: Option<f64>,
+    pub turn: Option<f64>,
     pub opacity: Option<f64>,
     pub color: Option<Color>,
 }
@@ -102,6 +108,8 @@ pub struct Shape {
     pub form: Form,
     pub color: Color,
     pub opacity: f64,
+    /// Around its middle.
+    pub turn: f64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -141,7 +149,7 @@ impl fmt::Display for Color {
     }
 }
 
-/// Places and sizes are kept to the hundredth.
+/// Places, sizes and angles are kept to the hundredth.
 pub fn hundredth(value: f64) -> f64 {
     // Without the sign of a zero.
     (value * 100.0).round() / 100.0 + 0.0
@@ -308,6 +316,7 @@ impl Key {
             size: one(keys_at, wanted, |key| key.shape(number)?.size),
             points: one(keys_at, wanted, |key| key.shape(number)?.points.clone()),
             width: one(keys_at, wanted, |key| key.shape(number)?.width),
+            turn: one(keys_at, wanted, |key| key.shape(number)?.turn),
             opacity: one(keys_at, wanted, |key| key.shape(number)?.opacity),
             color: one(keys_at, wanted, |key| key.shape(number)?.color),
         };
@@ -318,6 +327,7 @@ impl Key {
             bounds: one(keys_at, wanted, |key| key.bounds),
             pos: one(keys_at, wanted, |key| key.pos),
             size: one(keys_at, wanted, |key| key.size),
+            turn: one(keys_at, wanted, |key| key.turn),
             blur: one(keys_at, wanted, |key| key.blur),
             shapes: numbers.into_iter().map(shape).filter(|shape| !shape.is_empty()).collect(),
         }
@@ -340,6 +350,7 @@ impl Key {
                 key.bounds.is_some(),
                 key.pos.is_some(),
                 key.size.is_some(),
+                key.turn.is_some(),
                 key.blur.is_some(),
             ];
             let shapes = key.shapes.iter().flat_map(|shape| {
@@ -354,12 +365,13 @@ impl Key {
 
     fn tidy(&mut self) {
         let numbers = self.bounds.iter_mut().flatten().chain(self.pos.iter_mut().flatten()).chain(&mut self.size);
-        let numbers = numbers.chain(self.blur.iter_mut().flatten());
+        let numbers = numbers.chain(&mut self.turn).chain(self.blur.iter_mut().flatten());
         numbers.for_each(|value| *value = hundredth(*value));
         self.opacity = self.opacity.map(thousandth);
         for shape in &mut self.shapes {
             let numbers = shape.at.iter_mut().flatten().chain(shape.size.iter_mut().flatten());
-            let numbers = numbers.chain(shape.points.iter_mut().flatten().flatten()).chain(&mut shape.width);
+            let numbers = numbers.chain(shape.points.iter_mut().flatten().flatten());
+            let numbers = numbers.chain(&mut shape.width).chain(&mut shape.turn);
             numbers.for_each(|value| *value = hundredth(*value));
             shape.opacity = shape.opacity.map(thousandth);
         }
@@ -374,6 +386,7 @@ impl Key {
         right(self.bounds.is_none_or(is_a_box), "box")?;
         right(self.pos.into_iter().flatten().all(is_near), "pos")?;
         right(self.size.is_none_or(|size| SIZES.contains(&size)), "size")?;
+        right(self.turn.is_none_or(is_angle), "rot")?;
         right(self.blur.into_iter().flatten().all(is_blur), "blur")?;
         for (at, key) in self.shapes.iter().enumerate() {
             let is_new = self.shapes[..at].iter().all(|other| other.number != key.number);
@@ -387,9 +400,17 @@ impl Key {
 }
 
 impl ShapeKey {
-    fn has(&self) -> [bool; 6] {
-        let Self { number: _, at, size, points, width, opacity, color } = self;
-        [at.is_some(), size.is_some(), points.is_some(), width.is_some(), opacity.is_some(), color.is_some()]
+    fn has(&self) -> [bool; 7] {
+        let Self { number: _, at, size, points, width, turn, opacity, color } = self;
+        [
+            at.is_some(),
+            size.is_some(),
+            points.is_some(),
+            width.is_some(),
+            turn.is_some(),
+            opacity.is_some(),
+            color.is_some(),
+        ]
     }
 
     pub(super) fn is_empty(&self) -> bool {
@@ -415,6 +436,7 @@ impl ShapeKey {
                 [(is_other, "points"), (self.at.is_some() || self.size.is_some() || self.width.is_some(), "at")]
             }
         };
+        shape.turn = self.turn.unwrap_or(shape.turn);
         shape.opacity = self.opacity.unwrap_or(shape.opacity);
         shape.color = self.color.unwrap_or(shape.color);
         wrong.into_iter().find(|(is_wrong, _)| *is_wrong).map_or(Ok(()), |(_, key)| Err(Mistake::BadValue(key)))
@@ -423,10 +445,10 @@ impl ShapeKey {
 
 impl Shape {
     pub fn new(form: Form, color: Color) -> Self {
-        Self { form, color, opacity: 1.0 }
+        Self { form, color, opacity: 1.0, turn: 0.0 }
     }
 
-    /// Left, top, right and bottom.
+    /// Left, top, right and bottom, before it turns.
     pub fn bounds(&self) -> [f64; 4] {
         let around = |points: &[[f64; 2]], by: f64| {
             let [left, top, right, bottom] = bounds(points);
@@ -451,7 +473,7 @@ impl Shape {
             }
             Form::Polygon { points } => round(points.as_flattened_mut()),
         }
-        self.opacity = thousandth(self.opacity);
+        (self.opacity, self.turn) = (thousandth(self.opacity), hundredth(self.turn));
     }
 
     fn check(&self) -> Result<(), Mistake> {
@@ -463,8 +485,8 @@ impl Shape {
             Form::Pen { points, width } => [(!are_points(points, 1), "points"), (!is_a_size(*width), "width")],
             Form::Polygon { points } => [(!are_points(points, 3), "points"), (false, "")],
         };
-        let opacity = (!is_opacity(self.opacity), "opacity");
-        let wrong = wrong.into_iter().chain([opacity]).find(|(is_wrong, _)| *is_wrong);
+        let others = [(!is_opacity(self.opacity), "opacity"), (!is_angle(self.turn), "turn")];
+        let wrong = wrong.into_iter().chain(others).find(|(is_wrong, _)| *is_wrong);
         wrong.map_or(Ok(()), |(_, key)| Err(Mistake::BadValue(key)))
     }
 }
@@ -477,6 +499,10 @@ fn is_near(value: f64) -> bool {
 
 fn is_opacity(value: f64) -> bool {
     (0.0..=1.0).contains(&value)
+}
+
+pub fn is_angle(value: f64) -> bool {
+    value.abs() <= LARGEST_ANGLE
 }
 
 fn is_blur(value: f64) -> bool {
@@ -515,6 +541,21 @@ impl Line {
         self.text = Words::with_tag(&self.text, "pos", tag);
     }
 
+    /// The angle of the words when the line starts, and when it ends.
+    pub fn turn(&self) -> [f64; 2] {
+        Words::read(&self.text).0.turn.unwrap_or_default()
+    }
+
+    /// Changes `{rot}`, or takes it away when the words are straight.
+    pub fn set_turn(&mut self, turn: [f64; 2]) {
+        let tag = match turn.map(hundredth) {
+            [0.0, 0.0] => None,
+            [first, last] if first == last => Some(format!("{{rot {first}}}")),
+            [first, last] => Some(format!("{{rot {first} {last}}}")),
+        };
+        self.text = Words::with_tag(&self.text, "rot", tag);
+    }
+
     /// Takes a shape away, with what the keys say of it.
     pub fn remove_shape(&mut self, number: usize) -> Shape {
         for key in &mut self.keys {
@@ -535,6 +576,7 @@ impl Line {
             size: Key::value(keys, at, |key| of(key)?.size),
             points: Key::value(keys, at, |key| of(key)?.points),
             width: Key::value(keys, at, |key| of(key)?.width),
+            turn: Key::value(keys, at, |key| of(key)?.turn),
             opacity: Key::value(keys, at, |key| of(key)?.opacity),
             color: Key::value(keys, at, |key| of(key)?.color),
         };
@@ -660,6 +702,12 @@ impl Line {
         let share = share(self.from, self.to, at);
         let [mut first, mut second] = Words::cut(&self.text, share).map(|text| Self { text, ..self.clone() });
         (first.to, second.from) = (at, at);
+        let [start, end] = self.turn();
+        if start != end {
+            let middle = start.mix(&end, share);
+            first.set_turn([start, middle]);
+            second.set_turn([middle, end]);
+        }
         (first.fade[1], second.fade[0]) = (Time::default(), Time::default());
 
         (first.keys, second.keys) = (self.keys_before(at), self.keys_from(at));
@@ -762,10 +810,11 @@ mod tests {
             let size = check(&|line| line.shapes[0].form = Form::Oval { at: [0.0; 2], size: [1.0, wrong] });
             assert_eq!(size, ("draw", 0, Mistake::BadValue("size")));
             assert_eq!(check(&|line| line.shapes[0].opacity = wrong), ("draw", 0, Mistake::BadValue("opacity")));
+            assert_eq!(check(&|line| line.shapes[0].turn = wrong), ("draw", 0, Mistake::BadValue("turn")));
             let pos =
                 check(&|line| line.keys = vec![Key { at: seconds(2.0), pos: Some([wrong; 2]), ..Key::default() }]);
             assert_eq!(pos, ("key", 0, Mistake::BadValue("pos")));
-            let path = vec![Row { at: seconds(1.0), values: [wrong, 0.0] }];
+            let path = vec![Row { at: seconds(1.0), values: [wrong, 0.0, 0.0] }];
             let track = check(&|line| line.track = Some(Track { path: path.clone(), ..Track::default() }));
             assert_eq!(track, ("track", 0, Mistake::BadValue("path")));
         }
@@ -778,7 +827,7 @@ mod tests {
             assert_eq!(form, ("draw", 0, Mistake::BadValue("points")));
         }
 
-        let track = || Some(Track { path: vec![Row { at: seconds(1.0), values: [0.0; 2] }], ..Track::default() });
+        let track = || Some(Track { path: vec![Row { at: seconds(1.0), values: [0.0; 3] }], ..Track::default() });
         let still = || Some(surface([[0.0, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 100.0]]));
         assert_eq!(check(&|line| (line.track, line.surface) = (track(), still())), ("surface", 0, Mistake::TwoPaths));
         assert_eq!(check(&|line| line.track = Some(Track::default())), ("track", 0, Mistake::Missing("path")));
@@ -788,7 +837,7 @@ mod tests {
         assert_eq!(check(&|line| line.surface = Some(turned_over.clone())), ("surface", 0, Mistake::BadSurface));
         let twice = check(&|line| {
             line.track = track();
-            line.track.as_mut().unwrap().path.push(Row { at: seconds(1.0), values: [1.0; 2] });
+            line.track.as_mut().unwrap().path.push(Row { at: seconds(1.0), values: [1.0; 3] });
         });
         assert_eq!(twice, ("track", 0, Mistake::Disorder("path")));
 
@@ -826,7 +875,7 @@ mod tests {
             Some(60.0),
             "a value that is alone is always there"
         );
-        assert_eq!(Key::value(&keys, seconds(1.0), |key| key.blur), None);
+        assert_eq!(Key::value(&keys, seconds(1.0), |key| key.turn), None);
 
         let mut line = Line { shapes: vec![rect()], ..line("") };
         let shape = |at: f64, x: f64, color: Color| Key {
@@ -860,12 +909,16 @@ mod tests {
     }
 
     #[test]
-    fn a_place_is_a_tag() {
+    fn places_and_angles_are_tags() {
         let mut line = line("{b}a");
-        assert_eq!(line.pos(), None);
+        assert_eq!((line.pos(), line.turn()), (None, [0.0; 2]));
         line.set_pos(Some([960.0, 200.456]));
-        assert_eq!((line.pos(), line.text.as_str()), (Some([960.0, 200.46]), "{pos 960 200.46}{b}a"));
+        line.set_turn([-20.0, 40.5]);
+        assert_eq!((line.pos(), line.turn()), (Some([960.0, 200.46]), [-20.0, 40.5]));
+        line.set_turn([12.0; 2]);
+        assert_eq!(line.text, "{rot 12}{pos 960 200.46}{b}a");
         line.set_pos(None);
+        line.set_turn([0.0; 2]);
         assert_eq!(line.text, "{b}a");
     }
 
@@ -875,16 +928,15 @@ mod tests {
             fade: [seconds(0.5), seconds(0.25)],
             shapes: vec![rect()],
             only: vec![Edition::Japanese],
-            ..line("{pos 1 2}{b}un deux trois quatre")
+            ..line("{rot 0 40}{b}un deux trois quatre")
         };
         let [first, second] = whole.cut(seconds(2.0)).unwrap();
         assert_eq!([(first.from, first.to), (second.from, second.to)], {
             [(seconds(1.0), seconds(2.0)), (seconds(2.0), seconds(5.0))]
         });
-        assert_eq!(
-            [first.text.as_str(), second.text.as_str()],
-            ["{pos 1 2}{b}un deux{/b}", "{pos 1 2}{b}trois quatre"]
-        );
+        assert_eq!((first.text.as_str(), second.text.as_str()), {
+            ("{rot 0 10}{b}un deux{/b}", "{rot 10 40}{b}trois quatre")
+        });
         assert_eq!([first.fade, second.fade], [[seconds(0.5), Time::default()], [Time::default(), seconds(0.25)]]);
         assert!([&first, &second].iter().all(|line| line.shapes == whole.shapes && line.only == whole.only));
         for at in [0.5, 1.0, 5.0, 6.0] {

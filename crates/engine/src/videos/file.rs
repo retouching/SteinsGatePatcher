@@ -454,14 +454,14 @@ impl Reader<'_> {
             "rect" | "oval" => {
                 let (at, size) = (self.needed(table, value, "at")?, self.needed(table, value, "size")?);
                 let (at, size) = (self.numbers(at, "at")?, self.numbers(size, "size")?);
-                self.only_has(table, &["shape", "at", "size", "color", "opacity"]);
+                self.only_has(table, &["shape", "at", "size", "color", "opacity", "turn"]);
                 if kind == "rect" { Form::Rect { at, size } } else { Form::Oval { at, size } }
             }
             "pen" | "polygon" => {
                 let points = self.needed(table, value, "points")?;
                 let points = self.points(points, "points")?;
                 let width = if kind == "pen" { "width" } else { "points" };
-                self.only_has(table, &["shape", "points", width, "color", "opacity"]);
+                self.only_has(table, &["shape", "points", width, "color", "opacity", "turn"]);
                 if kind == "pen" {
                     let width = self.needed(table, value, "width")?;
                     Form::Pen { points, width: self.number(width, "width")? }
@@ -479,15 +479,22 @@ impl Reader<'_> {
         if let Some(opacity) = table.get("opacity") {
             shape.opacity = self.number(opacity, "opacity")?;
         }
+        if let Some(turn) = table.get("turn") {
+            shape.turn = self.number(turn, "turn")?;
+        }
         Some(shape)
     }
 
     fn track(&mut self, value: &Known) -> Option<Track> {
         let table = self.table(value, "track")?;
-        self.only_has(table, &["start", "path"]);
+        self.only_has(table, &["start", "turn", "path"]);
         let start = self.needed(table, value, "start")?;
         let path = self.needed(table, value, "path")?;
-        Some(Track { start: self.time(start, "start").unwrap_or_default(), path: self.path(path, "path", 2) })
+        Some(Track {
+            start: self.time(start, "start").unwrap_or_default(),
+            turn: table.get("turn").and_then(|turn| self.flag(turn, "turn")).unwrap_or_default(),
+            path: self.path(path, "path", 2),
+        })
     }
 
     fn surface(&mut self, value: &Known) -> Option<Surface> {
@@ -516,6 +523,7 @@ impl Reader<'_> {
                 "box" => key.bounds = self.numbers(value, "box"),
                 "pos" => key.pos = self.numbers(value, "pos"),
                 "size" => key.size = self.number(value, "size"),
+                "rot" => key.turn = self.number(value, "rot"),
                 "blur" => {
                     let both = number(value).map(|blur| [blur; 2]);
                     key.blur = both.or_else(|| self.numbers(value, "blur"));
@@ -542,6 +550,7 @@ impl Reader<'_> {
                 "size" => key.size = self.numbers(value, "size"),
                 "points" => key.points = self.points(value, "points"),
                 "width" => key.width = self.number(value, "width"),
+                "turn" => key.turn = self.number(value, "turn"),
                 "opacity" => key.opacity = self.number(value, "opacity"),
                 "color" => key.color = self.color(value, "color"),
                 _ => self.unknown(name),

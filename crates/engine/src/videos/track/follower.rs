@@ -22,6 +22,8 @@ const LIKE_ENOUGH: f64 = 0.7;
 #[derive(Debug, Clone, Copy)]
 pub struct Place {
     pub corners: Corners,
+    /// How much it turned since the first image, clockwise. It can be more than a turn.
+    pub angle: f64,
     /// In pixels of the first image.
     pub blur: Point,
     /// From 0 to 1.
@@ -65,7 +67,7 @@ impl Follower {
             spare: None,
             before: [at; 2],
             blur: [0.0; 2],
-            told: Place { corners: at, blur: [0.0; 2], likeness: 1.0 },
+            told: Place { corners: at, angle: 0.0, blur: [0.0; 2], likeness: 1.0 },
             lost: 0,
         })
     }
@@ -137,6 +139,7 @@ impl Follower {
         let moved = |(a, b): (&Point, &Point)| (a[0] - b[0]).hypot(a[1] - b[1]) > 0.45;
         if found.corners.iter().zip(&self.told.corners).any(moved) {
             self.told.corners = found.corners;
+            self.told.angle += turn(angle(&self.first) + self.told.angle, angle(&found.corners));
         }
         self.told.blur = [0, 1].map(|axis| (found.blur[axis] * self.scale).hypot(self.base[axis]));
         self.told.likeness = found.likeness;

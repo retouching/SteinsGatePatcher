@@ -135,18 +135,11 @@ fn angle([a, b, ..]: &[[f64; 2]; 4]) -> f64 {
     (b[1] - a[1]).atan2(b[0] - a[0]).to_degrees()
 }
 
-/// Turns something around a place, clockwise, in degrees.
-fn turned(angle: f64, [x, y]: [f64; 2]) -> Plane {
-    let (sin, cos) = angle.to_radians().sin_cos();
-    let turn = Plane([cos, -sin, 0.0, sin, cos, 0.0, 0.0, 0.0, 1.0]);
-    Plane::shifted([-x, -y]).then(turn).then(Plane::shifted([x, y]))
-}
-
 /// Turns, enlarges, leans and moves the surface around its middle.
 fn moved(turn: f64, size: f64, lean: f64, by: [f64; 2]) -> Plane {
     let [x, y] = [964.5, 469.5];
     let lean = Plane([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, lean, lean * 0.6, 1.0]);
-    let around = Plane::shifted([-x, -y]).then(Plane::scaled([size; 2])).then(turned(turn, [0.0; 2])).then(lean);
+    let around = Plane::shifted([-x, -y]).then(Plane::scaled([size; 2])).then(Plane::turned(turn, [0.0; 2])).then(lean);
     around.then(Plane::shifted([x + by[0], y + by[1]]))
 }
 
@@ -255,7 +248,8 @@ fn follows_a_blurred_surface() {
 }
 
 #[test]
-fn follows_a_point_of_something_that_turns() {
+fn follows_a_point_that_turns() {
+    // More than half a turn: the angle goes on.
     let mut scene = Scene::new(30, |t| moved(230.0 * t, 1.0, 0.0, [60.0 * t, -40.0 * t]));
     let point = [1010.0, 560.0];
     let place = |t: f64| moved(230.0 * t, 1.0, 0.0, [60.0 * t, -40.0 * t]).place(point).unwrap();
@@ -264,8 +258,9 @@ fn follows_a_point_of_something_that_turns() {
     assert_eq!(found.path.len(), 30);
     for (number, row) in found.path.iter().enumerate() {
         let t = scene.moment(number as u32);
-        let far = gap(&row.values, &place(t));
-        assert!(far < 1.2, "{number}: {far:.2} pixels");
+        let ([x, y, angle], [real_x, real_y]) = (row.values, place(t));
+        let (far, turned) = ((x - real_x).hypot(y - real_y), angle - 230.0 * (t - start));
+        assert!(far < 1.2 && turned.abs() < 0.3, "{number}: {far:.2} pixels, {turned:.2} degrees");
     }
 }
 
@@ -502,14 +497,17 @@ fn followed<const N: usize>(start: u32, rows: &[(u32, [f64; N])], sides: [bool; 
 
 #[test]
 fn a_point_can_be_searched_again_from_an_image() {
-    let mut track = Track::default();
-    let rows = [(0, [0.0, 5.0]), (10, [10.0, 5.0]), (20, [20.0, 5.0]), (30, [90.0, 9.0])];
+    let mut track = Track { turn: true, ..Track::default() };
+    let rows = [(0, [0.0, 5.0, -10.0]), (10, [10.0, 5.0, 0.0]), (20, [20.0, 5.0, 40.0]), (30, [90.0, 9.0, 0.0])];
     track.renew(&followed(10, &rows, [true; 2]));
     assert_eq!((track.start, times(&track.path)), (Time::of_image(10, RATE), vec![0, 10, 20, 30]));
-    track.renew(&followed(20, &[(20, [21.0, 5.0]), (25, [25.0, 5.0])], [false, true]));
+    track.renew(&followed(20, &[(20, [21.0, 5.0, 0.0]), (25, [25.0, 5.0, 3.0])], [false, true]));
     assert_eq!(times(&track.path), [0, 10, 20, 25]);
-    assert_eq!(track.path[2..].iter().map(|row| row.values).collect::<Vec<_>>(), [[21.0, 5.0], [25.0, 5.0]]);
-    assert_eq!(track.start, Time::of_image(10, RATE), "the line stays where it was written");
+    assert_eq!(
+        track.path[2..].iter().map(|row| row.values).collect::<Vec<_>>(),
+        [[21.0, 5.0, 40.0], [25.0, 5.0, 43.0]]
+    );
+    assert_eq!((track.start, track.turn), (Time::of_image(10, RATE), true), "the line stays where it was written");
 }
 
 #[test]
@@ -556,7 +554,7 @@ fn the_corners_can_be_changed_where_the_line_was_written() {
     let seconds = |seconds: f64| Time::new(seconds).unwrap();
     let from = corners([100.0, 100.0, 300.0, 200.0]);
     let planes = [(1.0, 0.0), (2.0, 20.0), (3.0, 45.0)]
-        .map(|(at, angle)| (at, turned(angle, [50.0, 60.0]).then(Plane::shifted([angle, 0.0]))));
+        .map(|(at, angle)| (at, Plane::turned(angle, [50.0, 60.0]).then(Plane::shifted([angle, 0.0]))));
     let places = |plane: &Plane, from: &[[f64; 2]; 4]| plane.places(from).unwrap().try_into().unwrap();
     let path = planes.iter().map(|(at, plane)| Row::of_surface(seconds(*at), places(plane, &from), [2.0, 0.0]));
     let mut surface = Surface { start: seconds(1.0), path: path.collect(), ..Surface::default() };
@@ -565,7 +563,7 @@ fn the_corners_can_be_changed_where_the_line_was_written() {
     assert!(!surface.accepts(&[to[1], to[0], to[3], to[2]]), "it would show its other side");
     let is_like =
         |surface: &Surface, at: f64, plane: &Plane| farthest(&surface.at(seconds(at)).0, &places(plane, &to)) < 1e-6;
-    let (mut corrected, by_hand) = (surface.clone(), turned(90.0, [0.0; 2]));
+    let (mut corrected, by_hand) = (surface.clone(), Plane::turned(90.0, [0.0; 2]));
     surface.place(to);
     assert!(planes.iter().all(|(at, plane)| is_like(&surface, *at, plane)));
     assert_eq!(surface.at(seconds(2.0)).1, [2.0, 0.0]);
