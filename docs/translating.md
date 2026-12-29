@@ -71,7 +71,7 @@ To draw a picture yourself, choose it there and click **Save as a PNG**. Draw yo
 3. Drag the ends of the line along the sound. They stop at the images, at the other lines, and where a sound starts.
 4. Click **Next**, or press Enter, for the line after.
 
-**Style** changes the size, the colors, the outline, the background, the opacity, the blur and the fades. The dropper takes a color in the video. **Place** puts the text in one of nine places of the screen and turns it. You can also drag the text on the video, turn it with the handle above it, and drag the edges of its background.
+**Style** changes the size, the colors, the outline, the background, the opacity, the blur and the fades. The dropper takes a color in the video. **Place** puts the text in one of nine places of the screen and turns it. You can also drag the text on the video, turn it with the handle above it, and drag the edges of its background. Press Escape while you drag something to put it back.
 
 Click **Images** next to the times to count in images. The end is then the last image where the line shows.
 
@@ -100,6 +100,8 @@ Some videos have words on a phone or a paper, which can move. Your line can cove
 **Track a point** is for something small, such as a corner or a letter. For a surface that moves in a straight line, skip **Track**: put the corners on two images, and the program goes from one to the other.
 
 To place a corner well, make the video larger with Ctrl + wheel, then drag it with the middle button of the mouse.
+
+Without a mouse, **Frame in the middle** puts a frame on the screen, and **Corners** has the numbers of each corner. For a shape, **Add in the middle** is in its **⋯** menu, and the arrows move it. Only **Track a point** needs the mouse.
 
 The ◇ next to a setting is for what changes during the line. It keeps the value of this image, and the setting goes little by little from one ◆ to the next. Drag them along the sound to move them.
 

@@ -25,7 +25,7 @@ The window is tested with egui_kittest: `Bench` opens it on the small game, find
 | `files` | A file, its draft and the game when their texts are not the same |
 | `studio` | The studio when a folder moves, a disk refuses, or someone else writes |
 | `drawings` | The drawings that replace a picture of the game, none of which is ever lost |
-| `videos` | The page of the videos: playback, lines, style, place, what is dragged on the picture, and files that change outside. `videos/sound` drags the lines along the sound, `videos/draw`, `videos/follow`, `videos/keys` and `videos/zoom` use the tools. `videos/settings` fails when a setting of the engine has no control in the page |
+| `videos` | The page of the videos: playback, lines, style, place, what is dragged on the picture, and files that change outside. `videos/sound` drags the lines along the sound, `videos/draw`, `videos/follow`, `videos/keys` and `videos/zoom` use the tools. In `videos/gestures`, someone does one thing in the middle of another; in `videos/agents`, the files change meanwhile; in `videos/limits`, lines and numbers go as far as they can. `videos/settings` fails when a setting of the engine has no control in the page |
 | `buttons` | One look for all the buttons, on each page, in each dialog, in both languages and in narrow windows |
 | `sizes` | Words that are whole and that nothing covers, from the smallest window to a large screen |
 | `keyboard` | Tab, the arrows, Escape and the menus, without a mouse |

@@ -278,6 +278,9 @@ The bright orange belongs to the tubes, the bars, what is translated or installe
 | `worker` | A thread that does what it was asked last |
 
 - Every change goes through `Studio::change_lines`, with what it is about: those that follow each other about the same thing are undone together. The ends of a line that someone moves go to the start of an image
+- `Reel::change` tells which lines are not the same (`Changed`), and only those are checked again. A video can have hundreds of lines, and the mouse changes one of them at each picture of the window
+- `Reel::take_back` undoes what the mouse has done since it took something: Escape. `Videos::let_go` makes the page forget what the mouse holds
+- When a file changes outside, `Reel::refresh` looks for the line that is open among the new ones (`Refreshed`). A gesture stops only if that line has another number or is gone
 - A line changes its text with `Line::set_look`, `set_pos` and the others, which write the tags. `videos/settings` in the tests has the control of each setting: a new one needs its own
 - A setting changes for the whole line until it has a key at an image. Then it changes at the image that shows, and gets a key there. `Studio::give` decides it for the panels, the mouse and the arrows alike
 - `Videos::mode` is the tool that someone uses, for one line: another line closes it. While one is there, the picture has the keyboard when nothing else does
