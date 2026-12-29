@@ -19,6 +19,7 @@ mod launcher;
 mod letters;
 mod markup;
 mod menus;
+mod movies;
 mod mpk;
 mod patch;
 mod pictures;
@@ -48,6 +49,7 @@ pub use launcher::{
     launcher_word, official_texts,
 };
 pub use menus::MenuKind;
+pub use movies::{Movie, Quality};
 pub use po::Mistake;
 pub use progress::Progress;
 pub use project::{Document, Kept, Line, Menu, Original, Picture, Place, Project, Spot, find_words};

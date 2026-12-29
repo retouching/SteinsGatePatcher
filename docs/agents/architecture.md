@@ -32,6 +32,7 @@
 | `menus` | The screens outside of the scenes: which pictures and which texts they show, and where. One submodule for each part of the game |
 | `videos` | The lines that a translation adds to the videos: their files, what is wrong in them, and what shows at each moment |
 | `bink` | Reads a video: its pictures (`Film`), its sound (`Sound`). See [Videos](#videos) |
+| `movies` | The videos of the game and their files |
 | `report`, `progress` | What the window shows after and during the work |
 
 An installation goes through `Patch::prepare` (read the translation, check it, plan the letters), then writes the archives. `check` stops after the first part. `check_whole`, for the agents, also reads the pictures to their end: only their first bytes are known otherwise, except those of the captions.
@@ -131,6 +132,8 @@ The four pixels around a drawing have its color without any opacity. The game mi
 | `film` | One picture after the other, or one alone, or a thumbnail |
 | `sound`, `samples` | The packets of the sound, and all of them in memory |
 | `maker` | Small videos for the tests |
+
+`movies` has the list of `Game.exe`, since the scripts call a video by its place in it, from 0. `imv049` is in the list, but no version of the game has its file. Each video has two files, for a screen of 720 or 1080 lines (`Quality`). They can differ by a picture, so what goes with a video is placed by its time, not by the number of a picture. The case of their names changes with the language of the game. When one of the two is missing, the other one is read.
 
 `decoder`, `picture`, `plain`, `file`, `sound` and `tables` come from binkr, by another author: they keep their notice and the GPL 3, which goes with the AGPL of the program.
 

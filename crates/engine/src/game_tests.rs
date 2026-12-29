@@ -27,7 +27,7 @@ use crate::testing::{Folder, strings, translation};
 use crate::translation::Files;
 use crate::{Game, Info, Progress, State};
 
-fn the_game() -> Game {
+pub(crate) fn the_game() -> Game {
     match std::env::var_os("STEINSGATE_DIR") {
         Some(folder) => Game::open(folder.as_ref()).unwrap(),
         None => Game::find().expect("the game is not installed"),
@@ -663,3 +663,18 @@ const FRENCH: [(&str, &str); 60] = [
     ("SYSTEM MENU", "MENU SYSTÈME"),
     ("Voice Only", "Voix seule"),
 ];
+
+#[test]
+#[ignore = "needs the game"]
+fn the_list_of_the_videos_is_the_one_of_the_program() {
+    let program = std::fs::read(the_game().root().join("Game.exe")).unwrap();
+    // Each name is alone between two zeros.
+    let mut names: Vec<_> = program
+        .split(|&byte| byte == 0)
+        .filter_map(|text| std::str::from_utf8(text).ok()?.strip_suffix(".bk2"))
+        .filter(|name| name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_'))
+        .map(str::to_ascii_lowercase)
+        .collect();
+    names.dedup();
+    assert_eq!(names, crate::movies::NAMES);
+}

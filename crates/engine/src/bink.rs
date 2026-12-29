@@ -6,6 +6,8 @@
 mod decoder;
 mod file;
 mod film;
+#[cfg(test)]
+mod game_tests;
 #[cfg(any(test, feature = "testing"))]
 pub(crate) mod maker;
 mod picture;
