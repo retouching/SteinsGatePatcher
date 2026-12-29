@@ -129,6 +129,12 @@ impl Reel {
         self.last = None;
     }
 
+    /// Opens one of the lines that change together.
+    pub fn open(&mut self, line: usize) {
+        self.current = Some(line);
+        self.last = None;
+    }
+
     /// Adds a line to those that change together, or takes it away. One of them is always open.
     pub fn choose_too(&mut self, line: usize) {
         if self.chosen.len() > 1 && self.chosen.remove(&line) {
@@ -257,6 +263,11 @@ impl Reel {
         let Some(facts) = self.facts else { return at };
         let image = (at.seconds() * facts.rate).round() as u32;
         Time::of_image(image.min(facts.count), facts.rate)
+    }
+
+    /// When the image that shows at a moment starts.
+    pub fn start_of_the_image(&self, at: Time) -> Time {
+        self.facts.map_or(at, |facts| Time::of_image(at.image(facts.rate), facts.rate))
     }
 
     /// How long the shortest line shows.

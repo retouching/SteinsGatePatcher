@@ -26,9 +26,14 @@ impl View<'_> {
         self.studio.videos.open(ui.ctx());
         let note = self.note();
         widgets::announce(ui, "about the video", note.unwrap_or_default(), false);
-        let lines = if self.studio.is_large { 0.0 } else { line::height(ui) + GAP };
-        let (page, area) = (area, area.with_max_y(area.bottom() - lines));
+        let is_large = self.studio.is_large;
+        let lines = if is_large { 0.0 } else { line::height(area.height()) + GAP };
         let under = button::HEIGHT + GAP + if note.is_some() { NOTE } else { 0.0 };
+        let room = area.height() - lines - under;
+        let sound = if is_large { 0.0 } else { self.height_of_the_sound(area.width(), room - GAP) };
+        let (page, area) = (area, area.with_max_y(area.bottom() - lines));
+        let (area, sound) = area.split_top_bottom_at_y((area.bottom() - sound).round());
+        let area = if sound.height() > 0.0 { area.with_max_y(area.bottom() - GAP) } else { area };
         let screen = area.with_max_y((area.bottom() - under).round());
         self.film(ui, screen);
         self.news(ui, screen);
@@ -40,8 +45,13 @@ impl View<'_> {
         }
         let bar = area.with_min_y(area.bottom() - button::HEIGHT);
         within(ui, bar, |ui| self.playback(ui, bar));
-        if !self.studio.is_large {
-            let lines = page.with_min_y(area.bottom() + GAP);
+        self.studio.videos.timeline.is_there = sound.height() > 0.0;
+        if sound.height() > 0.0 {
+            within(ui, sound, |ui| self.sound(ui, sound));
+        }
+        if !is_large {
+            self.menu_of_the_lines(ui);
+            let lines = page.with_min_y(sound.bottom() + GAP);
             within(ui, lines, |ui| self.line_page(ui, lines));
         }
         self.messages(ui, screen.shrink(BEZEL + GAP));

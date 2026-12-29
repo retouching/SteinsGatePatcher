@@ -143,7 +143,6 @@ impl View<'_> {
             self.click_a_line(ui, line, row.secondary_clicked());
         }
         self.studio.videos.wants_text |= entered;
-        self.menu_of_the_lines(ui);
     }
 
     /// A click on a line, in the list or along the sound. With the other button of the mouse, its menu opens there.
@@ -164,8 +163,8 @@ impl View<'_> {
         }
     }
 
-    /// The menu that a click on a line has opened.
-    fn menu_of_the_lines(&mut self, ui: &Ui) {
+    /// The menu that a click on a line has opened. To call after all that can open it: one that nobody shows closes.
+    pub(super) fn menu_of_the_lines(&mut self, ui: &Ui) {
         let place = ui.data(|data| data.get_temp::<Pos2>(menu_id())).unwrap_or_default();
         let mut wants_versions = false;
         let name = self.t.line_actions();

@@ -32,6 +32,12 @@ pub struct Pictures {
     shared: Arc<Shared>,
 }
 
+/// The pictures that are kept on the way, for someone who draws others apart from those that play.
+#[derive(Clone)]
+pub struct Shelf {
+    shared: Arc<Shared>,
+}
+
 struct Shared {
     header: Header,
     /// A picture is kept every so many ones.
@@ -98,6 +104,10 @@ impl Pictures {
         board.last.clone()
     }
 
+    pub fn shelf(&self) -> Shelf {
+        Shelf { shared: self.shared.clone() }
+    }
+
     /// How many pictures the first reading has seen.
     pub fn explored(&self) -> usize {
         self.shared.explored.load(Ordering::Relaxed)
@@ -106,6 +116,24 @@ impl Pictures {
     /// Why there are no other pictures: the file cannot be read any more.
     pub fn failure(&self) -> Option<Arc<Error>> {
         self.shared.board().failure.clone()
+    }
+}
+
+impl Shelf {
+    /// Takes a film to a picture by the shortest way. It stops on the way when nobody needs this picture any more, and
+    /// says whether it got there.
+    pub fn reach(&self, film: &mut Film, number: usize, is_wanted: impl Fn() -> bool) -> Result<bool> {
+        loop {
+            // The first reading may have gone further meanwhile.
+            let left = film.approach(number, self.shared.nearest(number));
+            if left == 0 {
+                return Ok(true);
+            }
+            if !is_wanted() {
+                return Ok(false);
+            }
+            film.advance()?;
+        }
     }
 }
 
@@ -131,6 +159,11 @@ impl Shared {
         if let Some(number) = still.number().filter(|number| number.is_multiple_of(self.every)) {
             self.kept[number / self.every].get_or_init(|| still.clone());
         }
+    }
+
+    /// The last picture that was kept before another one, or this one.
+    fn nearest(&self, number: usize) -> Option<&Still> {
+        self.kept[..=number / self.every].iter().rev().find_map(OnceLock::get)
     }
 
     /// Reads the whole video once.
@@ -203,8 +236,7 @@ impl Shared {
     fn reach(&self, film: &mut Film, number: usize) -> Result<bool> {
         loop {
             // The other thread may have gone further meanwhile.
-            let kept = self.kept[..=number / self.every].iter().rev().find_map(OnceLock::get);
-            let left = film.approach(number, kept);
+            let left = film.approach(number, self.nearest(number));
             if left == 0 {
                 return Ok(true);
             }

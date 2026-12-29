@@ -5,7 +5,7 @@ use std::ops::Range;
 use eframe::egui::text::{CCursor, CCursorRange, LayoutJob, TextFormat};
 use eframe::egui::{
     Area, Color32, Frame, Id, InputState, Key, KeyboardShortcut, Label, Margin, Modifiers, Order, Popup, Rect,
-    RectAlign, RichText, TextBuffer, TextEdit, Ui, vec2,
+    RectAlign, RichText, TextBuffer, TextEdit, Ui, pos2, vec2,
 };
 use sgp_engine::videos::{Line, Time};
 use sgp_engine::{Edition, ProblemKind, videos::Mistake};
@@ -23,7 +23,7 @@ use crate::widgets::{self, Icon, within, within_color};
 
 /// Between two lines of what is under the video.
 const GAP: f32 = 6.0;
-/// Height of the text, and the same in a low window.
+/// Height of the text, and the same in a low page.
 const TEXTS: [f32; 2] = [72.0, 56.0];
 /// Width of a moment, and of the arrow between two of them.
 const MOMENT: f32 = 74.0;
@@ -32,9 +32,11 @@ const ARROW: f32 = 16.0;
 const APART: f32 = 14.0;
 const NEW_LINE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter);
 
-/// Room for what is under the video and its sound.
-pub(super) fn height(ui: &Ui) -> f32 {
-    2.0 * (button::HEIGHT + GAP) + TEXTS[usize::from(is_low(ui))]
+/// Room for what is under the video and its sound, in a page of this height.
+pub(super) fn height(page: f32) -> f32 {
+    /// Under this height, a part of the text gives its place to the sound.
+    const LOW: f32 = 700.0;
+    2.0 * (button::HEIGHT + GAP) + TEXTS[usize::from(page < LOW)]
 }
 
 impl View<'_> {
@@ -52,6 +54,12 @@ impl View<'_> {
         }
         let Some(number) = reel.current() else {
             self.studio.videos.wants_text = false;
+            if self.studio.videos.timeline.is_there {
+                let words = theme::small(t.write_along_the_sound());
+                let place =
+                    pos2(area.center().x - widgets::width_of(ui, words.clone()) / 2.0, area.top() + APART * 2.0);
+                widgets::line_of(ui, words, place, area.width());
+            }
             return;
         };
         let (header, rest) = area.split_top_bottom_at_y(area.top() + button::HEIGHT);
@@ -97,7 +105,7 @@ impl View<'_> {
         if self.studio.videos.current().facts.is_some() {
             let place = left.take(choice);
             if let Some(unit) = at(ui, place, "unit", |ui| widgets::choice(ui, place, t.count_in(), unit, &units)) {
-                self.studio.videos.unit = unit;
+                self.studio.videos.count_in(unit);
             }
         }
         left.0.min.x += APART - GAP;

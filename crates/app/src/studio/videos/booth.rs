@@ -1,6 +1,8 @@
 //! The video that is open: what plays it, and what is drawn over it.
 
+use std::ops::Range;
 use std::sync::Arc;
+use std::time::Duration;
 
 use eframe::egui::{ColorImage, Context, TextureHandle, TextureId, TextureOptions};
 use sgp_engine::videos::{Line, Time};
@@ -8,7 +10,9 @@ use sgp_engine::{Error, Movie, Quality, Result};
 
 use super::overlay::Overlay;
 use super::scout::Facts;
-use crate::card::Cards;
+use super::sound::Trace;
+use super::strip::Strip;
+use crate::card::{Cards, Silence};
 use crate::player::Player;
 
 pub struct Booth {
@@ -22,6 +26,10 @@ pub struct Booth {
     /// A picture could not be read whole.
     pub is_damaged: bool,
     pub overlay: Overlay,
+    /// Nothing until the sound shows.
+    pub trace: Option<Trace>,
+    /// Nothing until someone looks at the images one by one.
+    pub strip: Option<Strip>,
 }
 
 impl Booth {
@@ -29,7 +37,17 @@ impl Booth {
         let waking = ctx.clone();
         let player = Player::open(movie.path(Quality::Standard)?, cards, move || waking.request_repaint())?;
         let facts = Facts::of(player.header());
-        Ok(Self { number, player, facts, shown: None, picture: None, is_damaged: false, overlay: Overlay::new(ctx) })
+        Ok(Self {
+            number,
+            player,
+            facts,
+            shown: None,
+            picture: None,
+            is_damaged: false,
+            overlay: Overlay::new(ctx),
+            trace: None,
+            strip: None,
+        })
     }
 
     /// The number of the image where the video is.
@@ -81,6 +99,22 @@ impl Booth {
         self.picture.as_ref().map(TextureHandle::id)
     }
 
+    /// Reads what the sound looks like between two moments, in seconds.
+    pub fn look_at_the_sound(&mut self, ctx: &Context, seen: &Range<f64>) {
+        /// Nothing wakes the window up when the sound comes.
+        const SOON: Duration = Duration::from_millis(100);
+        if let Some(sound) = self.player.sound() {
+            self.trace.get_or_insert_with(|| Trace::new(ctx)).look(ctx, sound, seen.clone());
+        } else if self.player.header().has_sound() && self.player.silence() != Some(Silence::Unreadable) {
+            ctx.request_repaint_after(SOON);
+        }
+    }
+
+    /// The images of the video one by one.
+    pub fn strip(&mut self, ctx: &Context, movie: &Movie) -> &mut Strip {
+        self.strip.get_or_insert_with(|| Strip::new(ctx, movie, self.player.shelf()))
+    }
+
     /// Why the video stopped.
     pub fn failure(&self) -> Option<Arc<Error>> {
         self.player.failure()
@@ -89,6 +123,8 @@ impl Booth {
     /// Whether the right picture and the lines are on the screen.
     #[cfg(test)]
     pub fn is_drawn(&mut self) -> bool {
-        self.shown == Some(self.player.number()) && !self.overlay.is_busy()
+        let is_reading =
+            self.trace.as_ref().is_some_and(Trace::is_busy) || self.strip.as_ref().is_some_and(Strip::is_busy);
+        self.shown == Some(self.player.number()) && !self.overlay.is_busy() && !is_reading
     }
 }

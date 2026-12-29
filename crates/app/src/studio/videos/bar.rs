@@ -1,17 +1,14 @@
 //! What plays the video: its buttons, where it is, and how it shows.
 
-use eframe::egui::{
-    EventFilter, Id, Key, Modifiers, Rect, RectAlign, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2,
-};
+use eframe::egui::{EventFilter, Id, Key, Modifiers, Rect, Role, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 
 use super::Unit;
 use super::line::text_id;
 use super::reel::Side;
 use crate::button::{self, Button};
-use crate::player::SPEEDS;
 use crate::studio::view::View;
 use crate::theme;
-use crate::widgets::{self, Icon, within};
+use crate::widgets::Icon;
 
 const GAP: f32 = 6.0;
 /// The least width of the line that tells where the video is.
@@ -74,8 +71,7 @@ impl View<'_> {
         let start = pos2(words.right() - shown.size().x, words.center().y - shown.size().y / 2.0);
         ui.painter().galley(start, shown, theme::SOFT);
         self.volume_button(ui, volume);
-        let more = at(ui, more, "how it shows", |ui| ui.add(Button::icon(Icon::More, t.how_it_shows())));
-        widgets::panel(&more, t.how_it_shows(), RectAlign::TOP_END, |ui| self.how_it_shows(ui));
+        self.options_button(ui, more);
         let name = if self.studio.is_large { t.reduce() } else { t.enlarge() };
         if at(ui, enlarge, "enlarge", |ui| ui.add(Button::icon(Icon::Enlarge, name))).clicked() {
             self.studio.is_large = !self.studio.is_large;
@@ -148,25 +144,6 @@ impl View<'_> {
         if let Some(wanted) = wanted.filter(|&wanted| wanted != image) {
             booth.player.pause();
             booth.go_to(wanted);
-        }
-    }
-
-    /// What shows over the video, and how fast it plays.
-    fn how_it_shows(&mut self, ui: &mut Ui) {
-        let t = self.t;
-        let videos = &mut self.studio.videos;
-        if widgets::switch(ui, true, t.my_texts(), videos.has_texts).clicked() {
-            videos.has_texts = !videos.has_texts;
-        }
-        let speeds = SPEEDS.map(|speed| (speed, t.speed_of(speed)));
-        let speeds = speeds.each_ref().map(|(speed, words)| (*speed, words.as_str()));
-        let name = widgets::width_of(ui, theme::small(t.speed()));
-        let line = vec2(name + 16.0 + widgets::width_of_a_choice(ui, &speeds), button::HEIGHT);
-        let (_, line) = ui.allocate_space(line);
-        widgets::line_of(ui, theme::small(t.speed()), line.left_center(), name + 1.0);
-        let area = line.with_min_x(line.left() + name + 16.0);
-        if let Some(speed) = within(ui, area, |ui| widgets::choice(ui, area, t.speed(), videos.speed, &speeds)) {
-            videos.set_speed(speed);
         }
     }
 

@@ -1495,23 +1495,45 @@ fn pictures_of_the_studio() {
         scene("videos-line-small-en", English, vec2(640.0, 420.0), |window| open_a_line(window, 2)),
         scene("videos-line-menu-fr", French, HD, |window| {
             open_a_line(window, 2);
-            window.get_by_label("Autres actions sur la ligne").click();
+            click(window, "Autres actions sur la ligne");
         }),
         scene("videos-style-fr", French, HD, |window| {
             open_a_line(window, 2);
-            window.get_by_label("Style").click();
+            click(window, "Style");
         }),
         scene("videos-style-small-en", English, vec2(640.0, 420.0), |window| {
             open_a_line(window, 2);
-            window.get_by_label("Style").click();
+            click(window, "Style");
         }),
         scene("videos-place-fr", French, HD, |window| {
             open_a_line(window, 2);
-            window.get_by_label("Place").click();
+            click(window, "Place");
         }),
         scene("videos-place-small-fr", French, vec2(640.0, 420.0), |window| {
             open_a_line(window, 2);
-            window.get_by_label("Place").click();
+            click(window, "Place");
+        }),
+        scene("videos-options-fr", French, HD, |window| {
+            open_a_line(window, 2);
+            click(window, "Affichage et vitesse");
+        }),
+        scene("videos-keys-fr", French, HD, |window| {
+            open_a_line(window, 2);
+            click(window, "Affichage et vitesse");
+            click(window, "Raccourcis clavier");
+        }),
+        scene("videos-keys-small-en", English, vec2(640.0, 420.0), |window| {
+            open_a_line(window, 2);
+            click(window, "Display and speed");
+            click(window, "Keyboard shortcuts");
+        }),
+        scene("videos-images-fr", French, HD, |window| {
+            open_a_line(window, 2);
+            window.get_by_role_and_label(Role::RadioButton, "Images").click();
+        }),
+        scene("videos-large-fr", French, HD, |window| {
+            open_a_line(window, 2);
+            click(window, "Agrandir l’écran");
         }),
         scene("videos-drag-fr", French, HD, |window| {
             open_a_line(window, 2);
@@ -1674,6 +1696,8 @@ fn visit_the_studio(window: &mut Harness<'_, App>, look: impl Fn(&mut Harness<'_
     press(window, &[Key::Escape]);
     click(window, "Display and speed");
     look(window, "how a video shows");
+    click(window, "Keyboard shortcuts");
+    look(window, "the keys of a video");
     press(window, &[Key::Escape]);
     click(window, "Enlarge the screen");
     look(window, "a large video");

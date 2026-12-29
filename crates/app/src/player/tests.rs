@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::thread::sleep;
 use std::time::Instant;
 
+use sgp_engine::bink::Film;
 use sgp_engine::testing::{self, Folder};
 use sgp_engine::{Movie, Quality};
 
@@ -128,6 +129,19 @@ fn jumps_and_steps() {
     let number = player.number();
     sleep(60 * MS);
     assert!(!player.is_playing() && player.number() == number);
+}
+
+#[test]
+fn another_film_uses_the_pictures_that_are_kept() {
+    let room = Room::new();
+    let player = open(&room.loud, &Desk::default());
+    let (shelf, mut film) = (player.shelf(), Film::open(&room.loud).unwrap());
+    for number in [70, 12, 13] {
+        assert!(shelf.reach(&mut film, number, || true).unwrap());
+        let (green, light) = (film.small((16, 9)).pixels[1], testing::brightness_of_a_picture(number));
+        assert!(green.abs_diff(light) < 12, "{number}: {green} {light}");
+    }
+    assert!(!shelf.reach(&mut film, 55, || false).unwrap(), "nobody needs it any more");
 }
 
 #[test]

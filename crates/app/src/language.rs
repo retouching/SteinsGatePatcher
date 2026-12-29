@@ -262,7 +262,17 @@ texts! {
     no_line: "No line.\nA video can stay as it is.", "Aucune ligne.\nUne vidéo peut rester comme elle est.";
     no_line_here: "No line here.", "Aucune ligne ici.";
     new_line: "New line", "Nouvelle ligne";
-    new_line_help: "Starts at the image on the screen.", "Commence à l’image affichée.";
+    new_line_help: "Starts at the image on the screen.\nA double-click along the sound does the same.",
+        "Commence à l’image affichée.\nUn double-clic le long du son fait pareil.";
+    sound_of_the_video: "Sound and lines", "Son et lignes";
+    write_along_the_sound: "Double-click along the sound to write a line.", "Double-cliquez le long du son pour écrire une ligne.";
+    no_sound: "This video has no sound.", "Cette vidéo n’a pas de son.";
+    reading_the_sound: "Reading the sound…", "Lecture du son…";
+    wave: "Wave", "Onde";
+    spectrum: "Spectrogram", "Spectrogramme";
+    follow: "Follow the playback", "Suivre la lecture";
+    zoom_of_the_sound: "Zoom on the sound", "Zoom du son";
+    shortcuts: "Keyboard shortcuts", "Raccourcis clavier";
     only_a_drawing: "Drawing", "Dessin";
     line_start: "Start", "Début";
     line_start_help: "First image where the line shows", "Première image où la ligne se voit";
@@ -846,6 +856,71 @@ impl Language {
         }
     }
 
+    /// What someone presses in the page of a video, and what it does.
+    pub fn shortcuts_of_the_videos(self) -> impl Iterator<Item = [String; 2]> {
+        const LIST: [[[&str; 2]; 2]; 18] = [
+            [
+                ["Space", "Espace"],
+                ["Play or pause. In the text: Ctrl+Space", "Lecture ou pause. Dans le texte : Ctrl+Espace"],
+            ],
+            [["Alt+← →", "Alt+← →"], ["One image before or after", "Image précédente ou suivante"]],
+            [["Alt+Shift+← →", "Alt+Maj+← →"], ["5 seconds", "5 secondes"]],
+            [["F5", "F5"], ["Play the line again", "Rejouer la ligne"]],
+            [
+                ["F7 held down", "F7 maintenue"],
+                [
+                    "New line, from the moment you press to the moment you release",
+                    "Nouvelle ligne, du moment où vous appuyez au moment où vous relâchez",
+                ],
+            ],
+            [
+                ["F8, F9", "F8, F9"],
+                [
+                    "The image on the screen becomes the first one of the line, or the last one",
+                    "L’image de l’écran devient la première de la ligne, ou la dernière",
+                ],
+            ],
+            [
+                ["↑ ↓", "↑ ↓"],
+                ["In Start and End: 1 image. With Shift: 10", "Dans Début et Fin : 1 image. Avec Maj : 10"],
+            ],
+            [["Enter", "Entrée"], ["Next line", "Ligne suivante"]],
+            [["Shift+Enter", "Maj+Entrée"], ["New line in the text", "Retour à la ligne dans le texte"]],
+            [
+                ["Ctrl+Enter", "Ctrl+Entrée"],
+                ["Accept the line and go to the next one", "Accepter la ligne et passer à la suivante"],
+            ],
+            [["Ctrl+↑ ↓", "Ctrl+↑ ↓"], ["Previous or next line", "Ligne précédente ou suivante"]],
+            [["Ctrl+D, K, Delete", "Ctrl+D, K, Suppr"], ["Duplicate, cut, delete", "Dupliquer, couper, supprimer"]],
+            [["Ctrl+Z, Y", "Ctrl+Z, Y"], ["Undo, redo", "Annuler, rétablir"]],
+            [["Shift or Ctrl+click", "Maj ou Ctrl+clic"], ["Choose several lines", "Choisir plusieurs lignes"]],
+            [
+                ["Arrows", "Flèches"],
+                [
+                    "On the text of the screen: 1 pixel. With Shift: 10",
+                    "Sur le texte de l’écran : 1 pixel. Avec Maj : 10",
+                ],
+            ],
+            [
+                ["Alt held down", "Alt maintenue"],
+                [
+                    "What you drag goes anywhere, without guides",
+                    "Ce que vous faites glisser va n’importe où, sans repères",
+                ],
+            ],
+            [
+                ["Shift held down", "Maj maintenue"],
+                ["The text turns by 15 degrees", "Le texte tourne de 15 en 15 degrés"],
+            ],
+            [["Ctrl+wheel", "Ctrl+molette"], ["Zoom on the sound", "Zoom du son"]],
+        ];
+        let said = move |texts: [&str; 2]| match self {
+            English => texts[0].replace('+', "\u{a0}+\u{a0}"),
+            French => texts[1].replace('+', "\u{a0}+\u{a0}").replace(" :", "\u{a0}:"),
+        };
+        LIST.into_iter().map(move |shortcut| shortcut.map(said))
+    }
+
     /// A version of the game, alone on a line.
     pub fn version_of_the_game(self, edition: Edition) -> &'static str {
         match (edition, self) {
@@ -880,6 +955,11 @@ impl Language {
         let hundredths = (seconds * 100.0).round() as u32;
         let (minutes, seconds, rest) = (hundredths / 6000, hundredths / 100 % 60, hundredths % 100);
         format!("{minutes}:{seconds:02}{}{rest:02}", self.point())
+    }
+
+    /// The seconds of a moment, without the minutes.
+    pub fn decimal_of_a_second(self, seconds: f64) -> String {
+        format!("{:.2}", seconds % 60.0).replace('.', &self.point().to_string())
     }
 
     /// Between the units and the tenths.

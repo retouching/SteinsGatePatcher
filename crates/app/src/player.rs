@@ -17,7 +17,7 @@ use sgp_engine::{Error, Result};
 
 use self::line::Line;
 use self::pictures::Pictures;
-pub use self::pictures::Shown;
+pub use self::pictures::{Shelf, Shown};
 pub use self::speaker::Plug;
 use self::speaker::Speaker;
 use crate::card::{Cards, Silence};
@@ -61,7 +61,6 @@ impl Player {
     }
 
     /// The whole sound, to draw it. It comes a little after the video is open, then second by second.
-    #[cfg_attr(not(test), expect(dead_code, reason = "nothing draws the sound yet"))]
     pub fn sound(&self) -> Option<&Arc<Sound>> {
         self.line.sound.get()
     }
@@ -79,6 +78,11 @@ impl Player {
     /// How many pictures were already read, from the first one. A jump beyond them takes longer: seconds at worst.
     pub fn explored(&self) -> usize {
         self.pictures.explored()
+    }
+
+    /// What someone needs to draw other pictures of the video.
+    pub fn shelf(&self) -> Shelf {
+        self.pictures.shelf()
     }
 
     /// Why the pictures stopped: the file cannot be read any more.

@@ -1,5 +1,7 @@
 //! The page of the videos.
 
+mod sound;
+
 use super::*;
 use crate::studio::Booth;
 
@@ -645,6 +647,10 @@ fn on_the_picture(window: &Harness<'_, App>, x: f32, y: f32) -> Pos2 {
 /// Holds what is at a place of the screen of the game, and moves it.
 fn drag(window: &mut Harness<'_, App>, from: (f32, f32), to: (f32, f32), modifiers: Modifiers) {
     let [from, to] = [from, to].map(|(x, y)| on_the_picture(window, x, y));
+    drag_at(window, from, to, modifiers);
+}
+
+fn drag_at(window: &mut Harness<'_, App>, from: Pos2, to: Pos2, modifiers: Modifiers) {
     window.hover_at(from);
     window.run_steps(2);
     let press = |pressed, pos| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers };

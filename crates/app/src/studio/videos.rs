@@ -7,6 +7,7 @@ mod hearing;
 mod line;
 mod lines;
 mod list;
+mod options;
 mod overlay;
 mod page;
 mod panel;
@@ -14,7 +15,10 @@ mod place;
 mod reel;
 mod scout;
 mod screen;
+mod sound;
+mod strip;
 mod style;
+mod timeline;
 mod worker;
 
 use std::ops::Range;
@@ -28,6 +32,7 @@ pub use self::hearing::{Chosen, Hearing};
 use self::reel::Reel;
 use self::scout::{Found, Wanted};
 use self::screen::Held;
+use self::timeline::Timeline;
 use self::worker::Worker;
 use super::Progress;
 
@@ -86,6 +91,9 @@ pub struct Videos {
     /// The video that is open, as long as the page is there.
     booth: Option<Booth>,
     hearing: Hearing,
+    timeline: Timeline,
+    /// The panel of the settings lists what the keyboard does.
+    has_shortcuts: bool,
     /// The lines show over the video.
     pub has_texts: bool,
     pub speed: f64,
@@ -118,6 +126,8 @@ impl Videos {
             scout: None,
             booth: None,
             hearing,
+            timeline: Timeline::default(),
+            has_shortcuts: false,
             has_texts: true,
             speed: 1.0,
         };
@@ -262,6 +272,30 @@ impl Videos {
         Some((image, booth.time_of(image)))
     }
 
+    /// Whether the video that is open has a sound.
+    fn has_sound(&self) -> bool {
+        self.booth.as_ref().is_some_and(|booth| booth.player.header().has_sound())
+    }
+
+    /// Stops at a moment, in seconds.
+    fn seek(&mut self, seconds: f64) {
+        let Some(booth) = &mut self.booth else { return };
+        let image = Time::new(seconds.max(0.0)).unwrap_or_default().image(booth.facts.rate);
+        booth.player.pause();
+        if booth.image() != image.min(booth.last()) {
+            booth.go_to(image);
+        }
+    }
+
+    fn count_in(&mut self, unit: Unit) {
+        self.unit = unit;
+        if let Some((_, now)) = self.here()
+            && let Some(facts) = self.current().facts
+        {
+            self.timeline.count_in(unit, facts, now.seconds());
+        }
+    }
+
     pub fn play_or_pause(&mut self) {
         let Some(booth) = &mut self.booth else { return };
         if booth.player.is_playing() { booth.player.pause() } else { booth.player.play() }
@@ -337,9 +371,16 @@ impl Videos {
             }
         }
         if has_changed {
+            self.let_go();
             self.list();
         }
         result
+    }
+
+    /// The lines have other numbers: what the mouse holds may be another one.
+    fn let_go(&mut self) {
+        self.held = None;
+        self.timeline.let_go();
     }
 
     /// How many videos have lines that are not on the disk.
@@ -368,6 +409,7 @@ impl Videos {
             result = result.and(write());
         }
         if has_changed {
+            self.let_go();
             self.list();
         }
         result
