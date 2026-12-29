@@ -38,7 +38,7 @@ impl View<'_> {
         self.studio.parts().len().div_ceil(self.columns_of_the_parts(ui)) as f32 * HEIGHT
     }
 
-    /// The parts, on one or two lines. The current one is lit from below.
+    /// The parts, on a few lines. The current one is lit from below.
     pub(super) fn parts(&mut self, ui: &mut Ui, area: Rect) {
         let t = self.t;
         let parts = self.studio.parts();
@@ -128,6 +128,7 @@ fn name_of(part: Part, t: Language) -> &'static str {
     match part {
         Part::Texts(section) => t.section(section),
         Part::Pictures => t.pictures(),
+        Part::Videos => t.videos(),
     }
 }
 
@@ -140,5 +141,6 @@ fn icon_of(part: Part) -> Icon {
         Part::Texts(Section::Boards) => Icon::Boards,
         Part::Texts(Section::Launcher) => Icon::Launcher,
         Part::Pictures => Icon::Picture,
+        Part::Videos => Icon::Film,
     }
 }

@@ -719,6 +719,7 @@ pub enum Icon {
     Boards,
     Launcher,
     Picture,
+    Film,
 }
 
 impl Icon {
@@ -803,6 +804,14 @@ impl Icon {
             Self::Picture => {
                 painter.rect_stroke(Rect::from_center_size(centre, vec2(14.0, 11.0)), 2, stroke, StrokeKind::Middle);
                 line(&[(-5.5, 4.0), (-1.5, -0.5), (1.0, 2.0), (3.0, 0.0), (6.0, 3.0)]);
+            }
+            Self::Film => {
+                painter.rect_stroke(Rect::from_center_size(centre, vec2(14.0, 11.0)), 2, stroke, StrokeKind::Middle);
+                painter.add(Shape::convex_polygon(
+                    vec![at(-2.2, -3.0), at(3.2, 0.0), at(-2.2, 3.0)],
+                    color,
+                    Stroke::NONE,
+                ));
             }
             Self::Out => {
                 line(&[(-3.5, 3.5), (3.5, -3.5)]);

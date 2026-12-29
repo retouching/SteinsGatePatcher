@@ -11,6 +11,7 @@ mod rest;
 mod sizes;
 mod studio;
 mod update;
+mod videos;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -53,6 +54,13 @@ impl Bench {
     fn new() -> Self {
         let folder = Folder::temporary();
         let game = testing::game(&folder);
+        Self { folder, game }
+    }
+
+    /// The same, with two videos.
+    fn with_videos() -> Self {
+        let folder = Folder::temporary();
+        let game = testing::game_with_videos(&folder);
         Self { folder, game }
     }
 
@@ -1559,6 +1567,9 @@ fn visit_the_studio(window: &mut Harness<'_, App>, look: impl Fn(&mut Harness<'_
         press(window, &[Key::ArrowDown, Key::Enter]);
         look(window, &format!("the texts of {part}"));
     }
+    click(window, "Videos");
+    look(window, "Videos");
+    click(window, "Pictures");
     click(window, "Save as a PNG");
     look(window, "a message");
     click(window, "Close");

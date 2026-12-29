@@ -8,6 +8,7 @@ mod parts;
 mod pictures;
 mod sets;
 mod texts;
+mod videos;
 mod view;
 mod viewer;
 mod watch;
@@ -25,6 +26,7 @@ use sgp_engine::{
 
 use self::gallery::{Gallery, Wanted as WantedPictures};
 use self::menus::Thumbnails;
+use self::videos::Videos;
 pub use self::view::{BAR, GLASS, View, state};
 use self::viewer::{Drawn, Lit, Subject, Viewer};
 use self::watch::Watch;
@@ -38,11 +40,12 @@ const PATIENCE: f64 = 1.5;
 /// Time behind the translations before the studio leaves what it can draw again.
 const REST: f64 = 10.0;
 
-/// What the studio works on: the texts of a section of the game, or its pictures.
+/// What the studio works on: the texts of a section of the game, its pictures, or its videos.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
     Texts(Section),
     Pictures,
+    Videos,
 }
 
 /// Texts that are listed together: a file of the story, or a menu of the game.
@@ -178,6 +181,7 @@ pub struct Studio {
     /// The keyboard goes to the list of files or of menus.
     pub is_list_waiting: bool,
     pub gallery: Gallery,
+    pub videos: Videos,
     thumbnails: Thumbnails,
     /// The picture that waits for the file being chosen.
     pub replacing: Option<String>,
@@ -241,6 +245,7 @@ impl Studio {
             takes_focus: true,
             is_list_waiting: false,
             gallery: Gallery::default(),
+            videos: Videos::new(&project),
             thumbnails: Thumbnails::new(project.menus().len()),
             replacing: None,
             former: BTreeMap::new(),
@@ -281,7 +286,7 @@ impl Studio {
 
     /// The parts of the game that have something to translate.
     pub fn parts(&self) -> Vec<Part> {
-        self.shelves.iter().map(|shelf| Part::Texts(shelf.section)).chain([Part::Pictures]).collect()
+        self.shelves.iter().map(|shelf| Part::Texts(shelf.section)).chain([Part::Pictures, Part::Videos]).collect()
     }
 
     /// The files or the menus of the part that is open.
@@ -347,7 +352,7 @@ impl Studio {
         sum(self.files.iter().copied()).to_review
     }
 
-    /// How far a part is. Nothing for the pictures, which nobody has to replace.
+    /// How far a part is. Nothing for the pictures and the videos, where nobody has to change anything.
     pub fn progress_of_part(&self, part: Part) -> Option<Progress> {
         self.shelves.iter().find(|shelf| part == Part::Texts(shelf.section)).map(|shelf| shelf.progress)
     }
@@ -409,6 +414,7 @@ impl Studio {
             unreadable.push(file);
         }
         self.leave_out(&unreadable);
+        self.videos.follow(ctx, &self.project);
         // What a picture has to be leaves with it.
         let shown = self.gallery.current().filter(|_| self.part == Part::Pictures).map(|picture| &picture.name);
         self.message.take_if(|message| match message {
@@ -462,6 +468,7 @@ impl Studio {
         self.stage = Stage::new(ctx, &self.stage.game);
         self.thumbnails = Thumbnails::new(self.menus.len());
         self.gallery.forget_thumbnails();
+        self.videos.rest();
     }
 
     /// Whether something could not be done, and may be a little later.
@@ -476,7 +483,8 @@ impl Studio {
     /// Reads what another program wrote, and tries again what could not be done.
     fn look(&mut self) {
         self.looked = self.now;
-        let (has_changed, result) = self.project.refresh();
+        let (has_changed, texts) = self.project.refresh();
+        let result = texts.and(self.videos.refresh(&self.project));
         let was_unread = std::mem::replace(&mut self.is_unread, result.is_err());
         if has_changed {
             self.renew();
@@ -510,6 +518,7 @@ impl Studio {
         (0..self.menus.len()).for_each(|menu| self.thumbnails.renew(menu));
         self.revision += 1;
         self.list();
+        self.videos.check(&self.project);
         if let Err(error) = self.gallery.renew(&self.project) {
             self.tell(Message::Failed(error));
         }
@@ -694,7 +703,7 @@ impl Studio {
     /// Goes to a part, where it was left. The part that is open goes back to its list.
     pub fn open(&mut self, part: Part) {
         self.words.clear();
-        if part == self.part && part != Part::Pictures {
+        if part == self.part && matches!(part, Part::Texts(_)) {
             self.list();
             self.choose();
             return;
@@ -706,6 +715,7 @@ impl Studio {
         self.takes_focus = true;
         match self.shelves.iter().find(|shelf| part == Part::Texts(shelf.section)) {
             Some(shelf) => self.stand_at(shelf.section, shelf.stop),
+            None if part == Part::Videos => {}
             None => {
                 if let Err(error) = self.gallery.open(&self.project) {
                     self.tell(Message::Failed(error));
@@ -968,7 +978,7 @@ impl Studio {
             (Part::Texts(_), Set::Menu(menu), _) if self.screens() > 0 => Shown::Menu(menu, self.screen),
             (Part::Texts(_), ..) => Shown::Text(self.current),
             (Part::Pictures, _, Some(picture)) => Shown::Picture(picture.name.clone()),
-            (Part::Pictures, _, None) => return,
+            (Part::Pictures, _, None) | (Part::Videos, ..) => return,
         };
         let (is_translated, revision) = (self.is_translated, self.revision);
         let is_replaced = self.gallery.current().is_some_and(sgp_engine::Picture::is_replaced);
@@ -987,6 +997,7 @@ impl Studio {
         match self.part {
             Part::Texts(_) => self.select(text),
             Part::Pictures => (self.gallery.word, self.gallery.is_word_waiting) = (Some(text), true),
+            Part::Videos => {}
         }
     }
 
@@ -1168,6 +1179,9 @@ impl Studio {
     /// Whether everything that was asked for is on the screen.
     #[cfg(test)]
     pub fn is_drawn(&self) -> bool {
+        if self.part == Part::Videos {
+            return !self.videos.is_busy();
+        }
         self.stage.drawn == self.stage.asked && self.stage.asked > 0 && !self.stage.viewer.is_busy()
     }
 

@@ -37,7 +37,7 @@ const SMALLEST_EDITOR: f32 = 186.0;
 /// The most room that the words of a picture take from it, when it has a lot of them.
 const MOST_WORDS: f32 = 0.45;
 /// Edge of the simulated screen, and the most light that it gives to the case.
-const BEZEL: f32 = 7.0;
+pub(super) const BEZEL: f32 = 7.0;
 const BRIGHTEST: f32 = 90.0;
 /// Height of a text alone, when its place on the screen is not known: four lines, and what is around them.
 const BAND: f32 = 132.0;
@@ -84,7 +84,7 @@ impl View<'_> {
     }
 
     fn is_on_texts(&self) -> bool {
-        self.studio.part != Part::Pictures
+        matches!(self.studio.part, Part::Texts(_))
     }
 
     /// What stands on both sides of the tubes. They take all the width while the studio opens: nothing shows
@@ -220,7 +220,11 @@ impl View<'_> {
         let (list, rest) = area.split_left_right_at_x((area.left() + width_of_the_list(area)).round());
         theme::well(ui.painter(), list);
         within_color(ui, list, theme::WELL, |ui| self.browser(ui));
-        self.workspace(ui, rest.with_min_x(rest.left() + GAP));
+        let rest = rest.with_min_x(rest.left() + GAP);
+        match self.studio.part {
+            Part::Videos => self.video_page(ui, rest),
+            _ => self.workspace(ui, rest),
+        }
     }
 
     /// Tells what is wrong with the text that was written last, once someone has stopped writing it or has left it.
@@ -359,6 +363,7 @@ impl View<'_> {
                 match self.studio.part {
                     Part::Texts(_) => self.studio.step(is_forward),
                     Part::Pictures => self.studio.gallery.step(is_forward),
+                    Part::Videos => self.studio.videos.step(is_forward),
                 }
                 self.studio.is_away = true;
             }
@@ -403,6 +408,7 @@ impl View<'_> {
         match self.studio.part {
             Part::Texts(_) => self.text_browser(ui, rest),
             Part::Pictures => self.picture_browser(ui, rest),
+            Part::Videos => self.video_browser(ui, rest),
         }
     }
 
@@ -434,6 +440,7 @@ impl View<'_> {
         match self.studio.part {
             Part::Texts(_) => self.editor(ui, rest),
             Part::Pictures => self.picture_panel(ui, rest),
+            Part::Videos => {}
         }
     }
 

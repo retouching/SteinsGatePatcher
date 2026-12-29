@@ -18,8 +18,12 @@ impl Studio {
 
     /// What is open, and how far it is: `Prologue [SG00_01] (10%)`, `Forums [Page 3] (0%)`, `Options (50%)`.
     fn place_in_the_game(&self, t: Language) -> String {
-        // Nobody has to replace the pictures: they have no share.
-        let Part::Texts(section) = self.part else { return t.pictures().to_owned() };
+        // Nobody has to change the pictures and the videos: they have no share.
+        let section = match self.part {
+            Part::Texts(section) => section,
+            Part::Pictures => return t.pictures().to_owned(),
+            Part::Videos => return t.videos().to_owned(),
+        };
         let (name, progress) = if self.is_choosing {
             (t.section(section).to_owned(), self.progress_of_part(self.part).unwrap_or_default())
         } else {

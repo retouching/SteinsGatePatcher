@@ -141,6 +141,7 @@ texts! {
     fonts: "Fonts", "Polices";
     libraries: "Libraries", "Bibliothèques";
     pictures: "Pictures", "Images";
+    videos: "Videos", "Vidéos";
     problems_help: "This list is for the author of the translation. You can play anyway.",
         "Cette liste est pour l’auteur de la traduction. Vous pouvez jouer quand même.";
     copy_list: "Copy the list", "Copier la liste";
@@ -226,6 +227,16 @@ texts! {
     list_of_pictures: "List of pictures", "Liste des images";
     no_picture: "No picture has this name.", "Aucune image n’a ce nom.";
     look_in_all_pictures: "Search all pictures", "Chercher partout";
+
+    search_video: "Find a video", "Chercher une vidéo";
+    all_videos: "All", "Toutes";
+    with_lines: "With lines", "Avec des lignes";
+    shown_videos: "Videos to show", "Vidéos à afficher";
+    list_of_videos: "List of videos", "Liste des vidéos";
+    no_video: "No video here.", "Aucune vidéo ici.";
+    look_in_all_videos: "Search all videos", "Chercher partout";
+    missing_video: "missing", "manquante";
+    damaged_video: "unreadable", "illisible";
     nothing_replaced: "No picture is replaced yet.", "Aucune image n’est encore remplacée.";
     is_replaced: "Replaced", "Remplacée";
     is_ignored: "Ignored", "Ignorée";
@@ -667,6 +678,41 @@ impl Language {
             (English, _) => format!("{} pictures found", self.number(count)),
             (French, 0 | 1) => format!("{count} image trouvée"),
             (French, _) => format!("{} images trouvées", self.number(count)),
+        }
+    }
+
+    /// The lines that a translation adds to a video.
+    pub fn count_of_lines(self, count: usize) -> String {
+        match (self, count) {
+            (English, 0) => "no line".into(),
+            (English, 1) => "1 line".into(),
+            (English, _) => format!("{} lines", self.number(count)),
+            (French, 0) => "aucune ligne".into(),
+            (French, 1) => "1 ligne".into(),
+            (French, _) => format!("{} lignes", self.number(count)),
+        }
+    }
+
+    pub fn videos_found(self, count: usize) -> String {
+        match (self, count) {
+            (English, 1) => "1 video found".into(),
+            (English, _) => format!("{} videos found", self.number(count)),
+            (French, 0 | 1) => format!("{count} vidéo trouvée"),
+            (French, _) => format!("{} vidéos trouvées", self.number(count)),
+        }
+    }
+
+    /// How long a video is, in a list.
+    pub fn minutes(self, seconds: f64) -> String {
+        let seconds = seconds.round() as u32;
+        format!("{}:{:02}", seconds / 60, seconds % 60)
+    }
+
+    /// Why a video cannot be shown, in a word.
+    pub fn trouble(self, error: &Error) -> &'static str {
+        match error {
+            Error::BadGameFile { reason, .. } if reason == "missing" => self.missing_video(),
+            _ => self.damaged_video(),
         }
     }
 

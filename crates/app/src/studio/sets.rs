@@ -35,6 +35,7 @@ impl View<'_> {
         match self.studio.part {
             Part::Texts(section) => self.t.all_of(section),
             Part::Pictures => self.t.pictures(),
+            Part::Videos => self.t.videos(),
         }
     }
 
