@@ -1397,6 +1397,8 @@ impl Language {
             (Mistake::TooLarge, French) => "Ce fichier est trop gros pour être les lignes d’une vidéo.".into(),
             (Mistake::Missing(key), English) => format!("“{key}” is missing."),
             (Mistake::Missing(key), French) => format!("Il manque « {key} »."),
+            (Mistake::Unknown(key), English) => format!("“{key}” has no meaning here."),
+            (Mistake::Unknown(key), French) => format!("« {key} » n’a pas de sens ici."),
             (Mistake::BadValue(key), English) => {
                 format!("The value of “{key}” is of the wrong kind, too large or too small.")
             }
@@ -1737,6 +1739,7 @@ mod tests {
                 Mistake::Unreadable,
                 Mistake::TooLarge,
                 Mistake::Missing("a"),
+                Mistake::Unknown(name()),
                 Mistake::BadValue("a"),
                 Mistake::BadColor(name()),
                 Mistake::UnknownShape(name()),

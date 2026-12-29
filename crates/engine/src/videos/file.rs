@@ -1,6 +1,7 @@
 //! Reads the file of a video. It is cut in regions, one for each line, so that a mistake in a line does not hide the
 //! others.
 
+use std::borrow::Cow;
 use std::ops::Range;
 
 use toml::Spanned;
@@ -84,6 +85,25 @@ impl Rows {
 }
 
 pub fn read(name: &str, data: &[u8]) -> Video {
+    read_as(name, data, false)
+}
+
+impl Line {
+    /// Reads a line that is alone in a text, as [`Line::written`] gives it. What has no meaning in a line is a problem
+    /// too: in a file it belongs to someone else and stays there, and here it would be lost. The problems have their
+    /// rows.
+    pub fn read(text: &str) -> Result<Self, Vec<(usize, ProblemKind)>> {
+        let mut video = read_as("", text.as_bytes(), true);
+        let issues = video.issues.into_iter().chain(video.entries.iter_mut().flat_map(|entry| entry.issues.drain(..)));
+        let issues: Vec<_> = issues.map(|issue| (issue.row, issue.kind)).collect();
+        match video.entries.pop() {
+            Some(entry) if issues.is_empty() => Ok(entry.line.tidy()),
+            _ => Err(issues),
+        }
+    }
+}
+
+fn read_as(name: &str, data: &[u8], is_strict: bool) -> Video {
     let mut video = Video {
         name: name.to_lowercase(),
         source: Source { data: data.to_vec(), ..Source::default() },
@@ -97,7 +117,7 @@ pub fn read(name: &str, data: &[u8]) -> Video {
         std::str::from_utf8(data).map_err(|_| ProblemKind::NotUtf8)
     };
     match text {
-        Ok(text) => read_text(&mut video, text.strip_prefix(BOM).unwrap_or(text)),
+        Ok(text) => read_text(&mut video, text.strip_prefix(BOM).unwrap_or(text), is_strict),
         Err(kind) => {
             video.source.broken = Some(0);
             video.issues.push(Issue { key: "", row: 0, kind });
@@ -106,10 +126,10 @@ pub fn read(name: &str, data: &[u8]) -> Video {
     video
 }
 
-fn read_text(video: &mut Video, text: &str) {
+fn read_text(video: &mut Video, text: &str, is_strict: bool) {
     video.source.text = text.to_owned();
     let rows = Rows::new(text);
-    let reader = |base: usize| Reader { rows: &rows, base, key: "", issues: Vec::new() };
+    let reader = |base: usize| Reader { rows: &rows, base, is_strict, key: "", issues: Vec::new() };
     let mut whole = reader(0);
     match DeTable::parse(text) {
         Ok(table) => {
@@ -239,11 +259,14 @@ fn ends_of_strings(value: &Known, ends: &mut Vec<usize>) {
 }
 
 type Known<'v> = Spanned<DeValue<'v>>;
+type Name<'v> = Spanned<Cow<'v, str>>;
 
 struct Reader<'r> {
     rows: &'r Rows,
     /// Where the text that is read starts in the file.
     base: usize,
+    /// Whether what has no meaning is a problem.
+    is_strict: bool,
     /// The key of the line that is read.
     key: &'static str,
     issues: Vec<Issue>,
@@ -256,6 +279,16 @@ impl Reader<'_> {
 
     fn wrong(&mut self, at: Range<usize>, mistake: Mistake) {
         self.tell(at.start, ProblemKind::Video(mistake));
+    }
+
+    fn unknown(&mut self, key: &Name) {
+        if self.is_strict {
+            self.wrong(key.span(), Mistake::Unknown(key.get_ref().to_string()));
+        }
+    }
+
+    fn only_has(&mut self, table: &DeTable, names: &[&str]) {
+        table.keys().filter(|key| !names.contains(&key.get_ref().as_ref())).for_each(|key| self.unknown(key));
     }
 
     /// One mistake can make the rows after it look wrong: only the first is told.
@@ -351,7 +384,10 @@ impl Reader<'_> {
             self.needed(table, value, name);
         }
         for (key, value) in table {
-            let Some(&name) = KEYS.iter().find(|name| *name == key.get_ref()) else { continue };
+            let Some(&name) = KEYS.iter().find(|name| *name == key.get_ref()) else {
+                self.unknown(key);
+                continue;
+            };
             self.key = name;
             let repeated = value.get_ref().as_array().filter(|_| matches!(name, "draw" | "key"));
             region.rows.extend(
@@ -422,11 +458,14 @@ impl Reader<'_> {
             "rect" | "oval" => {
                 let (at, size) = (self.needed(table, value, "at")?, self.needed(table, value, "size")?);
                 let (at, size) = (self.numbers(at, "at")?, self.numbers(size, "size")?);
+                self.only_has(table, &["shape", "at", "size", "color", "opacity", "turn"]);
                 if kind == "rect" { Form::Rect { at, size } } else { Form::Oval { at, size } }
             }
             "pen" | "polygon" => {
                 let points = self.needed(table, value, "points")?;
                 let points = self.points(points, "points")?;
+                let width = if kind == "pen" { "width" } else { "points" };
+                self.only_has(table, &["shape", "points", width, "color", "opacity", "turn"]);
                 if kind == "pen" {
                     let width = self.needed(table, value, "width")?;
                     Form::Pen { points, width: self.number(width, "width")? }
@@ -452,6 +491,7 @@ impl Reader<'_> {
 
     fn track(&mut self, value: &Known) -> Option<Track> {
         let table = self.table(value, "track")?;
+        self.only_has(table, &["start", "turn", "path"]);
         let start = self.needed(table, value, "start")?;
         let path = self.needed(table, value, "path")?;
         Some(Track {
@@ -463,6 +503,7 @@ impl Reader<'_> {
 
     fn surface(&mut self, value: &Known) -> Option<Surface> {
         let table = self.table(value, "surface")?;
+        self.only_has(table, &["start", "path", "fix", "blur"]);
         let start = self.needed(table, value, "start")?;
         let path = self.needed(table, value, "path")?;
         Some(Surface {
@@ -480,6 +521,7 @@ impl Reader<'_> {
         let mut key = Key { at: self.time(at, "at")?, ..Key::default() };
         for (name, value) in table {
             match name.get_ref().as_ref() {
+                "at" => {}
                 "hold" => key.hold = self.flag(value, "hold").unwrap_or_default(),
                 "opacity" => key.opacity = self.number(value, "opacity"),
                 "box" => key.bounds = self.numbers(value, "box"),
@@ -494,7 +536,7 @@ impl Reader<'_> {
                     let list = self.list(value, "draw");
                     key.shapes = list.iter().filter_map(|value| self.shape_key(value)).collect();
                 }
-                _ => {}
+                _ => self.unknown(name),
             }
         }
         Some(key)
@@ -507,6 +549,7 @@ impl Reader<'_> {
         let mut key = ShapeKey { number: self.known(number, place, "number")? as usize - 1, ..ShapeKey::default() };
         for (name, value) in table {
             match name.get_ref().as_ref() {
+                "number" => {}
                 "at" => key.at = self.numbers(value, "at"),
                 "size" => key.size = self.numbers(value, "size"),
                 "points" => key.points = self.points(value, "points"),
@@ -514,7 +557,7 @@ impl Reader<'_> {
                 "turn" => key.turn = self.number(value, "turn"),
                 "opacity" => key.opacity = self.number(value, "opacity"),
                 "color" => key.color = self.color(value, "color"),
-                _ => {}
+                _ => self.unknown(name),
             }
         }
         Some(key)
@@ -673,5 +716,30 @@ zoom = 2
         let video = read("a", b"[[line]]\nto = \"x\"\n");
         let kinds: Vec<_> = video.entries[0].issues.iter().map(|issue| (issue.key, issue.row)).collect();
         assert_eq!(kinds, [("from", 1), ("to", 2)]);
+    }
+    #[test]
+    fn a_line_alone_has_nothing_else() {
+        let line = |text: &str| Line::read(&format!("[[line]]\nfrom = 1\nto = 2\ntext = \"a\"\n{text}\n"));
+        let unknown = |text: &str, row: usize, name: &str| {
+            let expected = (row, ProblemKind::Video(Mistake::Unknown(name.into())));
+            assert_eq!(line(text), Err(vec![expected]), "{text}");
+        };
+        unknown("mood = 1", 5, "mood");
+        unknown("draw = [\n{ shape = \"rect\", at = [1, 2], size = [1, 2], color = \"#fff\", width = 2 }]", 6, "width");
+        unknown("draw = [{ shape = \"polygon\", points = [], color = \"#fff\", width = 2 }]", 5, "width");
+        unknown("[line.track]\nstart = 1\npath = []\nangle = 1", 8, "angle");
+        unknown("[line.surface]\nstart = 1\npath = []\nturn = true", 8, "turn");
+        unknown("[[line.key]]\nat = 1\nturn = 3", 7, "turn");
+        unknown("[[line.key]]\nat = 1\ndraw = [{ number = 1, shape = \"rect\" }]", 7, "shape");
+        let wrong = |row: usize, mistake: Mistake| Err(vec![(row, ProblemKind::Video(mistake))]);
+        assert_eq!(line("review = 1"), wrong(5, Mistake::BadValue("review")));
+        assert_eq!(line("= 1").map_err(|issues| issues[0].clone()), Err((5, ProblemKind::Video(Mistake::Unreadable))));
+        assert_eq!(Line::read("[[line]]\nfrom = 1\n"), wrong(1, Mistake::Missing("to")));
+        assert_eq!(line("fade_box = true").map(|line| line.fade_box), Ok(true));
+        // What is written is read back.
+        let video = read("a", FILE.as_bytes());
+        for line in video.lines() {
+            assert_eq!(Line::read(&line.written()).as_ref(), Ok(line));
+        }
     }
 }

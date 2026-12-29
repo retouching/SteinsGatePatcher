@@ -456,7 +456,7 @@ pub fn write(video: &Video) -> Result<Option<String>> {
     let mut out = Output { text: head(video)?, next: Some(0), newline: newline(&source.text) };
     for entry in &video.entries {
         let Some(origin) = &entry.origin else {
-            out.push(&new_line(&entry.line), None);
+            out.push(&entry.line.written(), None);
             continue;
         };
         let region = &source.regions[origin.number];
@@ -549,10 +549,13 @@ fn without_line(text: &str) -> String {
     if others.trim().is_empty() { String::new() } else { others.trim_start_matches(['\r', '\n']).to_owned() }
 }
 
-fn new_line(line: &Line) -> String {
-    let mut document = DocumentMut::new();
-    document.insert(LINE, Item::ArrayOfTables([table(&fields(line))].into_iter().collect()));
-    document.to_string()
+impl Line {
+    /// The line, as a new one is written in a file.
+    pub fn written(&self) -> String {
+        let mut document = DocumentMut::new();
+        document.insert(LINE, Item::ArrayOfTables([table(&fields(self))].into_iter().collect()));
+        document.to_string()
+    }
 }
 
 /// The region of a line that someone changed. Nothing if it cannot be read.

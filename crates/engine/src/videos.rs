@@ -138,6 +138,8 @@ pub enum Mistake {
     TooLarge,
     /// Something that has to be there.
     Missing(&'static str),
+    /// Something that has no meaning there.
+    Unknown(String),
     /// A value of another kind, or out of its limits.
     BadValue(&'static str),
     BadColor(String),
