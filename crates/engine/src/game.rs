@@ -60,7 +60,7 @@ impl Game {
         Ok(Edition::of(&[Script::parse(&name, scripts.read(entry)?)?]))
     }
 
-    /// Whether the game is open: its files must not change under it.
+    /// Whether the game or its launcher is open: their files must not change under them.
     pub fn is_running(&self) -> bool {
         is_running(self)
     }
@@ -93,21 +93,27 @@ fn is_running(game: &Game) -> bool {
         let program = command.split(|&byte| byte == 0).next().unwrap_or_default();
         let program = String::from_utf8_lossy(program).replace('\\', "/").to_lowercase();
         let from_game = || std::fs::read_link(process.path().join("cwd")).is_ok_and(|cwd| cwd.starts_with(&root));
-        program.ends_with(&format!("{folder}/game.exe"))
-            || program.rsplit('/').next() == Some("game.exe") && from_game()
+        let (place, name) = program.rsplit_once('/').unwrap_or(("", &program));
+        matches!(name, "game.exe" | "launcher.exe") && (place.ends_with(&folder) || from_game())
     })
 }
 
-/// The game keeps its archives open, and Windows refuses to share them for writing.
+/// The game keeps its archives open, and Windows refuses to share them for writing. It does not let anyone write in a
+/// program that runs either.
 #[cfg(windows)]
 fn is_running(game: &Game) -> bool {
+    use std::fs::OpenOptions;
     use std::os::windows::fs::OpenOptionsExt;
 
+    use crate::launcher::LAUNCHER;
+
     const SHARING_VIOLATION: i32 = 32;
-    ["script", "system"].iter().any(|name| {
-        let alone = std::fs::OpenOptions::new().read(true).share_mode(0).open(game.archive(name));
-        alone.is_err_and(|error| error.raw_os_error() == Some(SHARING_VIOLATION))
-    })
+    let is_held = |file: std::io::Result<_>| {
+        file.is_err_and(|error: std::io::Error| error.raw_os_error() == Some(SHARING_VIOLATION))
+    };
+    let mut archives = ["script", "system"].iter().map(|name| game.archive(name));
+    archives.any(|path| is_held(OpenOptions::new().read(true).share_mode(0).open(path)))
+        || is_held(OpenOptions::new().write(true).open(game.root.join(LAUNCHER)))
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]

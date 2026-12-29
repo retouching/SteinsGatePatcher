@@ -13,6 +13,7 @@ use crate::drawing::{self, Fonts, Sheet};
 use crate::edition::Edition;
 use crate::error::{Error, Result};
 use crate::glyphs::{Glyphs, Needs, Side};
+use crate::launcher;
 use crate::markup::{self, MarkupError, Message, Piece, Pieces};
 use crate::po;
 use crate::project::{Menus, Place};
@@ -43,6 +44,8 @@ pub struct Texts {
     boards: Vec<(Lines, usize)>,
     pub glyphs: Glyphs,
     pub words: Words,
+    /// Those of the launcher, by their names.
+    pub launcher: BTreeMap<String, String>,
     /// All of them, for the fingerprint of the translation.
     pub seal: Seal,
 }
@@ -106,6 +109,12 @@ fn tidy(translation: &str) -> Cow<'_, str> {
         return bound(translation);
     }
     bound(&translation.nfc().collect::<String>()).into_owned().into()
+}
+
+/// A translated text as the launcher shows it: on one line. Its fonts do not have the narrow space.
+pub fn for_the_launcher(translation: &str) -> String {
+    let line = translation.split([' ', '\n']).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
+    tidy(&line).replace('\u{202F}', "\u{A0}")
 }
 
 /// Keeps the signs that have a space next to them, as in French, on the line of their word. Few
@@ -209,10 +218,10 @@ impl Texts {
                 };
                 matching += 1;
                 let unit = Unit { source: entry.key().1, ..file.unit(found) };
-                let added = if let Target::Words(places) = unit.target {
-                    self.add_words(catalog, places, translation, replaced)?
-                } else {
-                    self.add(catalog, file, &unit, &catalog.with_symbols(translation), entry.line)?
+                let added = match unit.target {
+                    Target::Words(places) => self.add_words(catalog, places, translation, replaced)?,
+                    Target::Launcher(key) => self.add_to_the_launcher(key, translation),
+                    _ => self.add(catalog, file, &unit, &catalog.with_symbols(translation), entry.line)?,
                 };
                 match added {
                     Ok(()) => {
@@ -271,9 +280,16 @@ impl Texts {
                     self.bodies.insert(*sort_key, text);
                 }
             }
-            Target::Strings(..) | Target::Words(_) | Target::Nowhere => {}
+            Target::Strings(..) | Target::Words(_) | Target::Launcher(_) | Target::Nowhere => {}
         }
         Ok(Ok(()))
+    }
+
+    /// The same for the launcher, which is another program.
+    fn add_to_the_launcher(&mut self, key: &str, translation: &str) -> Result<(), ProblemKind> {
+        launcher::check(key, translation)?;
+        self.launcher.insert(key.to_owned(), for_the_launcher(translation));
+        Ok(())
     }
 
     fn push(&mut self, content: &str, line: usize, room: Room) -> usize {
@@ -661,6 +677,7 @@ pub fn check(checks: &Checks, file: &TextFile, unit: &Unit, translation: &str) -
             Ok(look(alphabet, &|text| board_lines(text, board, glyphs, alphabet.style).err()))
         }
         Target::Nowhere => Ok(None),
+        Target::Launcher(key) => Ok(launcher::check(key, translation).err()),
         Target::Words(_) if is_replaced(unit, replaced) => Ok(None),
         Target::Words(places) => {
             Ok(changed_picture(catalog, places, replaced)?.or_else(|| words_problem(places, translation, fonts)))
@@ -689,8 +706,8 @@ pub fn plan<'t>(
     let mut planned = Texts::default();
     for (file, unit, translation) in texts {
         let file = &catalog.files[file];
-        // The words of the pictures have other fonts. A text with a mistake does not go in the game.
-        if !matches!(file.unit(unit).target, Target::Words(_)) {
+        // The pictures and the launcher have other fonts. A text with a mistake does not go in the game.
+        if !matches!(file.unit(unit).target, Target::Words(_) | Target::Launcher(_)) {
             let _ = planned.add(catalog, file, &file.unit(unit), translation, 0)?;
         }
     }

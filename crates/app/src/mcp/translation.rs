@@ -10,6 +10,7 @@ use super::texts::{Count, readable};
 use super::tools::Arguments;
 use super::{Answer, ENGLISH, Refusal, Server, full_path, said};
 use crate::dialogs::Form;
+use crate::launcher::LAUNCHER;
 use crate::task;
 
 /// What the texts look like and what limits them, for the translators and for the agents.
@@ -18,7 +19,8 @@ const GUIDE: &str = include_str!("../../../../docs/texts.md");
 /// Problems listed by a check. The rest can wait for these ones.
 const MOST_PROBLEMS: usize = 100;
 
-const SECTIONS: [Section; 5] = [Section::Story, Section::Interface, Section::Phone, Section::Tips, Section::Boards];
+const SECTIONS: [Section; 6] =
+    [Section::Story, Section::Interface, Section::Phone, Section::Tips, Section::Boards, Section::Launcher];
 
 pub fn guide(_: &mut Server, _: &Arguments) -> Answer {
     said(GUIDE)
@@ -263,7 +265,7 @@ pub fn install(server: &mut Server, _: &Arguments) -> Answer {
     }
     let report = {
         let _turn = server.config.turns().game(&server.progress)?;
-        engine::install(&game, &location, &info, &server.progress)?
+        engine::install(&game, &location, &info, LAUNCHER, &server.progress)?
     };
     let summary = summary(&server.open()?.project, &report);
     said(format!("{} is installed. The user can start the game.\n{summary}", info.name))

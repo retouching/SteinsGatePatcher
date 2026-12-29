@@ -12,7 +12,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
 OUTPUT = ROOT / "crates/app/assets/licenses.txt"
-SYSTEMS = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
+WINDOWS = "x86_64-pc-windows-msvc"
+# The Windows launcher is in the program of each system.
+PROGRAMS = [
+    ("steins-gate-patcher", WINDOWS),
+    ("steins-gate-patcher", "x86_64-unknown-linux-gnu"),
+    ("sgp-launcher", WINDOWS),
+]
 # The first words of each license, and its last ones if something else can follow in the same file. When a library
 # gives a choice, the first license of this list is taken.
 LICENSES = {
@@ -50,12 +56,12 @@ def cargo(*arguments):
 
 
 def libraries():
-    """The libraries that are in the program, on one system or the other."""
+    """The libraries that are in the program and in its launcher, on one system or the other."""
     packages = json.loads(cargo("metadata", "--format-version=1"))["packages"]
     known = {(package["name"], package["version"]): package for package in packages}
     found = set()
-    for system in SYSTEMS:
-        tree = ["tree", "-p", "steins-gate-patcher", "-e", "normal,no-proc-macro", "--target", system]
+    for program, system in PROGRAMS:
+        tree = ["tree", "-p", program, "-e", "normal,no-proc-macro", "--target", system]
         for line in cargo(*tree, "--prefix", "none", "--format", "{p}").splitlines():
             name, version = line.split()[:2]
             found.add((name, version.removeprefix("v")))

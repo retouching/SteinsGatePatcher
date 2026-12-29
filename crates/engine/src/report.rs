@@ -80,6 +80,10 @@ pub enum ProblemKind {
     UnopenedTag(String),
     /// A tag, then another one that starts before the first one ends.
     NestedTag(String, String),
+    /// The launcher writes something in the place of this word, which is not in the text.
+    MissingWord(&'static str),
+    /// The game has a launcher that the patcher does not know. It stays, in its own language.
+    UnknownLauncher,
     /// The links must be as many as in the official text.
     Links(usize),
     /// A message board only has room for a number of lines.

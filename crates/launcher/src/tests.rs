@@ -15,7 +15,7 @@ use crate::fonts;
 use crate::game::Play;
 use crate::pages::SIZE;
 use crate::texts::Texts;
-use crate::window::{SEARCH, STARTING, Start, Window};
+use crate::window::{SEARCH, Start, Window};
 
 const XBOX: &str = "{B7ADDFE0-25D6-11F0-8001-444553540000}";
 const OTHER: &str = "{0A1B2C3D-0000-11F0-8002-444553540000}";
@@ -305,6 +305,8 @@ fn the_game_starts_without_its_settings() {
 #[cfg(unix)]
 #[test]
 fn a_dial_turns_while_the_game_starts() {
+    use crate::window::STARTING;
+
     let mut bench = Bench::new(Setup::default());
     write_game(&bench.game, "sleep 2");
     assert!(!bench.shows(STARTING));

@@ -79,7 +79,9 @@ impl From<Error> for Refusal {
     fn from(error: Error) -> Self {
         match error {
             // An agent that has a terminal would stop the game, and what was not saved in it.
-            Error::GameRunning => "The game is open. Ask the user to save and close it, then try again.".into(),
+            Error::GameRunning => {
+                "The game or its launcher is open. Ask the user to save and close it, then try again.".into()
+            }
             Error::Io { path, source } if source.kind() == ErrorKind::PermissionDenied => Self(format!(
                 "This file cannot be changed: {}. Ask the user to close the programs that use it, then try again.",
                 path.display()

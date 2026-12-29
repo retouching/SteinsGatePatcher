@@ -10,6 +10,7 @@ mod console;
 mod dialogs;
 mod discord;
 mod language;
+mod launcher;
 mod mcp;
 mod meter;
 mod nixie;

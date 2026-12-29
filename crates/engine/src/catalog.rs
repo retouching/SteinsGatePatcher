@@ -13,6 +13,7 @@ use crate::edition::Edition;
 use crate::error::{Error, Result};
 use crate::game::Game;
 use crate::install::official;
+use crate::launcher::{self, LAUNCHER};
 use crate::markup::{self, Message};
 use crate::mpk::Archive;
 use crate::patch::SCRIPTS;
@@ -74,6 +75,8 @@ pub enum Section {
     Phone,
     Tips,
     Boards,
+    /// The program that starts the game.
+    Launcher,
 }
 
 /// A mail, with its strings of `_MAIL`.
@@ -131,7 +134,8 @@ pub struct TextFile {
     /// The context of each text, its notes and the text itself.
     content: String,
     units: Vec<Stored>,
-    /// For a translation made from another version of the game, whose texts are not there: what finds each one.
+    /// What finds each text without its source: for those of the launcher, and for a translation made from another
+    /// version of the game, whose texts are not there.
     keys: Option<HashMap<u32, usize>>,
 }
 
@@ -192,6 +196,12 @@ impl TextFile {
             self.content.len() as u32
         });
         self.units.push(Stored { ends, letters: letters(source), target });
+    }
+
+    /// Adds a text that its context is enough to find, whatever its source was when it was translated.
+    pub fn push_named(&mut self, context: &str, notes: &str, source: &str, target: Target) {
+        self.keys.get_or_insert_default().insert(key_of(Some(context), ""), self.units.len());
+        self.push(context, notes, source, target);
     }
 
     /// The file name alone.
@@ -267,6 +277,8 @@ pub enum Target {
     Lines(Box<Lines>),
     /// Words drawn in the pictures.
     Words(Box<[captions::Id]>),
+    /// A text of the launcher, by its name.
+    Launcher(&'static str),
     /// The game does not have this text of another version.
     Nowhere,
 }
@@ -277,7 +289,9 @@ impl Target {
         let (first, reading, others) = match self {
             Self::Strings(first, others) => (Some(*first), None, &**others),
             Self::Title { title, reading, .. } => (Some(*title), *reading, &[][..]),
-            Self::Speaker(..) | Self::Lines(_) | Self::Words(_) | Self::Nowhere => (None, None, &[][..]),
+            Self::Speaker(..) | Self::Lines(_) | Self::Words(_) | Self::Launcher(_) | Self::Nowhere => {
+                (None, None, &[][..])
+            }
         };
         first.into_iter().chain(reading).chain(others.iter().copied())
     }
@@ -414,6 +428,9 @@ impl Catalog {
         catalog.pictures = Arc::new(captions::Pictures::of(game, catalog.edition));
         if catalog.pictures.numbers().next().is_some() {
             catalog.files.push(words(catalog.pictures.numbers(), Some));
+        }
+        if game.root().join(LAUNCHER).is_file() {
+            catalog.files.push(launcher::text_file(catalog.edition));
         }
         Ok(catalog)
     }

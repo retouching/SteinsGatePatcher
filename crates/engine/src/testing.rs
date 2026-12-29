@@ -14,6 +14,9 @@ use crate::mpk::{ENTRY, HEADER, align};
 pub(crate) const P: Alphabet = Edition::English.alphabet(Style::Proportional);
 pub(crate) const F: Alphabet = Edition::English.alphabet(Style::Fixed);
 
+/// What the tests put in the place of the launcher of the game.
+pub const OFFICIAL_LAUNCHER: &[u8] = b"the launcher of the game";
+
 /// A temporary folder, deleted at the end of the test.
 pub struct Folder {
     pub path: PathBuf,

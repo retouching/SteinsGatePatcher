@@ -15,6 +15,7 @@ use crate::catalog::{
 use crate::edition::Edition;
 use crate::error::{Error, Result};
 use crate::flow::{self, Edit, Show};
+use crate::launcher;
 use crate::po;
 use crate::sc3::{Script, Tokens, code};
 use crate::texts::check_tags;
@@ -179,6 +180,7 @@ impl Bridge {
                 "mails" => crossing.mails(&mut crossed)?,
                 "boards" => crossing.boards(&mut crossed)?,
                 "interface" => crossing.interface(&mut crossed)?,
+                "launcher" => crossed.file = launcher::text_file(crossing.catalog.edition),
                 _ => crossed.file = crossing.pictures(),
             }
             crossing.catalog.files.push(crossed.file);

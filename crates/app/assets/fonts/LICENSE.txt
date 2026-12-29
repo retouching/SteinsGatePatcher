@@ -10,6 +10,39 @@ It is in the title bar that the program draws on some Linux desktops.
 Copyright (c) 2009-2011, Understanding Limited (dave@understandinglimited.com),
 Copyright (c) 2010-2011, Jakub Steiner (jimmac@gmail.com).
 
+# IM FELL DW Pica
+
+It is in the launcher, like those that follow. Of those, the launcher only has some letters, except Courier Prime.
+
+Copyright (c) 2007, Igino Marini (www.iginomarini.com),
+with Reserved Font Name IM FELL DW Pica Roman.
+
+# Courier Prime
+
+Copyright 2015 The Courier Prime Project Authors (https://github.com/quoteunquoteapps/CourierPrime).
+
+# EB Garamond
+
+Copyright 2017 The EB Garamond Project Authors (https://github.com/octaviopardo/EBGaramond12).
+
+# IBM Plex Mono
+
+Copyright 2017 IBM Corp.,
+with Reserved Font Name Plex.
+
+# Shippori Mincho B1
+
+Copyright 2021 The Shippori Mincho Project Authors (https://github.com/fontdasu/ShipporiMincho).
+
+# Noto Serif CJK
+
+Copyright 2017-2024 Adobe (http://www.adobe.com/).
+
+# Noto Sans CJK
+
+Copyright 2014-2021 Adobe (http://www.adobe.com/),
+with Reserved Font Name Source.
+
 # SIL Open Font License
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.

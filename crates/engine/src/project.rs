@@ -586,6 +586,7 @@ impl Project {
                 });
                 Ok(self.letters.scene(&message, name.as_deref(), &pieces, &picture()))
             }
+            Target::Launcher(_) => Ok(self.letters.page(&menus::plain(text), Style::Proportional, PAGE_WIDTH).into()),
             Target::Words(_) => unreachable!("words are drawn in their picture"),
             Target::Nowhere => unreachable!("a draft is for the version of the game"),
         }

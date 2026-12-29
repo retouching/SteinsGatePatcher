@@ -2,11 +2,12 @@
 //!
 //! Everything the patcher keeps is in a folder of its own, next to the files of the game:
 //!
-//! - `original/`: the official archives, for as long as a translation takes their place;
-//! - `new/`: the archives being written;
-//! - `installed.toml`: what is installed, and how to recognise the archives written by the patcher.
+//! - `original/`: the official files, for as long as a translation takes their place;
+//! - `new/`: the files being written;
+//! - `installed.toml`: what is installed, and how to recognise the files written by the patcher;
+//! - what the launcher of the patcher reads and writes, when it takes the place of the one of the game.
 //!
-//! An archive of the game is only ever replaced by renaming a complete file over it. Whatever the
+//! A file of the game is only ever replaced by renaming a complete file over it. Whatever the
 //! moment the operation stops, each one is either official or recorded as ours.
 
 use std::cell::RefCell;
@@ -19,6 +20,7 @@ use std::time::Duration;
 use crate::captions::fingerprint;
 use crate::error::{At, Error, Result, is_held};
 use crate::game::Game;
+use crate::launcher::{self, LAUNCHER};
 use crate::mpk::Archive;
 use crate::patch::{PICTURES, Patch, SCRIPTS};
 use crate::progress::Progress;
@@ -54,6 +56,8 @@ pub struct Installed {
     pub source: Option<PathBuf>,
     /// What tells it from another state of the same translation, as in its `Report`.
     pub content: Option<String>,
+    /// SHA-256 of the launcher, ours or official. Nothing if the patcher leaves the one of the game alone.
+    pub launcher: Option<String>,
 }
 
 /// Content of `installed.toml`. The first patchers did not write all of it.
@@ -64,9 +68,11 @@ struct Record {
     content: Option<String>,
     translation: Info,
     archives: Vec<Written>,
+    /// Apart from the archives, for the patchers that only know them.
+    launcher: Option<Written>,
 }
 
-/// An archive written by the patcher.
+/// A file written by the patcher.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Written {
     name: String,
@@ -91,26 +97,30 @@ pub fn check_whole(game: &Game, translation: &Location, progress: &Progress) -> 
     Ok(patch.report)
 }
 
-/// Path of the official version of an archive.
+/// Path of the official version of an archive, or of the launcher.
 pub(crate) fn official(game: &Game, name: &str) -> Result<PathBuf> {
     Workspace::open(game).official(name)
 }
 
-/// The same for all the archives that a translation can change.
+/// The same for all the files that a translation can change.
 pub(crate) fn official_files(game: &Game) -> Result<Vec<PathBuf>> {
     let workspace = Workspace::open(game);
-    [SCRIPTS].into_iter().chain(PICTURES).map(|name| workspace.official(name)).collect()
+    [SCRIPTS, LAUNCHER].into_iter().chain(PICTURES).map(|name| workspace.official(name)).collect()
 }
 
 /// Looks at what is installed, and removes what an interrupted operation left.
 pub fn state(game: &Game) -> Result<State> {
     let workspace = Workspace::open(game);
     let names = workspace.names();
-    let mut ours = 0;
+    let mut ours = BTreeSet::new();
     for name in &names {
-        ours += usize::from(workspace.is_ours(name)?);
+        if workspace.is_ours(name)? {
+            ours.insert(name.as_str());
+        }
     }
-    if ours == 0 {
+    // Without a translated archive, the launcher alone is a leftover: an older patcher does not take it away.
+    let has_archives = workspace.record.as_ref().is_none_or(|record| !record.archives.is_empty());
+    if ours.iter().all(|&name| name == LAUNCHER && has_archives) {
         // Steam put its own files back, or nothing was installed. The state is right even if the
         // leftovers cannot be removed.
         let _ = workspace.put_all_back();
@@ -119,29 +129,40 @@ pub fn state(game: &Game) -> Result<State> {
     let _ = workspace.clean();
     let Some(record) = &workspace.record else { return Ok(State::Incomplete(None)) };
     let Record { share, source, content, translation, .. } = record.clone();
-    let installed = Installed { translation, share, source, content };
-    let complete = ours == names.len() && names.len() == record.archives.len();
+    let launcher = match &record.launcher {
+        Some(written) => written.hashes.last().cloned(),
+        None => launcher::hash_of_the_official(game)?.filter(|hash| launcher::is_official(hash)),
+    };
+    let installed = Installed { translation, share, source, content, launcher };
+    let complete = ours.len() == names.len() && names.len() == record.files().count();
     Ok(if complete { State::Translated(installed) } else { State::Incomplete(Some(installed)) })
 }
 
-/// Installs a translation, in place of the one already there.
-pub fn install(game: &Game, translation: &Location, info: &Info, progress: &Progress) -> Result<Report> {
+/// Installs a translation, in place of the one already there. The launcher takes the place of the one of the game.
+pub fn install(
+    game: &Game,
+    translation: &Location,
+    info: &Info,
+    launcher: Option<&[u8]>,
+    progress: &Progress,
+) -> Result<Report> {
     if game.is_running() {
         return Err(Error::GameRunning);
     }
     let workspace = Workspace::open(game);
     progress.stage(0.0, PREPARED, Patch::STEPS);
     let patch = Patch::prepare(game, translation, progress)?;
-    let written = workspace.write(&patch, progress);
+    let launcher = launcher.filter(|_| patch.has_a_known_launcher);
+    let written = workspace.write(&patch, launcher, progress);
     if written.is_err() {
         // Half-written files are of no use. The error to report is the first one.
         let _ = workspace.clean();
     }
-    let (archives, report) = written?;
+    let (archives, launcher, report) = written?;
     // A TOML file only has text, and the name of a folder can be something else.
     let source = translation.path.to_str().map(PathBuf::from);
     let (share, content) = (report.coverage().share(), Some(report.content.clone()));
-    workspace.replace(&Record { share, source, content, translation: info.clone(), archives })?;
+    workspace.replace(&Record { share, source, content, translation: info.clone(), archives, launcher }, &patch)?;
     Ok(report)
 }
 
@@ -160,6 +181,17 @@ struct Workspace<'a> {
     record: Option<Record>,
 }
 
+impl Record {
+    fn files(&self) -> impl Iterator<Item = &Written> {
+        self.archives.iter().chain(&self.launcher)
+    }
+}
+
+/// Name of the file of an archive, or of the launcher.
+fn file_of(name: &str) -> String {
+    if name == LAUNCHER { name.to_owned() } else { format!("{name}.mpk") }
+}
+
 impl<'a> Workspace<'a> {
     fn open(game: &'a Game) -> Self {
         let folder = game.root().join(FOLDER);
@@ -168,30 +200,40 @@ impl<'a> Workspace<'a> {
         Self { game, folder, record }
     }
 
-    fn backup(&self, name: &str) -> PathBuf {
-        self.folder.join(ORIGINAL).join(format!("{name}.mpk"))
+    /// Where a file is in the game.
+    fn place(&self, name: &str) -> PathBuf {
+        if name == LAUNCHER { self.game.root().join(name) } else { self.game.archive(name) }
     }
 
-    /// Names of the archives in `original/`.
+    fn backup(&self, name: &str) -> PathBuf {
+        self.folder.join(ORIGINAL).join(file_of(name))
+    }
+
+    /// Names of the files in `original/`.
     fn backups(&self) -> Vec<String> {
         let files = fs::read_dir(self.folder.join(ORIGINAL)).into_iter().flatten().flatten();
-        files.filter_map(|file| Some(file.file_name().to_str()?.strip_suffix(".mpk")?.to_owned())).collect()
+        let name = |file: &str| Some(if file == LAUNCHER { file } else { file.strip_suffix(".mpk")? }.to_owned());
+        files.filter_map(|file| name(file.file_name().to_str()?)).collect()
     }
 
-    /// Names of the archives that a translation replaced, or was about to.
+    /// Names of the files that a translation replaced, or was about to.
     fn names(&self) -> BTreeSet<String> {
-        let recorded = self.record.iter().flat_map(|record| &record.archives).map(|archive| archive.name.clone());
+        let recorded = self.record.iter().flat_map(Record::files).map(|file| file.name.clone());
         recorded.chain(self.backups()).collect()
     }
 
     fn written(&self, name: &str) -> Option<&Written> {
-        self.record.as_ref()?.archives.iter().find(|archive| archive.name == name)
+        self.record.as_ref()?.files().find(|file| file.name == name)
     }
 
-    /// Whether the archive in the game was written by the patcher. Steam may have replaced it since.
+    /// Whether the file in the game was written by the patcher. Steam may have replaced it since.
     fn is_ours(&self, name: &str) -> Result<bool> {
-        let path = self.game.archive(name);
-        let Some(written) = self.written(name) else { return Ok(self.backup(name).is_file()) };
+        let path = self.place(name);
+        let Some(written) = self.written(name) else {
+            // An older patcher forgets the launcher, and Steam can have put its own back since.
+            let is_official = || Ok::<_, Error>(name == LAUNCHER && launcher::is_official(&hash(&path)?));
+            return Ok(self.backup(name).is_file() && path.is_file() && !is_official()?);
+        };
         let metadata = match fs::metadata(&path) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
             metadata => metadata.at(&path)?,
@@ -202,17 +244,23 @@ impl<'a> Workspace<'a> {
         Ok(written.hashes.contains(&hash(&path)?))
     }
 
-    /// The official version of an archive: in the game, or in the backup when a translation took its place.
+    /// The official version of a file: in the game, or in the backup when a translation took its place. An antivirus
+    /// can take the launcher away: the backup is then the only one.
     fn official(&self, name: &str) -> Result<PathBuf> {
-        if !self.is_ours(name)? {
-            return Ok(self.game.archive(name));
+        let (current, backup) = (self.place(name), self.backup(name));
+        if !self.is_ours(name)? && (current.is_file() || !backup.is_file()) {
+            return Ok(current);
         }
-        let backup = self.backup(name);
         if backup.is_file() { Ok(backup) } else { Err(Error::BackupMissing(backup)) }
     }
 
-    /// Writes the new archives in `new/`.
-    fn write(&self, patch: &Patch, progress: &Progress) -> Result<(Vec<Written>, Report)> {
+    /// Writes the new files in `new/`.
+    fn write(
+        &self,
+        patch: &Patch,
+        launcher: Option<&[u8]>,
+        progress: &Progress,
+    ) -> Result<(Vec<Written>, Option<Written>, Report)> {
         let folder = self.folder.join(NEW);
         fs::create_dir_all(&folder).at(&folder)?;
         let mut archives = Vec::new();
@@ -220,63 +268,71 @@ impl<'a> Workspace<'a> {
             archives.push((name, Archive::open(&self.official(name)?)?));
         }
         let total = archives.iter().flat_map(|(_, archive)| archive.entries()).map(|entry| entry.size).sum();
-        self.check_space(total)?;
+        self.check_space(total + launcher.map_or(0, |launcher| launcher.len() as u64))?;
 
         progress.stage(PREPARED, 1.0, total);
         let problems = RefCell::new(Vec::new());
         let mut written = Vec::new();
         for (name, archive) in &mut archives {
             let changes = patch.changes(archive, name, &problems);
-            let path = folder.join(format!("{name}.mpk"));
-            archive.write_with(changes, &path, progress)?;
-            let current = self.game.archive(name);
-            let permissions = fs::metadata(&current).at(&current)?.permissions();
-            fs::set_permissions(&path, permissions).at(&path)?;
-            let metadata = fs::metadata(&path).at(&path)?;
-            let mut hashes = self.written(name).map_or_default(|written| written.hashes.clone());
-            hashes.push(hash(&path)?);
-            hashes.dedup();
-            written.push(Written {
-                name: (*name).to_owned(),
-                size: metadata.len(),
-                modified: modified(&metadata),
-                hashes,
-            });
+            archive.write_with(changes, &folder.join(file_of(name)), progress)?;
+            written.push(self.describe(name)?);
         }
+        let launcher = launcher.map(|launcher| {
+            write_whole(launcher, &folder.join(LAUNCHER))?;
+            self.describe(LAUNCHER)
+        });
+        let launcher = launcher.transpose()?;
         let mut report = patch.report.clone();
         report.pictures -= problems.borrow().len();
         report.problems.append(&mut problems.take());
-        Ok((written, report))
+        Ok((written, launcher, report))
     }
 
-    /// Puts the new archives in the game.
-    fn replace(&self, record: &Record) -> Result<()> {
+    /// What will tell a file of `new/` from the official one once it is in the game.
+    fn describe(&self, name: &str) -> Result<Written> {
+        let (path, official) = (self.folder.join(NEW).join(file_of(name)), self.official(name)?);
+        let permissions = fs::metadata(&official).at(&official)?.permissions();
+        fs::set_permissions(&path, permissions).at(&path)?;
+        let metadata = fs::metadata(&path).at(&path)?;
+        let mut hashes = self.written(name).map_or_default(|written| written.hashes.clone());
+        hashes.push(hash(&path)?);
+        hashes.dedup();
+        Ok(Written { name: name.to_owned(), size: metadata.len(), modified: modified(&metadata), hashes })
+    }
+
+    /// Puts the new files in the game.
+    fn replace(&self, record: &Record, patch: &Patch) -> Result<()> {
         let folder = self.folder.join(ORIGINAL);
         fs::create_dir_all(&folder).at(&folder)?;
-        for archive in &record.archives {
-            if !self.is_ours(&archive.name)? {
-                self.back_up(&archive.name)?;
+        for file in record.files() {
+            if self.official(&file.name)? == self.place(&file.name) {
+                self.back_up(&file.name)?;
             }
         }
         // Numbers, text and lists always have a TOML form.
         write_whole(toml::to_string(record).expect("plain values").as_bytes(), &self.folder.join(RECORD))?;
 
-        for archive in &record.archives {
-            let new = self.folder.join(NEW).join(format!("{}.mpk", archive.name));
-            rename(&new, &self.game.archive(&archive.name), PATIENCE)?;
+        if record.launcher.is_some() {
+            patch.words_of_the_launcher(&record.translation).write(self.game.root(), patch.files())?;
+        } else {
+            launcher::clean(self.game.root())?;
         }
-        // Archives that only the previous translation changed.
+        for file in record.files() {
+            rename(&self.folder.join(NEW).join(file_of(&file.name)), &self.place(&file.name), PATIENCE)?;
+        }
+        // Files that only the previous translation changed.
         for name in self.backups() {
-            if record.archives.iter().all(|archive| archive.name != name) {
+            if record.files().all(|file| file.name != name) {
                 self.put_back(&name)?;
             }
         }
         self.clean()
     }
 
-    /// Keeps the official version of an archive. A second name for the same file costs nothing.
+    /// Keeps the official version of a file. A second name for the same file costs nothing.
     fn back_up(&self, name: &str) -> Result<()> {
-        let (current, backup) = (self.game.archive(name), self.backup(name));
+        let (current, backup) = (self.place(name), self.backup(name));
         remove(&backup)?;
         if fs::hard_link(&current, &backup).is_ok() {
             return Ok(());
@@ -294,16 +350,14 @@ impl<'a> Workspace<'a> {
         }
         result?;
         remove(&self.folder.join(RECORD))?;
+        launcher::clean(self.game.root())?;
         self.clean()
     }
 
-    /// Puts back the official version of an archive, unless Steam already did.
+    /// Puts back the official version of a file, unless Steam already did.
     fn put_back(&self, name: &str) -> Result<()> {
-        let backup = self.backup(name);
-        if !self.is_ours(name)? {
-            return remove(&backup);
-        }
-        rename(&self.official(name)?, &self.game.archive(name), PATIENCE)
+        let (current, official) = (self.place(name), self.official(name)?);
+        if official == current { remove(&self.backup(name)) } else { rename(&official, &current, PATIENCE) }
     }
 
     /// Removes the files being written, and the folders that end up empty.
@@ -370,7 +424,7 @@ fn rename(from: &Path, to: &Path, tries: u32) -> Result<()> {
     }
 }
 
-fn remove(path: &Path) -> Result<()> {
+pub(crate) fn remove(path: &Path) -> Result<()> {
     match fs::remove_file(path) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error).at(path),
         _ => Ok(()),
@@ -384,12 +438,16 @@ fn hash(path: &Path) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::LauncherWords;
     use crate::image::Image;
-    use crate::testing::{self, Folder, strings};
+    use crate::report::{Problem, ProblemKind};
+    use crate::testing::{self, Folder, OFFICIAL_LAUNCHER, strings};
 
     const SCENE: &str = "msgctxt \"0\"\nmsgid \"“Who is it?”\"\nmsgstr \"“Qui est là ?”\"\n";
     const SCRIPTS: &str = "STEINS;GATE/USRDIR/script.mpk";
     const PICTURES: &str = "STEINS;GATE/USRDIR/system.mpk";
+    const PROGRAM: &str = "STEINS;GATE/Launcher.exe";
+    const OURS: Option<&[u8]> = Some(b"the launcher of the patcher");
 
     struct Bench {
         folder: Folder,
@@ -408,8 +466,23 @@ mod tests {
         }
 
         fn install(&self, translation: &Location) -> Result<Report> {
-            let info = Info { name: translation.name(), ..Info::default() };
-            install(&self.game, translation, &info, &Progress::default())
+            self.install_with(translation, None)
+        }
+
+        fn install_with(&self, translation: &Location, launcher: Option<&[u8]>) -> Result<Report> {
+            let info = Info { name: translation.name(), authors: vec!["Okabe".into()], ..Info::default() };
+            install(&self.game, translation, &info, launcher, &Progress::default())
+        }
+
+        fn launcher(&self) -> Vec<u8> {
+            self.folder.read(PROGRAM)
+        }
+
+        /// What an older patcher knows of the record.
+        fn forget_the_launcher(&self) {
+            let record = self.game.root().join(FOLDER).join(RECORD);
+            let text = fs::read_to_string(&record).unwrap();
+            fs::write(&record, text.split("[launcher]").next().unwrap()).unwrap();
         }
 
         fn current(&self) -> [Vec<u8>; 2] {
@@ -597,7 +670,7 @@ mod tests {
         let bench = Bench::new();
         let progress = Progress::default();
         progress.cancel();
-        let result = install(&bench.game, &bench.translation, &Info::default(), &progress);
+        let result = install(&bench.game, &bench.translation, &Info::default(), None, &progress);
         assert!(matches!(result, Err(Error::Cancelled)));
         assert!(bench.is_clean());
     }
@@ -669,5 +742,142 @@ mod tests {
         assert!(matches!(restore(&bench.game), Err(Error::BackupMissing(_))));
         // The other archive is official again.
         assert!(bench.current() == [translated[0].clone(), bench.official[1].clone()]);
+    }
+
+    fn with_a_launcher() -> Bench {
+        let bench = Bench::new();
+        bench.folder.write(PROGRAM, OFFICIAL_LAUNCHER);
+        bench
+    }
+
+    fn installed(bench: &Bench) -> Installed {
+        match state(&bench.game).unwrap() {
+            State::Translated(installed) => installed,
+            state => panic!("{state:?}"),
+        }
+    }
+
+    #[test]
+    fn the_launcher_takes_the_place_of_the_one_of_the_game() {
+        let bench = with_a_launcher();
+        bench.folder.write("fr/text/launcher.po", "msgctxt \"play\"\nmsgid \"Play\"\nmsgstr \"Jouer\"\n");
+        let report = bench.install_with(&bench.translation, OURS).unwrap();
+        assert!(report.problems.is_empty(), "{:?}", report.problems);
+        assert!(bench.is_translated("fr"));
+        assert_eq!(bench.launcher(), OURS.unwrap());
+        assert_eq!(installed(&bench).launcher, Some(fingerprint(OURS.unwrap()).unwrap()));
+        let words = LauncherWords::read(bench.game.root()).unwrap();
+        assert_eq!((&*words.name, &*words.authors), ("fr", &["Okabe".to_owned()][..]));
+        assert_eq!(words.text("play"), Some("Jouer"));
+        assert_eq!(words.text("quit"), None);
+
+        // A newer one takes its place, and the official one stays in the backup.
+        bench.install_with(&bench.translation, Some(b"a newer one")).unwrap();
+        assert_eq!(bench.launcher(), b"a newer one");
+        bench.folder.write("STEINS;GATE/SteinsGatePatcher/launcher.log", "It started the game.");
+        restore(&bench.game).unwrap();
+        assert_eq!(bench.launcher(), OFFICIAL_LAUNCHER);
+        assert!(bench.is_clean());
+
+        // A patcher that was built without it puts the official one back.
+        bench.install_with(&bench.translation, OURS).unwrap();
+        bench.install(&bench.translation).unwrap();
+        assert_eq!(bench.launcher(), OFFICIAL_LAUNCHER);
+        assert_eq!(installed(&bench).launcher, Some(fingerprint(OFFICIAL_LAUNCHER).unwrap()));
+        assert_eq!(LauncherWords::read(bench.game.root()).unwrap(), LauncherWords::default());
+        restore(&bench.game).unwrap();
+        assert!(bench.is_clean());
+    }
+
+    /// Its texts can be all that a translation has.
+    #[test]
+    fn a_translation_of_the_launcher_alone_is_one() {
+        let bench = with_a_launcher();
+        let translation = testing::translation(&bench.folder, "small", "");
+        bench.folder.write("small/text/launcher.po", "msgctxt \"play\"\nmsgid \"Play\"\nmsgstr \"Jouer\"\n");
+        bench.install_with(&translation, OURS).unwrap();
+        assert!(bench.is_translated("small") && bench.current() == bench.official);
+        bench.folder.write(PROGRAM, OFFICIAL_LAUNCHER);
+        assert!(bench.is_clean());
+    }
+
+    #[test]
+    fn a_launcher_that_nobody_knows_stays() {
+        let bench = Bench::new();
+        // Nothing to say about a game that has none.
+        assert!(bench.install_with(&bench.translation, OURS).unwrap().problems.is_empty());
+        assert!(!bench.game.root().join(LAUNCHER).exists());
+        assert_eq!(installed(&bench).launcher, None);
+
+        bench.folder.write(PROGRAM, "something else");
+        let report = bench.install_with(&bench.translation, OURS).unwrap();
+        let problem = Problem { file: LAUNCHER.into(), line: 0, kind: ProblemKind::UnknownLauncher };
+        assert_eq!(report.problems, [problem]);
+        assert_eq!(bench.launcher(), b"something else");
+        assert_eq!(installed(&bench).launcher, None);
+        restore(&bench.game).unwrap();
+        assert!(bench.is_clean() && bench.launcher() == b"something else");
+    }
+
+    #[test]
+    fn follows_what_happens_to_the_launcher() {
+        let bench = with_a_launcher();
+        bench.install_with(&bench.translation, OURS).unwrap();
+        // Steam put its own back.
+        bench.folder.write(PROGRAM, OFFICIAL_LAUNCHER);
+        assert!(matches!(state(&bench.game).unwrap(), State::Incomplete(Some(_))));
+        bench.install_with(&bench.translation, OURS).unwrap();
+        assert!(bench.is_translated("fr") && bench.launcher() == OURS.unwrap());
+
+        // An antivirus took ours away: the official one is not lost, whatever comes next.
+        fs::remove_file(bench.folder.path.join(PROGRAM)).unwrap();
+        assert!(matches!(state(&bench.game).unwrap(), State::Incomplete(Some(_))));
+        bench.install_with(&bench.translation, OURS).unwrap();
+        assert!(bench.is_translated("fr") && bench.launcher() == OURS.unwrap());
+        fs::remove_file(bench.folder.path.join(PROGRAM)).unwrap();
+        restore(&bench.game).unwrap();
+        assert!(bench.is_clean() && bench.launcher() == OFFICIAL_LAUNCHER);
+
+        // Steam put the archives back, and not the launcher.
+        bench.install_with(&bench.translation, OURS).unwrap();
+        bench.folder.write(SCRIPTS, &bench.official[0]);
+        bench.folder.write(PICTURES, &bench.official[1]);
+        assert!(bench.is_clean() && bench.launcher() == OFFICIAL_LAUNCHER);
+    }
+
+    /// It only knows the archives.
+    #[test]
+    fn an_older_patcher_leaves_the_launcher() {
+        let bench = with_a_launcher();
+        // It installed something else over ours.
+        bench.install_with(&bench.translation, OURS).unwrap();
+        bench.forget_the_launcher();
+        assert!(matches!(state(&bench.game).unwrap(), State::Incomplete(Some(_))));
+        bench.install_with(&bench.translation, OURS).unwrap();
+        assert!(bench.is_translated("fr"));
+
+        // It put the archives back, and lost the record.
+        bench.folder.write(SCRIPTS, &bench.official[0]);
+        bench.folder.write(PICTURES, &bench.official[1]);
+        let folder = bench.game.root().join(FOLDER);
+        for name in [RECORD, "original/script.mpk", "original/system.mpk"] {
+            fs::remove_file(folder.join(name)).unwrap();
+        }
+        assert!(bench.is_clean() && bench.launcher() == OFFICIAL_LAUNCHER);
+    }
+
+    /// The launcher has the letters of Europe. The others come from the translation.
+    #[test]
+    fn a_translation_brings_the_letters_that_the_launcher_lacks() {
+        let font = include_bytes!("../../launcher/assets/fonts/other-text.ttf");
+        let bench = with_a_launcher();
+        let own = bench.game.root().join(FOLDER).join("launcher-font");
+        let play = |text: &str| format!("msgctxt \"play\"\nmsgid \"Play\"\nmsgstr \"{text}\"\n");
+        bench.folder.write("fr/font/a.ttf", font);
+        for (text, needs_it) in [("Играть", false), ("เล่น", true), ("Chơi", false)] {
+            bench.folder.write("fr/text/launcher.po", play(text));
+            bench.install_with(&bench.translation, OURS).unwrap();
+            assert_eq!(own.exists(), needs_it, "{text}");
+        }
     }
 }

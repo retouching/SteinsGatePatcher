@@ -405,6 +405,7 @@ impl Language {
             (Section::Tips, English) => "Glossary",
             (Section::Tips, French) => "Glossaire",
             (Section::Boards, _) => "Forums",
+            (Section::Launcher, _) => "Launcher",
         }
     }
 
@@ -421,6 +422,8 @@ impl Language {
             (Section::Tips, French) => "Tout le glossaire",
             (Section::Boards, English) => "All pages",
             (Section::Boards, French) => "Toutes les pages",
+            (Section::Launcher, English) => "Launcher screens",
+            (Section::Launcher, French) => "Écrans du launcher",
         }
     }
 
@@ -979,8 +982,8 @@ impl Language {
                 "Le jeu est introuvable ici",
                 &format!("Il n’y a pas de Game.exe dans {}. Choisissez le dossier de STEINS;GATE.", short(path)),
             ),
-            (Error::GameRunning, English) => texts("The game is open", "Close it, then try again."),
-            (Error::GameRunning, French) => texts("Le jeu est ouvert", "Fermez-le, puis réessayez."),
+            (Error::GameRunning, English) => texts("The game or its launcher is open", "Close it, then try again."),
+            (Error::GameRunning, French) => texts("Le jeu ou son launcher est ouvert", "Fermez-le, puis réessayez."),
             (Error::BadGameFile { file, .. }, English) => texts(
                 "A game file is damaged",
                 &format!(
@@ -1232,6 +1235,18 @@ impl Language {
             }
             (ProblemKind::NestedTag(outer, inner), French) => {
                 format!("{{{inner}}} est dans {{{outer}}}. Écrivez {{/{outer}}} avant.")
+            }
+            (ProblemKind::MissingWord(word), English) => {
+                format!("The launcher writes something in the place of {word}: keep it in the text.")
+            }
+            (ProblemKind::MissingWord(word), French) => {
+                format!("Le launcher remplace {word} par autre chose : gardez-le dans le texte.")
+            }
+            (ProblemKind::UnknownLauncher, English) => {
+                "The patcher does not know this launcher. It stays as it is, in its own language.".into()
+            }
+            (ProblemKind::UnknownLauncher, French) => {
+                "Le patcher ne connaît pas ce launcher. Il reste tel quel, dans sa langue.".into()
             }
             (ProblemKind::Links(0), English) => "The original has no {link}…{/link}: remove them.".into(),
             (ProblemKind::Links(count), English) => {

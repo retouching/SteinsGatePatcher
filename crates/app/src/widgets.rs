@@ -717,6 +717,7 @@ pub enum Icon {
     Phone,
     Book,
     Boards,
+    Launcher,
     Picture,
 }
 
@@ -756,6 +757,11 @@ impl Icon {
             Self::Up => line(&[(-4.0, 2.0), (0.0, -2.0), (4.0, 2.0)]),
             Self::Left => line(&[(2.0, -4.5), (-2.5, 0.0), (2.0, 4.5)]),
             Self::Right => line(&[(-2.0, -4.5), (2.5, 0.0), (-2.0, 4.5)]),
+            // The window that starts the game.
+            Self::Launcher => {
+                painter.rect_stroke(Rect::from_center_size(centre, vec2(14.0, 11.0)), 2, stroke, StrokeKind::Middle);
+                line(&[(-1.8, -2.6), (2.6, 0.0), (-1.8, 2.6), (-1.8, -2.6)]);
+            }
             // Someone speaks.
             Self::Talk => line(&[
                 (-1.5, 3.5),

@@ -1362,7 +1362,8 @@ fn is_to_do(project: &Project, place: Place) -> bool {
 
 /// The sections that have texts, open on the first one to translate.
 fn shelves(project: &Project) -> Vec<Shelf> {
-    const SECTIONS: [Section; 5] = [Section::Story, Section::Interface, Section::Phone, Section::Tips, Section::Boards];
+    const SECTIONS: [Section; 6] =
+        [Section::Story, Section::Interface, Section::Phone, Section::Tips, Section::Boards, Section::Launcher];
     let shelf = |section| {
         let files = project.documents().iter().enumerate();
         let files = files.filter(|(_, document)| section == Section::Story && document.section == section);

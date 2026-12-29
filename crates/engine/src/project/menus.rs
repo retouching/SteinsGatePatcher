@@ -93,7 +93,11 @@ impl Menus {
                 match unit.target {
                     Target::Lines(lines) => _ = menus.strings.insert(lines.first, place),
                     Target::Words(ids) => menus.words.extend(ids.iter().map(|&id| (id, place))),
-                    Target::Strings(..) | Target::Title { .. } | Target::Speaker(..) | Target::Nowhere => {}
+                    Target::Strings(..)
+                    | Target::Title { .. }
+                    | Target::Speaker(..)
+                    | Target::Launcher(_)
+                    | Target::Nowhere => {}
                 }
             }
         }

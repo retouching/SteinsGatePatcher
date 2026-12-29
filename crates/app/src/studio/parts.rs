@@ -138,6 +138,7 @@ fn icon_of(part: Part) -> Icon {
         Part::Texts(Section::Phone) => Icon::Phone,
         Part::Texts(Section::Tips) => Icon::Book,
         Part::Texts(Section::Boards) => Icon::Boards,
+        Part::Texts(Section::Launcher) => Icon::Launcher,
         Part::Pictures => Icon::Picture,
     }
 }

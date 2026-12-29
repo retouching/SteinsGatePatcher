@@ -76,7 +76,7 @@ mod tests {
         let mut has_changed = || std::mem::replace(&mut last, look()) != look();
 
         // What the patcher does in the folder of the game leaves the official files as they were.
-        crate::install(&game, &translation, &Info::default(), &Progress::default()).unwrap();
+        crate::install(&game, &translation, &Info::default(), None, &Progress::default()).unwrap();
         assert!(!has_changed());
         crate::restore(&game).unwrap();
         assert!(!has_changed());

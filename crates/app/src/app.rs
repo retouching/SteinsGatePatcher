@@ -16,6 +16,7 @@ use crate::config::{Config, USUAL_ZOOM, WindowSize};
 use crate::dialogs::{Dialog, Form};
 use crate::discord::Presence;
 use crate::language::Language;
+use crate::launcher;
 use crate::meter::{Meter, Reading};
 use crate::studio::{Message, Part, Studio};
 use crate::system::{self, Answer, Choice, Chooser};
@@ -232,7 +233,9 @@ impl App {
     pub fn is_in_the_game(&self, location: &Location, info: &Info) -> bool {
         let State::Translated(installed) = self.state() else { return false };
         let has_changed = |known: &str| self.content_of(location).is_some_and(|content| content != known);
-        is_same_version(info, &installed.translation) && !installed.content.as_deref().is_some_and(has_changed)
+        is_same_version(info, &installed.translation)
+            && !installed.content.as_deref().is_some_and(has_changed)
+            && !launcher::is_out_of_date(installed)
     }
 
     pub fn translations(&self) -> &[(Location, Result<Info, Error>)] {

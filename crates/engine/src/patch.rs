@@ -13,12 +13,13 @@ use crate::error::{Error, Result};
 use crate::format::{self, encode_with};
 use crate::game::Game;
 use crate::install::official;
+use crate::launcher::{self, LAUNCHER, LauncherWords};
 use crate::mpk::{Archive, Changes};
 use crate::pictures::{self, Picture};
 use crate::progress::Progress;
 use crate::report::{Problem, ProblemKind, Report};
 use crate::texts::Texts;
-use crate::translation::{Files, Location};
+use crate::translation::{Files, Info, Location};
 
 pub const SCRIPTS: &str = "script";
 pub const SYSTEM: &str = "system";
@@ -29,6 +30,8 @@ pub const FONTS: [&str; 2] = ["FONT.PNG", "FONT2.PNG"];
 
 pub struct Patch {
     pub report: Report,
+    /// Whether the launcher of the game can be replaced.
+    pub has_a_known_launcher: bool,
     files: Files,
     catalog: Catalog,
     texts: Texts,
@@ -73,6 +76,11 @@ impl Patch {
                 report.add(path, 0, ProblemKind::BadFont);
             }
         }
+        let launcher = launcher::hash_of_the_official(game)?;
+        let has_a_known_launcher = launcher.as_ref().is_some_and(|hash| launcher::is_official(hash));
+        if launcher.is_some() && !has_a_known_launcher {
+            report.add(LAUNCHER, 0, ProblemKind::UnknownLauncher);
+        }
         let mut texts = Texts::build(&catalog, &files, &sheet, &fonts, &replaced, &mut report)?;
         report.problems.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
         // The pictures and the fonts are long to read: their sizes are enough.
@@ -82,7 +90,15 @@ impl Patch {
         }
         report.content = seal.close();
         progress.advance(1)?;
-        Ok(Self { report, files, catalog, texts, pictures, fonts })
+        Ok(Self { report, has_a_known_launcher, files, catalog, texts, pictures, fonts })
+    }
+
+    pub fn files(&self) -> &Files {
+        &self.files
+    }
+
+    pub fn words_of_the_launcher(&self, info: &Info) -> LauncherWords {
+        LauncherWords::new(info, self.texts.launcher.clone())
     }
 
     /// Reads the pictures to their end. The installation would be the first to find out that one is damaged.

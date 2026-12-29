@@ -81,7 +81,7 @@ Press Ctrl and + to make everything in the window larger, or Ctrl and − to mak
 
 | Message | What to do |
 |---|---|
-| The game is open | Close it and try again. If it crashed, check that Steam does not show it as running anymore. |
+| The game or its launcher is open | Close it and try again. If it crashed, check that Steam does not show it as running anymore. |
 | Incomplete installation | Steam replaced some files, usually after an update, or an installation was cut short. Click **Reinstall**, or restore the original. |
 | The copy of the original files is gone | In Steam, right-click the game, then **Properties** > **Installed Files** > **Verify integrity of game files**. Steam downloads them again. |
 | This translation is for another version of the game | Look for a newer version of the translation, or ask its author. |

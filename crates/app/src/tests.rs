@@ -457,9 +457,9 @@ fn the_keyboard_is_enough() {
     window.state_mut().notice = Some(Notice::Failed(Error::GameRunning));
     press(&mut window, &[Key::Enter, Key::Escape]);
     assert!(window.query_by_label("Choose a .sgpatch file…").is_none());
-    window.get_by_label("The game is open");
+    window.get_by_label("The game or its launcher is open");
     press(&mut window, &[Key::Escape]);
-    assert!(window.query_by_label("The game is open").is_none());
+    assert!(window.query_by_label("The game or its launcher is open").is_none());
 
     window.get_by_label("Edit the texts").focus();
     press(&mut window, &[Key::Enter]);
@@ -1284,6 +1284,7 @@ fn open_as_at(bench: &Bench, picture: &Picture, pace: f32) -> Harness<'static, A
             share: 0.571_046,
             source: None,
             content: None,
+            launcher: None,
         }),
         translations: vec![
             (shared(FRENCH), Ok(french)),

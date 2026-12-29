@@ -14,9 +14,20 @@ Windows refuses to flush a file that was not opened for writing: call `sync_all`
 
 macOS is not built or tested. The game does not exist there.
 
+## Launcher
+
+The program carries `Launcher.exe` and puts it in the game with a translation. The game is a Windows program everywhere, so the Linux program carries the same one. Build it first, then say where it is:
+
+```sh
+cargo build --release -p sgp-launcher --target x86_64-pc-windows-gnu
+SGP_LAUNCHER=target/x86_64-pc-windows-gnu/release/Launcher.exe cargo run -p steins-gate-patcher
+```
+
+Without `SGP_LAUNCHER`, the program leaves the launcher of the game in its place. It is not compressed: antiviruses distrust a program that unpacks another one.
+
 ## Licenses
 
-The program shows the licenses of its libraries, from `crates/app/assets/licenses.txt`. After a change in `Cargo.lock`, a test fails until `scripts/licenses.py` writes this file again. It needs Python 3.
+The program shows the licenses of its libraries and of those of the launcher, from `crates/app/assets/licenses.txt`. After a change in `Cargo.lock`, a test fails until `scripts/licenses.py` writes this file again. It needs Python 3.
 
 ## Icon
 
@@ -30,7 +41,7 @@ The program shows the licenses of its libraries, from `crates/app/assets/license
 
 The files exist once the tag is on GitHub: until then, the README has no download button and the project no changelog.
 
-`.github/workflows/release.yml` then runs on GitHub. It tests and builds on Windows and on Ubuntu 22.04, and publishes the programs under names that the README links to:
+`.github/workflows/release.yml` then runs on GitHub. It builds the launcher on Windows, tests and builds the program on Windows and on Ubuntu 22.04, and publishes the programs under names that the README links to:
 
 - `SteinsGatePatcher.0.2.0.Win.x86_64.exe`
 - `SteinsGatePatcher.0.2.0.Linux.x86_64`

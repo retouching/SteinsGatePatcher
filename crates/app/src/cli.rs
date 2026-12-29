@@ -9,6 +9,7 @@ use sgp_engine::{self as engine, Error, Game, Info, Location, Progress, Report};
 use crate::config::Config;
 use crate::console::Console;
 use crate::language::Language;
+use crate::launcher::LAUNCHER;
 use crate::task;
 use crate::view::why_nothing;
 
@@ -114,7 +115,7 @@ impl Terminal {
         let config = &self.config;
         let end = self.console.follow(|progress| {
             let _turn = config.turns().game(progress)?;
-            engine::install(&game, &location, &info, progress)
+            engine::install(&game, &location, &info, LAUNCHER, progress)
         });
         end.map_err(|error| self.error(&location, &error))?;
         let name = format!("{}{} {}, {}.", t.is_installed(), t.colon(), info.name, t.version(&info.version));

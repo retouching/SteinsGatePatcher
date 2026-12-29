@@ -112,11 +112,16 @@ A draft is a folder, and the only place where texts are written. The program kee
 
 Everything is in `<game>/SteinsGatePatcher/`:
 
-- `original/<archive>.mpk`: the official archive, as a hard link when the file system has them
-- `new/`: the archives being written
-- `installed.toml`: the translation, its share, its content, where it was, and the size, date and SHA-256 of the archives that the patcher wrote
+- `original/<archive>.mpk`, `original/Launcher.exe`: the official file, as a hard link when the file system has them
+- `new/`: the files being written
+- `installed.toml`: the translation, its share, its content, where it was, and the size, date and SHA-256 of the files that the patcher wrote
+- `launcher.toml`: the name of the translation, its authors and its texts for the launcher
+- `launcher-font`: a font of the translation, when the texts of the launcher have letters that its own fonts lack
+- `launcher.log`: what the launcher did the last time
 
-An archive of the game is only replaced by renaming a complete file over it. An archive that does not match `installed.toml` comes from Steam and counts as official. When nothing of ours is left in the game, the folder is deleted.
+A file of the game is only replaced by renaming a complete file over it. A file that does not match `installed.toml` comes from Steam and counts as official. When nothing of ours is left in the game, the folder is deleted.
+
+`Launcher.exe` is only replaced when its SHA-256 is one of the four official ones. An older patcher only knows the archives: it leaves our launcher and its backup when it restores the game, and the next `state` of this one puts the official launcher back.
 
 `state` cleans up what an interrupted operation left. It must not run during an installation.
 
