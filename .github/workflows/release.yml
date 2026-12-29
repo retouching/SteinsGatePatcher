@@ -9,7 +9,23 @@ permissions:
   contents: read
 
 jobs:
+  # The game is a Windows program, on Linux too: so is its launcher.
+  launcher:
+    if: github.server_url == 'https://github.com'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup update stable --no-self-update
+      - run: cargo build --release --locked -p sgp-launcher
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Launcher
+          path: target/release/Launcher.exe
+          if-no-files-found: error
+
   build:
+    needs: launcher
     # Other forges read this folder too, without having these machines.
     if: github.server_url == 'https://github.com'
     strategy:
@@ -35,8 +51,14 @@ jobs:
           grep -qxF "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
           test -f CHANGELOG.md
       - run: rustup update stable --no-self-update
+      - uses: actions/download-artifact@v7
+        with:
+          name: Launcher
+          path: launcher
       - run: cargo test --workspace --locked
       - run: cargo build --release --locked -p steins-gate-patcher
+        env:
+          SGP_LAUNCHER: launcher/Launcher.exe
       - name: Name the program
         run: |
           mkdir release
@@ -57,6 +79,8 @@ jobs:
       - uses: actions/download-artifact@v7
         with:
           path: release
+          # The launcher is in the programs.
+          pattern: "*.x86_64*"
           merge-multiple: true
       - run: scripts/release-notes.sh "${GITHUB_REF_NAME#v}" "$PWD/release" > notes.md
       - run: gh release create "$GITHUB_REF_NAME" release/* --verify-tag --title "SteinsGatePatcher ${GITHUB_REF_NAME#v}" --notes-file notes.md ${{ contains(github.ref_name, '-') && '--prerelease' || '' }}
