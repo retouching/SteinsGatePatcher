@@ -54,4 +54,4 @@ Four tests of the engine use them too: `pictures_of_the_scenes` draws texts of t
 
 Those of the window need Vulkan, and Mesa's software driver is enough. One process draws its pictures one after the other: several Vulkan instances that start together crash.
 
-The pictures of the README and of the changelog come from the scenes `readme-window`, `installed-en`, `readme-studio`, `readme-menus`, `readme-phone` and `readme-videos`, and from the first page of the launcher with `$SGP_WORDS`. They are drawn at twice their size and put together outside of the project.
+The pictures of the README, of the guides and of the changelog come from the scenes `readme-window`, `readme-ways`, `installed-en`, `readme-studio`, `readme-menus`, `readme-phone` and `readme-videos`, and from the first page of the launcher with `$SGP_WORDS`. They are drawn at twice their size and put together outside of the project.

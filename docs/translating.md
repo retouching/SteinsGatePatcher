@@ -151,7 +151,9 @@ To turn it off, click **More**, then **Discord…**. Discord has to run on the s
 
 ## Try it in the game
 
-Close the game and click **Install** at the top of the studio. Then start the game from Steam. When you change a text afterwards, the list of translations shows **Update** until you install it again.
+Close the game and click **Install** at the top of the studio. Then start the game from Steam. If you have lines for the videos, the program first asks [how to put them there](playing.md#the-text-of-the-videos). Burning them takes longer the first time. After that, only the parts of the videos that you changed are written again.
+
+When you change a text afterwards, the list of translations shows **Update** until you install it again.
 
 Next to the name of the translation, a button like **3 problems** shows what is wrong in the whole folder. The game keeps the original of the first group until you fix them. Those of the second group go in the game anyway, but they are worth a look.
 
@@ -175,7 +177,7 @@ Write the path of the program in the place of `SteinsGatePatcher`.
 
 `pack` makes the `.sgpatch` file of a folder in the current one. To choose its place or its name, add it at the end: `pack my-translation fr.sgpatch`. It works on a computer without the game, but then it cannot check the texts. When a `.po` file is unreadable, it says at which line and makes nothing.
 
-`install` puts a folder or a `.sgpatch` file in the game. Close the game first.
+`install` puts a folder or a `.sgpatch` file in the game. Close the game first. To choose how the videos get your lines, add `--videos burned` or `--videos shown` at the end. Without it, the command does what you last chose in the window.
 
 On Windows, the result shows in a small window. To read all the lines in the terminal, add `| more` at the end of the command.
 

@@ -63,6 +63,8 @@ A button like **3 problems** lists mistakes for the translator. You can play any
 
 When a translation has text for the videos, **Install** asks how they get it:
 
+<p align="center"><img src="images/ways.webp" width="620" alt="The window that asks how the videos get their text. Burned into the videos is chosen. Under it, Shown by the game. The buttons are Cancel and Install."></p>
+
 - **Burned into the videos**: the text is sharp and comes on the right image. The program writes the videos again, which takes a few seconds for a short video, and several minutes when they all have text. It keeps the original ones, which takes up to 3.5 GB more on the disk of the game.
 - **Shown by the game**: quick to install, and the videos do not change. The text is less sharp and moves less smoothly, and it can come one image too early or too late.
 

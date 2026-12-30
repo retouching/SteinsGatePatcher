@@ -31,11 +31,13 @@ The program finds the game in your Steam libraries. After the installation, the 
 
 A translation works with the game in any of its languages. When it was made from another language than the one of your game, the list warns you, like **Better with the game in Japanese** in the picture: a few texts may stay in the language of your game. You can install it anyway, the program only asks you to confirm. The guide explains [how to change the language of the game](docs/playing.md#the-language-of-the-game).
 
+When a translation has text for the videos, **Install** asks how they get it. Burned into the videos, the text is sharp and comes on the right image, but the installation can take several minutes. Shown by the game, it is quick to install and less sharp. The guide [compares the two](docs/playing.md#the-text-of-the-videos).
+
 Steam opens the launcher of SteinsGatePatcher first, in the language of the translation. It sets the screen, the quality of the videos and the buttons of the controller, and it keeps the settings that you already had.
 
 <p align="center"><img src="docs/images/launcher.webp" width="620" alt="The launcher with a French translation. Next to Kurisu, its menu says Jouer, Réglages and Quitter. The names of the translators are at the bottom right."></p>
 
-**Restore the original** puts the game and its launcher back exactly as they were. The program never touches your saves.
+**Restore the original** puts the game, its videos and its launcher back exactly as they were. The program never touches your saves.
 
 When a newer version of SteinsGatePatcher is out, the window says so and can update itself.
 

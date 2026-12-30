@@ -1280,6 +1280,9 @@ fn pictures() -> Vec<Picture> {
         still("ways-fr", French, USUAL, |app| {
             app.dialog = Some(Dialog::Videos { translation: None, way: Way::Burned });
         }),
+        still("readme-ways", English, USUAL, |app| {
+            app.dialog = Some(Dialog::Videos { translation: None, way: Way::Burned });
+        }),
         still("small-ways-en", English, SMALLEST, |app| {
             app.dialog = Some(Dialog::Videos { translation: None, way: Way::Shown });
         }),
