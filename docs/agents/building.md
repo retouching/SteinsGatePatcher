@@ -50,6 +50,10 @@ The code of others that is in the repository is in this file too. `COPIED`, in t
 
 `crates/app/assets/icon/`: `icon-1024.png` is the master, `icon.png` is the icon of the window, `icon.ico` goes in the Windows program. The sizes up to 32 of `icon.ico` are cropped closer to stay readable. So is `icon.png`, which the desktops show at these sizes.
 
+## Each push
+
+`.github/workflows/ci.yml` runs on GitHub for each push to a branch, on Windows and on Ubuntu 22.04: `cargo fmt`, clippy, where a warning is an error, then the tests. Wait for it before a tag. A commit with `[skip ci]` in its message does not start it.
+
 ## Release
 
 1. Write what is new in `CHANGELOG.md`, in a new section at the top: `## 0.2.0`. This section is the page of the release: a picture, two sentences, then what changes for players and for translators. Its pictures go in `docs/images/0.2.0/`. Do not commit them.

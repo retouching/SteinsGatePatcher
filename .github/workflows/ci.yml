@@ -1,0 +1,36 @@
+# Each push to a branch checks and tests the program on Windows and on Linux. release.yml does it for the tags.
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+
+permissions:
+  contents: read
+
+# A new push replaces the one before.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    # Other forges read this folder too, without having these machines.
+    if: github.server_url == 'https://github.com'
+    strategy:
+      # What breaks on one system says nothing of the other.
+      fail-fast: false
+      matrix:
+        # The same machines as for a release.
+        runner: [windows-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup update stable --no-self-update
+      - run: cargo fmt --all --check
+      # Each step runs even if the one before failed: a push shows all that is wrong.
+      - if: ${{ !cancelled() }}
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - if: ${{ !cancelled() }}
+        run: cargo test --workspace --locked --no-fail-fast
