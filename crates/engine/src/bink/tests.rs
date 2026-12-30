@@ -1,6 +1,8 @@
 use std::fs;
 
 use super::decoder::Decoder;
+use super::decoder::notes::Notes;
+use super::decoder::writer::Goal;
 use super::maker::{self, Recipe, brightness};
 use super::picture::{Layout, Picture, chroma};
 use super::*;
@@ -262,6 +264,21 @@ fn drawn<'a>(layout: &Layout, picture: &'a Picture) -> Vec<&'a [u8]> {
     picture.planes.iter().enumerate().map(|(plane, data)| &data[..size(plane).min(data.len())]).collect()
 }
 
+/// The packet of a picture that looks like nothing.
+fn some_picture(dice: &mut Dice, layout: &Layout) -> Vec<u8> {
+    // The low quantisers and the short codes are the most common ones in a real picture.
+    let ones = 1 + dice.throw(7);
+    let mut packet: Vec<u8> = (0..1000 + dice.throw(30_000))
+        .map(|_| (0..8).fold(0, |byte, bit| byte | u8::from(dice.throw(8) < ones) << bit))
+        .collect();
+    packet[..4].copy_from_slice(&(dice.throw(1 << 31) as u32 | 1 << 13).to_le_bytes());
+    for slice in 1..layout.slices.len() {
+        let at = layout.head() + dice.throw(packet.len() / 2);
+        packet[4 * slice..][..4].copy_from_slice(&(at as u32).to_le_bytes());
+    }
+    packet
+}
+
 #[test]
 fn draws_what_the_rules_say() {
     let mut dice = Dice(1);
@@ -276,17 +293,7 @@ fn draws_what_the_rules_say() {
         let mut before = decoder.blank();
         let mut other = before.clone();
         for number in 0..6 {
-            // The low quantisers and the short codes are the most common ones in a real picture.
-            let ones = 1 + dice.throw(7);
-            let mut packet: Vec<u8> = (0..1000 + dice.throw(30_000))
-                .map(|_| (0..8).fold(0, |byte, bit| byte | u8::from(dice.throw(8) < ones) << bit))
-                .collect();
-            packet[..4].copy_from_slice(&(dice.throw(1 << 31) as u32 | 1 << 13).to_le_bytes());
-            let slices = layout.slices.len();
-            for slice in 1..slices {
-                let at = layout.head() + dice.throw(packet.len() / 2);
-                packet[4 * slice..][..4].copy_from_slice(&(at as u32).to_le_bytes());
-            }
+            let packet = some_picture(&mut dice, &layout);
             let is_key = number == 0 || dice.throw(4) == 0;
             let expected = plain::decode(&setup, &packet, is_key, &other);
             let result = decoder.decode(&packet, is_key, &before.clone(), &mut before);
@@ -298,6 +305,63 @@ fn draws_what_the_rules_say() {
         }
     }
     assert!(drawings > 100, "{drawings}");
+}
+
+/// A drawing of a few pixels, or of many, somewhere in a picture.
+fn some_ink(dice: &mut Dice, layout: &Layout, (width, height): (usize, usize)) -> Option<Ink> {
+    let (left, top) = (dice.throw(width), dice.throw(height));
+    let size = (1 + dice.throw(width - left), 1 + dice.throw(height - top));
+    let colors: [[u8; 4]; 3] = std::array::from_fn(|_| {
+        // The hardest thing to write goes from black to white.
+        std::array::from_fn(|_| [0, 255, dice.throw(256) as u8][dice.throw(3)])
+    });
+    let pixels = (0..size.0 * size.1).flat_map(|_| colors[dice.throw(3)]).collect();
+    Ink::new(layout, &Image { width: size.0, height: size.1, pixels }, (left, top))
+}
+
+/// Whatever the official pictures and what goes above them, the game shows what the writer has drawn.
+#[test]
+fn draws_what_it_writes() {
+    let mut dice = Dice(3);
+    let (mut written, mut official) = (0, 0);
+    for turn in 0..400 {
+        let (width, height) = [(40, 40), (96, 70), (64, 144), (33, 260)][turn % 4];
+        let setup = Setup { width, height, flags: dice.throw(4) as u32, alpha: turn % 5 == 0 };
+        let layout = Layout::new(&setup);
+        let mut decoder = Decoder::new(setup);
+        let mut notes = Notes::new(&decoder);
+        let (mut before, mut shown) = (decoder.blank(), decoder.blank());
+        let (mut own, mut to) = (decoder.blank(), decoder.blank());
+        let mut read = own.clone();
+        let mut is_changed = vec![false; layout.mb_cols * layout.mb_rows];
+        for number in 0..8 {
+            let packet = some_picture(&mut dice, &layout);
+            let is_key = number == 0 || dice.throw(5) == 0;
+            if decoder.draw(&packet, is_key, &before, &mut shown, Some(&mut notes)).is_err() {
+                break;
+            }
+            let ink = if dice.throw(2) == 0 { some_ink(&mut dice, &layout, (width, height)) } else { None };
+            let is_official = ink.is_none() && (is_key || !is_changed.contains(&true));
+            let (is_still, stays) = (dice.throw(2) == 0, dice.throw(2) == 0);
+            let goal =
+                Goal { packet: &packet, is_key, official: &shown, from: &own, ink: ink.as_ref(), is_still, stays };
+            let packet = decoder.rewrite(&goal, &mut notes, &mut to, &mut is_changed).unwrap();
+            let (picture, _) = plain::decode(&setup, &packet, is_key, &read).unwrap();
+            assert!(drawn(&layout, &picture) == drawn(&layout, &to), "{turn} {number}");
+            if is_official {
+                assert!(
+                    !is_changed.contains(&true) && drawn(&layout, &to) == drawn(&layout, &shown),
+                    "{turn} {number}"
+                );
+                official += 1;
+            }
+            read = picture;
+            std::mem::swap(&mut own, &mut to);
+            std::mem::swap(&mut before, &mut shown);
+            written += 1;
+        }
+    }
+    assert!(written > 300 && official > 50, "{written} {official}");
 }
 
 #[test]

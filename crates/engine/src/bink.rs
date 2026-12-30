@@ -14,6 +14,7 @@ mod picture;
 mod pixels;
 #[cfg(test)]
 mod plain;
+mod rewriter;
 mod samples;
 mod sound;
 mod tables;
@@ -21,8 +22,11 @@ mod tables;
 mod tests;
 pub mod trace;
 
+pub(crate) use decoder::ink::Ink;
 pub use file::Header;
+pub(crate) use file::copy::Copy;
 pub use film::{Film, Still};
+pub(crate) use rewriter::{Above, Rewriter};
 pub use samples::{Loading, Sound};
 
 use std::fs::File;
@@ -33,7 +37,7 @@ use crate::error::{At, Error, Result};
 
 /// What is wrong in a video, before anyone says in which file.
 #[derive(Debug)]
-enum Fault {
+pub(crate) enum Fault {
     Io(io::Error),
     Bad(&'static str),
 }
@@ -45,7 +49,7 @@ impl From<io::Error> for Fault {
 }
 
 impl Fault {
-    fn of(self, path: &Path) -> Error {
+    pub(crate) fn of(self, path: &Path) -> Error {
         match self {
             Self::Io(source) => Error::Io { path: path.to_owned(), source },
             Self::Bad(reason) => {
@@ -57,15 +61,15 @@ impl Fault {
 
 /// What the header says about the pictures.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Setup {
+pub(crate) struct Setup {
     width: usize,
     height: usize,
     flags: u32,
     alpha: bool,
 }
 
-type Video = file::Video<BufReader<File>>;
+pub(crate) type Video = file::Video<BufReader<File>>;
 
-fn open(path: &Path) -> Result<Video> {
+pub(crate) fn open(path: &Path) -> Result<Video> {
     Video::open(BufReader::new(File::open(path).at(path)?)).map_err(|fault| fault.of(path))
 }

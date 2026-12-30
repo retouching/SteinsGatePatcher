@@ -7,6 +7,13 @@
 use super::picture::{FrameFlags, Layout, PLANES, Picture, chroma, head};
 use super::tables::{DC_SCALE, RUN_CODES, RUN_END, RUN_ESCAPE, RUN_SEVEN, SCAN, VECTOR_CODES, WEIGHTS};
 use super::{Fault, Setup};
+use notes::{Note, Notes, Part, Parts};
+
+mod describe;
+pub mod ink;
+pub mod notes;
+mod out;
+pub mod writer;
 
 const INTER: u8 = 0;
 const RESIDUAL: u8 = 1;
@@ -14,6 +21,35 @@ const SKIP: u8 = 2;
 const INTRA: u8 = 3;
 
 type Pair = [i32; 2];
+
+/// What the macroblocks of a row tell those that follow.
+#[derive(Clone, Copy)]
+pub struct Known {
+    /// The kinds of macroblocks, from the one that has the shortest code.
+    list: [u8; 4],
+    /// For each plane, the last blocks with levels, and those of the first code: of `INTRA`, then of `RESIDUAL`.
+    seen: [[(u32, u32); PLANES]; 2],
+}
+
+impl Default for Known {
+    fn default() -> Self {
+        Self { list: [INTER, RESIDUAL, SKIP, INTRA], seen: Default::default() }
+    }
+}
+
+/// The pixels of a macroblock in each plane, one row after the other. Colors only use the first 256.
+type Square = [[u8; 1024]; PLANES];
+
+/// Where a block is in its macroblock, from its place in the stream.
+#[inline(always)]
+fn place(block: usize) -> (usize, usize) {
+    (block / 4 % 2 * 2 + block % 2, block / 8 * 2 + block / 2 % 2)
+}
+
+/// Pixels in a side of a macroblock.
+fn side(plane: usize) -> usize {
+    32 >> chroma(plane)
+}
 
 /// What the next macroblocks need to know of one.
 #[derive(Clone, Copy, Default)]
@@ -59,62 +95,96 @@ impl Decoder {
 
     /// Draws the picture of a packet in `to`, from the one before. After an error, `to` is not to be shown.
     pub fn decode(&mut self, packet: &[u8], is_key: bool, from: &Picture, to: &mut Picture) -> Result<(), Fault> {
-        let layout = &self.layout;
-        let (flags, strings) = head(layout, packet)?;
+        self.draw(packet, is_key, from, to, None)
+    }
+
+    /// The same thing, with notes for the one that writes the picture again.
+    pub fn draw(
+        &mut self,
+        packet: &[u8],
+        is_key: bool,
+        from: &Picture,
+        to: &mut Picture,
+        mut notes: Option<&mut Notes>,
+    ) -> Result<(), Fault> {
+        let layout = self.layout.clone();
+        let (flags, strings) = head(&layout, packet)?;
         let has_alpha = self.setup.alpha && flags.constant_alpha().is_none();
-        let frame = Frame { layout, flags, is_key, from, has_alpha };
-        let marks = {
-            let mut slices = Vec::with_capacity(strings.len());
-            let mut mbs = &mut self.mbs[..];
-            let mut outs = to.planes.each_mut().map(|plane| &mut plane[..]);
-            let mut dcs = self.dcs.each_mut().map(|plane| &mut plane[..]);
-            let mut levels = self.levels.each_mut().map(|plane| &mut plane[..]);
-            for (&(first, rows), string) in layout.slices.iter().zip(&strings) {
-                let samples = |plane: usize| {
-                    if exists(plane, self.setup.alpha) {
-                        layout.columns(plane) * ((rows * 32) >> chroma(plane))
-                    } else {
-                        0
-                    }
+        let frame = Frame { layout: &layout, flags, is_key, from, has_alpha };
+        let mut strings: Vec<_> = strings.into_iter().map(|data| Bits { data, at: 0 }).collect();
+        let marks = marks_of(&mut strings[0], &frame)?;
+        let mut of = notes.as_mut().map(|notes| {
+            notes.marks.clone_from(&marks);
+            notes.start = strings[0].at;
+            &mut notes.of[..]
+        });
+        let is_shared = self.is_shared && strings.len() > 1;
+        let works = self.slices(to).into_iter().zip(strings).map(|(slice, bits)| {
+            let notes = of.as_mut().map(|of| cut(of, slice.rows * layout.mb_cols));
+            (slice, bits, notes)
+        });
+        if is_shared {
+            let mut works: Vec<_> = works.collect();
+            std::thread::scope(|scope| {
+                let last = works.pop();
+                let decode = |(slice, bits, notes): (Slice, Bits, _)| slice.decode(&frame, bits, notes);
+                let others: Vec<_> = works.into_iter().map(|work| scope.spawn(move || decode(work))).collect();
+                let result = last.map_or(Ok(()), decode);
+                let is_right = |thread: std::thread::ScopedJoinHandle<'_, Result<(), Fault>>| {
+                    thread.join().unwrap_or(Err(Fault::Bad("a picture cannot be drawn")))
                 };
-                slices.push(Slice {
-                    first,
-                    rows,
-                    bits: Bits { data: string, at: 0 },
-                    mbs: cut(&mut mbs, rows * layout.mb_cols),
-                    planes: std::array::from_fn(|plane| Plane {
-                        out: cut(&mut outs[plane], samples(plane)),
-                        dcs: cut(&mut dcs[plane], samples(plane) / 64),
-                        levels: cut(&mut levels[plane], samples(plane) / 64),
-                        pitch: layout.columns(plane),
-                    }),
-                });
+                others.into_iter().map(is_right).collect::<Result<Vec<_>, _>>().and(result)
+            })?;
+        } else {
+            for (slice, bits, notes) in works {
+                slice.decode(&frame, bits, notes)?;
             }
-            let marks = slices[0].marks(&frame)?;
-            if self.is_shared && slices.len() > 1 {
-                std::thread::scope(|scope| {
-                    let last = slices.pop();
-                    let others: Vec<_> = slices.into_iter().map(|slice| scope.spawn(|| slice.decode(&frame))).collect();
-                    let result = last.map_or(Ok(()), |slice| slice.decode(&frame));
-                    let is_right = |thread: std::thread::ScopedJoinHandle<'_, Result<(), Fault>>| {
-                        thread.join().unwrap_or(Err(Fault::Bad("a picture cannot be drawn")))
-                    };
-                    others.into_iter().map(is_right).collect::<Result<Vec<_>, _>>().and(result)
-                })?;
-            } else {
-                slices.into_iter().try_for_each(|slice| slice.decode(&frame))?;
-            }
-            marks
-        };
+        }
         if let Some(value) = flags.constant_alpha() {
             to.planes[3].fill(value);
         }
-        let count = if has_alpha { PLANES } else { 3 };
+        if let Some(notes) = notes {
+            notes.before.clone_from(to);
+        }
+        self.smooth(&frame, &marks, to);
+        Ok(())
+    }
+
+    /// The slices of a picture, each with its part of everything.
+    fn slices<'a>(&'a mut self, to: &'a mut Picture) -> Vec<Slice<'a>> {
+        let (layout, alpha) = (&self.layout, self.setup.alpha);
+        let mut mbs = &mut self.mbs[..];
+        let mut outs = to.planes.each_mut().map(|plane| &mut plane[..]);
+        let mut dcs = self.dcs.each_mut().map(|plane| &mut plane[..]);
+        let mut levels = self.levels.each_mut().map(|plane| &mut plane[..]);
+        let slices = layout.slices.iter().map(|&(first, rows)| {
+            let samples = |plane: usize| {
+                if exists(plane, alpha) { layout.columns(plane) * ((rows * 32) >> chroma(plane)) } else { 0 }
+            };
+            Slice {
+                first,
+                rows,
+                mbs: cut(&mut mbs, rows * layout.mb_cols),
+                planes: std::array::from_fn(|plane| Plane {
+                    out: cut(&mut outs[plane], samples(plane)),
+                    dcs: cut(&mut dcs[plane], samples(plane) / 64),
+                    levels: cut(&mut levels[plane], samples(plane) / 64),
+                    pitch: layout.columns(plane),
+                }),
+            }
+        });
+        slices.collect()
+    }
+
+    /// Smooths the edges, once the slices are drawn.
+    fn smooth(&self, frame: &Frame, marks: &Marks, to: &mut Picture) {
+        let layout = &self.layout;
+        let count = if frame.has_alpha { PLANES } else { 3 };
         let mut works = to.planes.iter_mut().zip(&self.dcs).zip(&self.levels).take(count).enumerate().map(
             |(index, ((out, dcs), levels))| Smooth {
-                frame: &frame,
+                frame,
                 mbs: &self.mbs,
-                marks: &marks,
+                marks,
                 index,
                 n: 4 >> chroma(index),
                 pitch: layout.columns(index),
@@ -136,7 +206,6 @@ impl Decoder {
         } else {
             works.for_each(|mut work| work.run());
         }
-        Ok(())
     }
 }
 
@@ -242,6 +311,17 @@ struct Frame<'a> {
     has_alpha: bool,
 }
 
+impl Frame<'_> {
+    /// The least and the most that eight times an average can be.
+    fn averages(&self, is_intra: bool) -> (i32, i32) {
+        match (is_intra, self.flags.wide_dc()) {
+            (true, _) => (0, 2047),
+            (_, true) => (-2047, 2047),
+            _ => (-1023, 1023),
+        }
+    }
+}
+
 /// The part of a plane that a slice draws.
 struct Plane<'a> {
     out: &'a mut [u8],
@@ -253,7 +333,6 @@ struct Plane<'a> {
 struct Slice<'a> {
     first: usize,
     rows: usize,
-    bits: Bits<'a>,
     mbs: &'a mut [Mb],
     planes: [Plane<'a>; PLANES],
 }
@@ -265,65 +344,68 @@ fn median(a: i32, b: i32, c: i32) -> i32 {
 /// Edges that are not to be smoothed: the horizontal ones, then the vertical ones.
 type Marks = [Vec<bool>; 2];
 
+fn marks_of(bits: &mut Bits, frame: &Frame) -> Result<Marks, Fault> {
+    let layout = frame.layout;
+    let mut marks = [vec![false; 4 * layout.mb_rows], vec![false; 4 * layout.mb_cols]];
+    if frame.flags.edge_lists() {
+        if frame.flags.horizontal_edges() {
+            edges(bits, &mut marks[0][1..layout.drawn_height / 8]);
+        }
+        if frame.flags.vertical_edges() {
+            edges(bits, &mut marks[1][1..layout.drawn_width / 8]);
+        }
+    }
+    if bits.is_over() { Err(Fault::Bad("a picture is cut short")) } else { Ok(marks) }
+}
+
+fn edges(bits: &mut Bits, marks: &mut [bool]) {
+    if !bits.flag() {
+        marks.iter_mut().for_each(|mark| *mark = bits.flag());
+        return;
+    }
+    let (mut at, mut turn, mut last) = (0, false, false);
+    while at < marks.len() {
+        let left = marks.len() - at;
+        let is_run = bits.flag();
+        last = if turn { !last } else { bits.flag() };
+        if is_run {
+            let size = match left {
+                0..4 => 2,
+                4..16 => 4,
+                _ => 5,
+            };
+            let mut count = left.min(size + if turn { 1 } else { 2 });
+            turn = true;
+            if left > count {
+                let more = bits.take(size) as usize;
+                count += more.min(left - count);
+                turn = more != (1 << size) - 1;
+            }
+            marks[at..at + count].fill(last);
+            at += count;
+        } else {
+            marks[at] = last;
+            let count = 5.min(left);
+            marks[at + 1..at + count].iter_mut().for_each(|mark| *mark = bits.flag());
+            at += count;
+            turn = false;
+        }
+    }
+}
+
 impl Slice<'_> {
-    fn marks(&mut self, frame: &Frame) -> Result<Marks, Fault> {
-        let layout = frame.layout;
-        let mut marks = [vec![false; 4 * layout.mb_rows], vec![false; 4 * layout.mb_cols]];
-        if frame.flags.edge_lists() {
-            if frame.flags.horizontal_edges() {
-                self.edges(&mut marks[0][1..layout.drawn_height / 8]);
-            }
-            if frame.flags.vertical_edges() {
-                self.edges(&mut marks[1][1..layout.drawn_width / 8]);
-            }
-        }
-        if self.bits.is_over() { Err(Fault::Bad("a picture is cut short")) } else { Ok(marks) }
-    }
-
-    fn edges(&mut self, marks: &mut [bool]) {
-        let bits = &mut self.bits;
-        if !bits.flag() {
-            marks.iter_mut().for_each(|mark| *mark = bits.flag());
-            return;
-        }
-        let (mut at, mut turn, mut last) = (0, false, false);
-        while at < marks.len() {
-            let left = marks.len() - at;
-            let is_run = bits.flag();
-            last = if turn { !last } else { bits.flag() };
-            if is_run {
-                let size = match left {
-                    0..4 => 2,
-                    4..16 => 4,
-                    _ => 5,
-                };
-                let mut count = left.min(size + if turn { 1 } else { 2 });
-                turn = true;
-                if left > count {
-                    let more = bits.take(size) as usize;
-                    count += more.min(left - count);
-                    turn = more != (1 << size) - 1;
-                }
-                marks[at..at + count].fill(last);
-                at += count;
-            } else {
-                marks[at] = last;
-                let count = 5.min(left);
-                marks[at + 1..at + count].iter_mut().for_each(|mark| *mark = bits.flag());
-                at += count;
-                turn = false;
-            }
-        }
-    }
-
-    fn decode(mut self, frame: &Frame) -> Result<(), Fault> {
+    fn decode(mut self, frame: &Frame, mut bits: Bits, mut notes: Option<&mut [Note]>) -> Result<(), Fault> {
         for row in 0..self.rows {
-            let mut list = [INTER, RESIDUAL, SKIP, INTRA];
-            let mut seen = [[(0u32, 0u32); PLANES]; 2];
+            let mut known = Known::default();
             for col in 0..frame.layout.mb_cols {
-                self.macroblock(frame, (row, col), &mut list, &mut seen)?;
-                if self.bits.is_over() {
+                let (from, before) = (bits.at as u32, known);
+                let parts = self.macroblock(&mut bits, frame, (row, col), &mut known)?;
+                if bits.is_over() {
                     return Err(Fault::Bad("a picture is cut short"));
+                }
+                if let Some(notes) = &mut notes {
+                    let to = bits.at as u32;
+                    notes[row * frame.layout.mb_cols + col] = Note { from, to, known: before, parts };
                 }
             }
         }
@@ -332,23 +414,24 @@ impl Slice<'_> {
 
     fn macroblock(
         &mut self,
+        bits: &mut Bits,
         frame: &Frame,
         (row, col): (usize, usize),
-        list: &mut [u8; 4],
-        seen: &mut [[(u32, u32); PLANES]; 2],
-    ) -> Result<(), Fault> {
+        known: &mut Known,
+    ) -> Result<Parts, Fault> {
+        let mut parts = Parts::default();
         let width = frame.layout.mb_cols;
         let here = row * width + col;
         let kind = if frame.is_key {
             INTRA
         } else {
-            let place = self.bits.peek().trailing_zeros().min(2) as usize;
+            let place = bits.peek().trailing_zeros().min(2) as usize;
             // 1, 01, then 000 and 001 with their last bit.
-            let place = if place < 2 { place } else { 2 + (self.bits.peek() >> 2 & 1) as usize };
-            self.bits.at += [1, 2, 3, 3][place];
-            let kind = list[place];
+            let place = if place < 2 { place } else { 2 + (bits.peek() >> 2 & 1) as usize };
+            bits.at += [1, 2, 3, 3][place];
+            let kind = known.list[place];
             if place > 0 {
-                list.swap(place, place - 1);
+                known.list.swap(place, place - 1);
             }
             kind
         };
@@ -364,9 +447,9 @@ impl Slice<'_> {
         if kind == SKIP {
             self.mbs[here] = mb;
             self.skip(frame, (row, col));
-            return Ok(());
+            return Ok(parts);
         }
-        mb.v = self.vectors(kind, &above, &left, &corner)?;
+        mb.v = self.vectors(bits, kind, &above, &left, &corner)?;
         let planes = if frame.has_alpha { PLANES } else { 3 };
         if kind != INTRA {
             for plane in 0..planes {
@@ -375,19 +458,19 @@ impl Slice<'_> {
         }
         if kind == INTER {
             self.mbs[here] = mb;
-            return Ok(());
+            return Ok(parts);
         }
         let which = usize::from(kind == RESIDUAL);
         let mut size = 0;
-        while size < 4 && !self.bits.flag() {
+        while size < 4 && !bits.flag() {
             size += 1;
         }
         let size = match size {
-            3 => 3 + self.bits.take(1),
-            4 => 5 + self.bits.take(5),
+            3 => 3 + bits.take(1),
+            4 => 5 + bits.take(5),
             _ => size,
         } as i32;
-        mb.q[which] += if size != 0 && self.bits.flag() { -size } else { size };
+        mb.q[which] += if size != 0 && bits.flag() { -size } else { size };
         if !(0..=36).contains(&mb.q[which]) {
             return Err(Fault::Bad("wrong quantiser"));
         }
@@ -395,22 +478,23 @@ impl Slice<'_> {
         let mut has_chroma = kind == INTRA;
         for plane in 0..planes {
             if plane == 1 && kind == RESIDUAL {
-                has_chroma = self.bits.flag();
+                has_chroma = bits.flag();
                 if !has_chroma {
-                    (seen[1][1], seen[1][2]) = ((0, 0), (0, 0));
+                    (known.seen[1][1], known.seen[1][2]) = ((0, 0), (0, 0));
                 }
             }
             if chroma(plane) == 0 {
-                self.blocks::<4>(frame, plane, (row, col), &mut seen[which][plane]);
+                parts[plane] = self.blocks::<4>(bits, frame, plane, (row, col), &mut known.seen[which][plane]);
             } else if has_chroma {
-                self.blocks::<2>(frame, plane, (row, col), &mut seen[which][plane]);
+                parts[plane] = self.blocks::<2>(bits, frame, plane, (row, col), &mut known.seen[which][plane]);
             }
         }
-        Ok(())
+        Ok(parts)
     }
 
     fn vectors(
-        &mut self,
+        &self,
+        bits: &mut Bits,
         kind: u8,
         above: &Option<Mb>,
         left: &Option<Mb>,
@@ -418,11 +502,11 @@ impl Slice<'_> {
     ) -> Result<[Pair; 4], Fault> {
         let (mut is_one, mut d) = (false, [[0; 2]; 4]);
         if kind != INTRA {
-            is_one = self.bits.flag();
+            is_one = bits.flag();
             let count = if is_one { 1 } else { 4 };
             for part in 0..2 {
                 for d in &mut d[..count] {
-                    d[part] = self.difference()?;
+                    d[part] = difference(bits)?;
                 }
             }
         }
@@ -465,22 +549,6 @@ impl Slice<'_> {
         Ok(v)
     }
 
-    fn difference(&mut self) -> Result<i32, Fault> {
-        let entry = VECTORS[self.bits.peek() as usize & 127];
-        self.bits.at += usize::from(entry >> 8);
-        let symbol = usize::from(entry & 0xff);
-        if symbol < 15 {
-            return Ok(VECTOR_CODES[symbol].2);
-        }
-        let zeros = self.bits.peek().trailing_zeros() as usize;
-        if zeros > 11 {
-            return Err(Fault::Bad("wrong movement"));
-        }
-        self.bits.at += zeros + 1;
-        let value = self.bits.take(zeros + 4) as i32 + (1 << (zeros + 4)) - 1;
-        Ok(if value % 2 == 0 { value / 2 } else { -(value + 1) / 2 })
-    }
-
     /// The same place in the picture before.
     fn skip(&mut self, frame: &Frame, (row, col): (usize, usize)) {
         for index in 0..if frame.has_alpha { PLANES } else { 3 } {
@@ -521,14 +589,14 @@ impl Slice<'_> {
     #[inline(always)]
     fn blocks<const N: usize>(
         &mut self,
+        bits: &mut Bits,
         frame: &Frame,
         index: usize,
         (row, col): (usize, usize),
         seen: &mut (u32, u32),
-    ) {
+    ) -> Part {
         let flags = frame.flags;
         let mb_cols = frame.layout.mb_cols;
-        let bits = &mut self.bits;
         let mb = &self.mbs[row * mb_cols + col];
         let is_intra = mb.kind == INTRA;
         let plane = &mut self.planes[index];
@@ -565,7 +633,10 @@ impl Slice<'_> {
         }
         // Averages.
         let q = mb.q[usize::from(!is_intra)] as usize;
-        let place = |i: usize| (N * col + i / 4 % 2 * 2 + i % 2, N * row + i / 8 * 2 + i / 2 % 2);
+        let place = |i: usize| {
+            let (x, y) = place(i);
+            (N * col + x, N * row + y)
+        };
         let mut d = [0i32; 16];
         let is_sent = bits.flag();
         if is_sent {
@@ -580,49 +651,22 @@ impl Slice<'_> {
             }
         }
         if is_sent || is_intra {
-            let range = match (is_intra, flags.wide_dc()) {
-                (true, _) => (0, 2047),
-                (_, true) => (-2047, 2047),
-                _ => (-1023, 1023),
-            };
+            let (least, most) = frame.averages(is_intra);
             for (i, d) in d.iter().enumerate().take(N * N) {
                 let (x, y) = place(i);
-                let dc = |x: usize, y: usize| i32::from(plane.dcs[y * cols + x]);
-                let value = |x: usize, y: usize| {
-                    if is_intra && self.mbs[y / N * mb_cols + x / N].kind != INTRA {
-                        average(plane, x, y)
-                    } else {
-                        dc(x, y)
-                    }
-                };
-                let (has_up, has_side) = if is_intra { (y > 0, x > 0) } else { (y > N * row, x > N * col) };
-                let guess = if has_up && has_side {
-                    let (a, l, c) = (value(x, y - 1), value(x - 1, y), value(x - 1, y - 1));
-                    (a + l - c).max(a.min(l).min(c)).min(a.max(l).max(c))
-                } else if has_up {
-                    let (a, b) = (value(x, y - 1), value(x + 1, y - 1));
-                    (2 * a - b).max(a.min(b)).min(a.max(b))
-                } else if has_side && x % 2 == 0 {
-                    let (a, b) = (value(x - 1, y), value(x - 1, y + 1));
-                    (2 * a - b).max(a.min(b)).min(a.max(b))
-                } else if has_side {
-                    value(x - 1, y)
-                } else if is_intra {
-                    1024
-                } else {
-                    0
-                };
-                plane.dcs[y * cols + x] = (guess + d).clamp(range.0, range.1) as i16;
+                let guess = guess::<N>(plane, self.mbs, mb_cols, is_intra, (row, col), (x, y));
+                plane.dcs[y * cols + x] = (guess + d).clamp(least, most) as i16;
             }
         } else {
             if seen.0 == 0 {
-                return;
+                return Part::default();
             }
             for y in N * row..N * (row + 1) {
                 plane.dcs[y * cols + N * col..][..N].fill(0);
             }
         }
         // Levels and transform.
+        let from = bits.at as u32;
         let set = if is_intra { usize::from(N == 2) } else { 2 };
         let (weights, shift) = (&WEIGHTS[set][q & 3], (q >> 2) as u32);
         let runs = &RUNS[usize::from(seen.1 == 0)];
@@ -654,6 +698,7 @@ impl Slice<'_> {
             }
             plane.levels[at] = count;
         }
+        let part = Part { coded: seen.0 as u16, is_first: seen.1 != 0, has_averages: true, from, to: bits.at as u32 };
         if filters {
             let class = |x: usize, y: usize| class(plane.levels[(N * row + y) * cols + N * col + x]);
             let dc = |x: usize, y: usize| i32::from(plane.dcs[(N * row + y) * cols + N * col + x]) & 0xfff;
@@ -700,6 +745,56 @@ impl Slice<'_> {
                 out.iter_mut().zip(values).for_each(add);
             }
         }
+        part
+    }
+}
+
+fn difference(bits: &mut Bits) -> Result<i32, Fault> {
+    let entry = VECTORS[bits.peek() as usize & 127];
+    bits.at += usize::from(entry >> 8);
+    let symbol = usize::from(entry & 0xff);
+    if symbol < 15 {
+        return Ok(VECTOR_CODES[symbol].2);
+    }
+    let zeros = bits.peek().trailing_zeros() as usize;
+    if zeros > 11 {
+        return Err(Fault::Bad("wrong movement"));
+    }
+    bits.at += zeros + 1;
+    let value = bits.take(zeros + 4) as i32 + (1 << (zeros + 4)) - 1;
+    Ok(if value % 2 == 0 { value / 2 } else { -(value + 1) / 2 })
+}
+
+#[inline(always)]
+fn guess<const N: usize>(
+    plane: &Plane,
+    mbs: &[Mb],
+    mb_cols: usize,
+    is_intra: bool,
+    (row, col): (usize, usize),
+    (x, y): (usize, usize),
+) -> i32 {
+    let cols = N * mb_cols;
+    let dc = |x: usize, y: usize| i32::from(plane.dcs[y * cols + x]);
+    let value = |x: usize, y: usize| {
+        if is_intra && mbs[y / N * mb_cols + x / N].kind != INTRA { average(plane, x, y) } else { dc(x, y) }
+    };
+    let (has_up, has_side) = if is_intra { (y > 0, x > 0) } else { (y > N * row, x > N * col) };
+    if has_up && has_side {
+        let (a, l, c) = (value(x, y - 1), value(x - 1, y), value(x - 1, y - 1));
+        (a + l - c).max(a.min(l).min(c)).min(a.max(l).max(c))
+    } else if has_up {
+        let (a, b) = (value(x, y - 1), value(x + 1, y - 1));
+        (2 * a - b).max(a.min(b)).min(a.max(b))
+    } else if has_side && x % 2 == 0 {
+        let (a, b) = (value(x - 1, y), value(x - 1, y + 1));
+        (2 * a - b).max(a.min(b)).min(a.max(b))
+    } else if has_side {
+        value(x - 1, y)
+    } else if is_intra {
+        1024
+    } else {
+        0
     }
 }
 

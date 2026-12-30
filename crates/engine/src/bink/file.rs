@@ -5,10 +5,13 @@
 //! The file: its header, then one packet for each picture, with the sound before the picture. From binkr-core 0.5.0.
 
 use std::io::{Read, Seek, SeekFrom};
+use std::ops::Range;
 use std::time::Duration;
 
 use super::sound::{self, Coding, Track};
 use super::{Fault, Setup};
+
+pub(super) mod copy;
 
 /// Most pictures: ten hours at 30 a second.
 const MOST_PICTURES: usize = 1_080_000;
@@ -29,7 +32,7 @@ pub struct Header {
     index: Vec<u32>,
 }
 
-pub(super) struct Video<R> {
+pub(crate) struct Video<R> {
     pub header: Header,
     from: R,
 }
@@ -74,6 +77,23 @@ impl Header {
         let (pictures, seconds) = self.rate;
         let picture = time.as_nanos() * u128::from(pictures) / (u128::from(seconds) * 1_000_000_000);
         (picture as usize).min(self.count() - 1)
+    }
+
+    /// The pictures that can be drawn without those before: from a key picture to the next one.
+    pub(crate) fn passages(&self) -> Vec<Range<usize>> {
+        let mut starts: Vec<_> = (0..self.count()).filter(|&picture| self.is_key(picture)).collect();
+        starts.push(self.count());
+        starts.windows(2).map(|ends| ends[0]..ends[1]).collect()
+    }
+
+    /// The size of the file.
+    pub(crate) fn length(&self) -> u64 {
+        u64::from(self.index[self.count()] & !1)
+    }
+
+    /// Where the table of the pictures is.
+    fn table(&self) -> usize {
+        48 + 12 * self.tracks
     }
 
     fn place(&self, picture: usize) -> (u64, u64) {
@@ -146,6 +166,19 @@ impl<R: Read + Seek> Video<R> {
             left -= size;
         }
         self.read(left, data)
+    }
+
+    /// Puts all that comes with a picture in `data`, and gives where the picture starts there.
+    pub fn packet(&mut self, picture: usize, data: &mut Vec<u8>) -> Result<usize, Fault> {
+        let (start, size) = self.header.place(picture);
+        self.from.seek(SeekFrom::Start(start))?;
+        self.read(size, data)?;
+        let mut rest = &data[..];
+        for _ in 0..self.header.tracks {
+            let size = number(&mut rest)? as usize;
+            rest = rest.get(size..).ok_or(Fault::Bad("a sound is longer than its packet"))?;
+        }
+        Ok(data.len() - rest.len())
     }
 
     /// Puts the packet of the first track that comes with a picture in `data`. It can be empty.

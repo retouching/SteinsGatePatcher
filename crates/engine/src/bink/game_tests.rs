@@ -5,10 +5,10 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::{fs, thread};
 
-use super::Film;
-use super::picture::{Picture, chroma};
+use super::picture::{Layout, Picture, chroma};
+use super::{Above, Film, Rewriter, open, plain};
 use crate::game_tests::the_game;
-use crate::{Movie, Quality};
+use crate::{Image, Movie, Quality};
 
 const SUMS: &str = include_str!("sums.txt");
 /// Pictures in the first sum. Without `--release`, the test stops there: all of them would take minutes.
@@ -78,6 +78,62 @@ fn the_videos_look_as_in_the_game() {
             assert_eq!(line[3], count.to_string(), "{}", movie.name);
             assert_eq!(line[4], format!("{first:016x}"), "{}", movie.name);
             assert!(last < count || line[5] == format!("{sum:016x}"), "{}", movie.name);
+        }
+    });
+}
+
+/// A white square on some pictures of each video. The rules alone, without the code that writes, find the square there,
+/// and the official pictures everywhere else.
+#[test]
+#[ignore = "needs the game"]
+fn something_can_be_written_on_each_video() {
+    const WITH: std::ops::Range<usize> = 6..18;
+    const LAST: usize = 24;
+    const PLACE: (usize, usize) = (500, 300);
+    const SIDE: usize = 150;
+    /// How far around it the macroblocks change too.
+    const AROUND: usize = 40;
+    for_each_video(|movie, quality, _| {
+        let path = movie.path(quality).unwrap();
+        let (mut film, mut official) = (movie.film(quality).unwrap(), open(path).unwrap());
+        let (setup, size) = (official.header.setup, (film.header().width(), film.header().height()));
+        let mut rewriter = Rewriter::open(path).unwrap();
+        let ink = rewriter.ink(&Image { width: SIDE, height: SIDE, pixels: vec![255; 4 * SIDE * SIDE] }, PLACE);
+        let mut shown = Picture::new(&Layout::new(&setup), setup.alpha);
+        for number in 0..LAST.min(film.header().count()) {
+            let ink = ink.as_ref().filter(|_| WITH.contains(&number));
+            let above = Above { ink, is_still: number > WITH.start, stays: WITH.contains(&(number + 1)) };
+            let packet = rewriter.advance(above).unwrap().unwrap_or_else(|| {
+                let mut packet = Vec::new();
+                official.picture(number, &mut packet).unwrap();
+                packet
+            });
+            let (picture, _) = plain::decode(&setup, &packet, film.header().is_key(number), &shown).unwrap();
+            film.advance().unwrap();
+            let wanted = &film.still().picture;
+            let (mut inside, mut outside) = (Vec::new(), Vec::new());
+            for y in 0..size.1 {
+                for x in 0..size.0 {
+                    let far =
+                        |at: usize, start: usize| start.saturating_sub(at).max(at.saturating_sub(start + SIDE - 1));
+                    let far = far(x, PLACE.0).max(far(y, PLACE.1));
+                    let at = y * picture.pitch[0] + x;
+                    let [light, wanted] = [picture.planes[0][at], wanted.planes[0][at]];
+                    if far == 0 && ink.is_some() {
+                        inside.push(light.abs_diff(255));
+                    } else if far > AROUND || ink.is_none() {
+                        outside.push(light.abs_diff(wanted));
+                    }
+                }
+            }
+            let error = |all: &[u8]| {
+                let squares: u64 = all.iter().map(|&gap| u64::from(gap).pow(2)).sum();
+                squares as f64 / all.len().max(1) as f64
+            };
+            let (inside, outside) = (error(&inside), error(&outside));
+            assert!(inside < 12.0 && outside < 2.0, "{} {number}: {inside} {outside}", movie.name);
+            assert!(number >= WITH.start || outside == 0.0, "{} {number}", movie.name);
+            shown = picture;
         }
     });
 }
