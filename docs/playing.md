@@ -63,7 +63,7 @@ A button like **3 problems** lists mistakes for the translator. You can play any
 
 When a translation has text for the videos, **Install** asks how they get it:
 
-- **Burned into the videos**: the text is sharp and comes on the right image. The program writes the videos again, which takes a few seconds for a short video, and a few minutes when they all have text. It keeps the original ones, which takes up to 2.9 GB more on the disk of the game.
+- **Burned into the videos**: the text is sharp and comes on the right image. The program writes the videos again, which takes a few seconds for a short video, and several minutes when they all have text. It keeps the original ones, which takes up to 3.5 GB more on the disk of the game.
 - **Shown by the game**: quick to install, and the videos do not change. The text is less sharp and moves less smoothly, and it can come one image too early or too late.
 
 To change your mind, click **Reinstall**, in the **More** menu, and choose the other one. An update only writes the parts of the videos whose text changed. **Restore the original** puts the original videos back.

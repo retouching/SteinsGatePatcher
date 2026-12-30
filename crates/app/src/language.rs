@@ -151,8 +151,8 @@ texts! {
     go_on: "Continue", "Continuer";
     text_of_the_videos: "The text in the videos", "Le texte dans les vidéos";
     burned_in_the_videos: "Burned into the videos", "Incrusté dans les vidéos";
-    burned_in_the_videos_help: "Sharp, and on time to the frame. The installation takes longer. It keeps a copy of the original videos: up to 2.9 GB more on the disk.",
-        "Net, et calé à l’image près. L’installation est plus longue. Elle garde une copie des vidéos d’origine : jusqu’à 2,9 Go de plus sur le disque.";
+    burned_in_the_videos_help: "Sharp, and on time to the frame. The installation can take several minutes. It keeps a copy of the original videos: up to 3.5 GB more on the disk.",
+        "Net, et calé à l’image près. L’installation peut prendre plusieurs minutes. Elle garde une copie des vidéos d’origine : jusqu’à 3,5 Go de plus sur le disque.";
     shown_by_the_game: "Shown by the game", "Affiché par le jeu";
     shown_by_the_game_help: "Quick to install, and the videos do not change. The text is less sharp, and moves less smoothly.",
         "Installation rapide, et les vidéos ne changent pas. Le texte est moins net, et bouge de façon moins fluide.";
