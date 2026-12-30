@@ -53,6 +53,13 @@ impl Report {
         self.coverage().translated == 0 && self.pictures == 0 && self.lines == 0
     }
 
+    /// Whether some videos have lines, even if the game has no way to show them.
+    pub fn has_lines(&self) -> bool {
+        let is_about_a_line =
+            |kind| matches!(kind, &ProblemKind::Video(videos::Mistake::NotShown | videos::Mistake::TooMuch));
+        self.lines > 0 || self.problems.iter().any(|problem| is_about_a_line(&problem.kind))
+    }
+
     pub(crate) fn add(&mut self, file: &str, line: usize, kind: ProblemKind) {
         self.problems.push(Problem { file: file.to_owned(), line, kind });
     }
@@ -126,6 +133,10 @@ pub enum ProblemKind {
 }
 
 impl ProblemKind {
+    pub(crate) fn is_a_bad_picture(&self) -> bool {
+        matches!(self, Self::BadPicture(_))
+    }
+
     /// Whether the game keeps the official text or picture, or does not show the line of a video.
     pub fn is_ignored(&self) -> bool {
         if let Self::Video(mistake) = self {

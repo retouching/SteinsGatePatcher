@@ -601,7 +601,8 @@ impl Bench {
 
     fn install(&self) -> Report {
         let info = Files::open(&self.translation).unwrap().info().unwrap();
-        crate::install(&self.game, &self.translation, &info, None, &Progress::default()).unwrap()
+        crate::install(&self.game, &self.translation, &info, None, crate::videos::Way::Shown, &Progress::default())
+            .unwrap()
     }
 
     fn archives(&self) -> Vec<Vec<u8>> {
@@ -731,7 +732,9 @@ fn the_scripts_of_the_game_play_the_videos_where_they_should() {
     let files = Files::open(&translation).unwrap();
     let mut report = Report::default();
     let scripts = (catalog.edition, &catalog.scripts[..]);
-    let lines = GameLines::read(&game, &files, scripts, &Fonts::default(), &mut report).unwrap();
+    let lines =
+        GameLines::read(&game, &files, scripts, (&Fonts::default(), Some(crate::videos::Way::Shown)), &mut report)
+            .unwrap();
     assert_eq!((report.problems, report.lines), (vec![], movies.len()));
     // The plates that a save can have come first.
     let loads = |(number, reel): &(usize, Reel)| {

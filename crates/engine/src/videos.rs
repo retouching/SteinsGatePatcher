@@ -62,6 +62,7 @@
 //! `{edge #ffffff}` or `{edge none}`. `{{` is a brace.
 
 mod block;
+mod burn;
 mod draw;
 mod file;
 mod game;
@@ -86,7 +87,9 @@ use crate::error::{At, Error, Result};
 use crate::install::write_soon;
 use crate::report::{Problem, ProblemKind};
 use file::{Issue, Source};
+use serde::{Deserialize, Serialize};
 
+pub(crate) use burn::{Burn, Film, write as write_films};
 pub use file::KEYS;
 pub(crate) use game::{GameLines, SILENCE, silence};
 pub use line::{
@@ -143,6 +146,28 @@ impl Time {
     }
 }
 
+/// How the lines get in the videos of the game.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Way {
+    /// They are in the pictures of the videos, which are written again.
+    #[default]
+    Burned,
+    /// The game shows them above the videos, which stay as they are.
+    Shown,
+}
+
+impl Way {
+    /// The way that has this name in a file, in a command or for an agent.
+    pub fn named(name: &str) -> Option<Self> {
+        match name {
+            "burned" => Some(Self::Burned),
+            "shown" => Some(Self::Shown),
+            _ => None,
+        }
+    }
+}
+
 /// What someone has to look at in the lines of a video.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Mistake {
@@ -178,18 +203,19 @@ pub enum Mistake {
     AfterTheEnd,
     /// A part of the words is out of the screen.
     OffScreen,
-    /// The game does not show the lines of this video, because of the way it plays it.
+    /// The game does not show lines above this video, because of the way it plays it. They can be in its pictures.
     NotShown,
     /// The game cannot play this video: its file is missing or damaged.
     NoVideo,
-    /// The game would not have the time to load everything that shows with this line.
+    /// The game would not have the time to load everything that shows above the video with this line. It can be in the
+    /// pictures.
     TooMuch,
 }
 
 impl Mistake {
-    /// Whether the game shows the line anyway.
+    /// Whether the line shows anyway, at least when it is in the pictures of the video.
     pub fn is_a_warning(&self) -> bool {
-        matches!(self, Self::AfterTheEnd | Self::OffScreen)
+        matches!(self, Self::AfterTheEnd | Self::OffScreen | Self::NotShown | Self::TooMuch)
     }
 }
 

@@ -404,7 +404,8 @@ fn a_full_translation_installs_and_restores() {
     kinds.iter().for_each(|(kind, (count, example))| println!("  {kind}: {count}, as in {example}"));
 
     let start = std::time::Instant::now();
-    crate::install(&game, &location, found.as_ref().unwrap(), None, &Progress::default()).unwrap();
+    crate::install(&game, &location, found.as_ref().unwrap(), None, crate::videos::Way::Burned, &Progress::default())
+        .unwrap();
     timer("install", start);
     let State::Translated(installed) = crate::state(&game).unwrap() else { panic!("not installed") };
     let edition = catalog_of_the_game().unwrap().edition;
@@ -421,7 +422,8 @@ fn a_full_translation_installs_and_restores() {
     draw_dialogues(&root.join("USRDIR"));
 
     let start = std::time::Instant::now();
-    crate::install(&game, &location, found.as_ref().unwrap(), None, &Progress::default()).unwrap();
+    crate::install(&game, &location, found.as_ref().unwrap(), None, crate::videos::Way::Burned, &Progress::default())
+        .unwrap();
     timer("install again", start);
     let start = std::time::Instant::now();
     crate::restore(&game).unwrap();

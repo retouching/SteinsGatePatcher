@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{Vec2, vec2};
 use serde::{Deserialize, Serialize};
-use sgp_engine::{Game, Info, Progress, Result};
+use sgp_engine::{Game, Info, Progress, Result, Way};
 
 use crate::language::Language;
 use crate::studio::Chosen;
@@ -58,6 +58,8 @@ pub struct Config {
     pub ignores_updates: bool,
     /// Discord does not show what is open in the studio.
     pub hides_from_discord: bool,
+    /// How the lines get in the videos: the last answer of the player.
+    pub way: Way,
     /// How loud the videos of the studio are, in percent, once someone has changed it.
     volume: Option<u32>,
     /// The output of their sound, once someone has chosen it.

@@ -1,5 +1,6 @@
 //! What shows at each moment: where everything is, how it looks, and when it changes.
 
+use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
 use super::block::{Block, missing};
@@ -9,6 +10,7 @@ use super::line::{Color, Form, Key, Line, Mix, Row, Shape, share};
 use super::plane::{Plane, bounds, corners};
 use super::words::{Edge, Words};
 use super::{Mistake, Time};
+use crate::captions::Seal;
 use crate::drawing::Fonts;
 use crate::image::{Area, Image};
 use crate::report::ProblemKind;
@@ -184,6 +186,29 @@ impl Look {
                 .iter()
                 .zip(&other.points)
                 .all(|(from, to)| (to[0] - from[0] - x).abs() < SAME && (to[1] - from[1] - y).abs() < SAME)
+    }
+
+    /// Whether the drawing can be used where it is.
+    fn is_the_same(&self, other: &Self) -> bool {
+        self.is_like(other) && self.shift(other).iter().all(|shift| shift.abs() < SAME)
+    }
+}
+
+/// What shows at a time, to know whether it is the same thing at another one.
+#[derive(Debug)]
+pub(super) struct Scene(Vec<(usize, Layer, Look)>);
+
+impl Scene {
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Whether both have the same drawing.
+    pub fn is_like(&self, other: &Self) -> bool {
+        self.0.len() == other.0.len()
+            && self.0.iter().zip(&other.0).all(|((line, layer, look), (other_line, other_layer, other))| {
+                (line, layer) == (other_line, other_layer) && look.is_the_same(other) && look.opacity == other.opacity
+            })
     }
 }
 
@@ -411,19 +436,9 @@ impl Show {
         size: (usize, usize),
         seen: Area,
     ) -> Option<(Image, [i32; 2])> {
-        /// For the edge of the letters, and the color around.
-        const MARGIN: f64 = 6.0;
         let shown = self.line(line).filter(|shown| shown.line.shows_at(at))?;
         let (pose, view) = (shown.pose(at)?, view(size));
-        let area = draw::area(&pose, layer, view)?;
-        let [left, top, right, bottom] = area;
-        let area = Area(
-            (left - MARGIN).floor() as i32,
-            (top - MARGIN).floor() as i32,
-            (right + MARGIN).ceil() as i32,
-            (bottom + MARGIN).ceil() as i32,
-        );
-        let area = area.shared(seen);
+        let area = around(draw::area(&pose, layer, view)?).shared(seen);
         if area.is_empty() {
             return None;
         }
@@ -445,10 +460,44 @@ impl Show {
     /// Whether a part of a line has the same drawing at two times, at the same place.
     pub(super) fn looks_the_same(&self, (line, layer): (usize, Layer), one: Time, other: Time) -> bool {
         let look = |at: Time| self.line(line).filter(|shown| shown.line.shows_at(at))?.look(layer, at);
-        one == other
-            || look(one).zip(look(other)).is_some_and(|(one, other)| {
-                one.is_like(&other) && one.shift(&other).iter().all(|shift| shift.abs() < SAME)
-            })
+        one == other || look(one).zip(look(other)).is_some_and(|(one, other)| one.is_the_same(&other))
+    }
+
+    /// Whether a line shows at a time, even if it is transparent.
+    pub(super) fn has_a_line(&self, at: Time) -> bool {
+        self.at(at).next().is_some()
+    }
+
+    pub(super) fn scene(&self, at: Time) -> Scene {
+        let of =
+            |layer: Layer| self.at(at).filter_map(move |shown| Some((shown.number, layer, shown.look(layer, at)?)));
+        Scene(of(Layer::Under).chain(of(Layer::Text)).filter(|(.., look)| look.opacity > 0.0).collect())
+    }
+
+    /// Adds to a seal all that tells what shows during some time from something else.
+    pub(super) fn mark(&self, seal: &mut Seal, times: Range<Time>) {
+        for (path, size) in self.lines.first().iter().flat_map(|shown| shown.fonts.sizes()) {
+            seal.add([path, &size.to_string()]);
+        }
+        for shown in self.lines.iter().filter(|shown| shown.line.from < times.end && shown.line.to > times.start) {
+            seal.add([&format!("{:?}", shown.usual), &shown.line.written()]);
+        }
+    }
+
+    /// Everything that shows at a time on a screen of this size, without what is empty around it. Also gives its place.
+    pub(super) fn draw_all(&self, at: Time, size: (usize, usize)) -> Option<(Image, (usize, usize))> {
+        let (view, screen) = (view(size), Area(0, 0, size.0 as i32, size.1 as i32));
+        let poses: Vec<_> = self.at(at).filter_map(|shown| shown.pose(at)).collect();
+        let layers = [Layer::Under, Layer::Text].into_iter();
+        let areas = layers.flat_map(|layer| poses.iter().filter_map(move |pose| draw::area(pose, layer, view)));
+        let area = areas.map(around).reduce(Area::with)?.shared(screen);
+        if area.is_empty() {
+            return None;
+        }
+        let mut canvas = Canvas::new(area);
+        poses.iter().for_each(|pose| draw::under(&mut canvas, pose, view, pose.under));
+        poses.iter().for_each(|pose| draw::words(&mut canvas, pose, view, pose.opacity));
+        Some((canvas.finish(), (area.0 as usize, area.1 as usize)))
     }
 
     /// Where everything is at a time, from the lowest to the highest.
@@ -577,6 +626,14 @@ impl Life {
         };
         Some(Part { line: show.lines[self.number].number, layer: self.layer, change, steps })
     }
+}
+
+/// The pixels that a drawing takes, with the edge of the letters and the color around.
+fn around([left, top, right, bottom]: [f64; 4]) -> Area {
+    const MARGIN: f64 = 6.0;
+    let [left, top] = [left, top].map(|side| (side - MARGIN).floor() as i32);
+    let [right, bottom] = [right, bottom].map(|side| (side + MARGIN).ceil() as i32);
+    Area(left, top, right, bottom)
 }
 
 /// From the screen where everything is placed to an image of some size.

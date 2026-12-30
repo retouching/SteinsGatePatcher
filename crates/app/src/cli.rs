@@ -4,7 +4,7 @@
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use sgp_engine::{self as engine, Error, Game, Info, Location, Progress, Report};
+use sgp_engine::{self as engine, Error, Game, Info, Location, Progress, Report, Way};
 
 use crate::config::Config;
 use crate::console::Console;
@@ -17,14 +17,16 @@ use crate::view::why_nothing;
 pub type Answer = Result<String, String>;
 
 /// Does what a command asks. Nothing if it is not written this way.
-pub fn run(name: &str, paths: &[PathBuf]) -> Option<Answer> {
-    // No option is known here, but a file can have such a name.
+pub fn run(name: &str, arguments: &[PathBuf]) -> Option<Answer> {
+    let (paths, way) = paths_and_way(arguments)?;
+    // No other option is known, but a file can have such a name.
     if paths.iter().any(|path| path.to_string_lossy().starts_with('-') && !path.exists()) {
         return None;
     }
     // The file then gets its usual name, in the current folder.
     let nowhere = PathBuf::new();
-    let (name, path, file) = match (name, paths) {
+    let (name, path, file) = match (name, &*paths) {
+        ("pack", _) if way.is_some() => return None,
         ("pack", [folder]) => ("pack", folder, Some(&nowhere)),
         ("pack", [folder, file]) => ("pack", folder, Some(file)),
         ("install", [translation]) => ("install", translation, None),
@@ -33,12 +35,23 @@ pub fn run(name: &str, paths: &[PathBuf]) -> Option<Answer> {
     let mut terminal = Terminal::new(Config::load(), Console::new(name));
     let end = match file {
         Some(file) => terminal.pack(path, file),
-        None => terminal.install(path),
+        None => terminal.install(path, way),
     };
     if let Err(reason) = &end {
         terminal.console.fail(reason);
     }
     Some(end)
+}
+
+/// What the arguments say of the videos, and the rest. Nothing if the way does not exist.
+fn paths_and_way(arguments: &[PathBuf]) -> Option<(Vec<PathBuf>, Option<Way>)> {
+    let mut paths = arguments.to_vec();
+    let Some(at) = paths.iter().position(|argument| argument.as_os_str() == "--videos") else {
+        return Some((paths, None));
+    };
+    let way = Way::named(paths.get(at + 1)?.to_str()?)?;
+    paths.drain(at..at + 2);
+    Some((paths, Some(way)))
 }
 
 struct Terminal {
@@ -96,8 +109,9 @@ impl Terminal {
         })
     }
 
-    /// Puts a translation in the game, in the place of the one that is there.
-    fn install(&mut self, translation: &Path) -> Answer {
+    /// Puts a translation in the game, in the place of the one that is there. Without a way for the lines of the videos,
+    /// it is the last one that the player chose in the window.
+    fn install(&mut self, translation: &Path, way: Option<Way>) -> Answer {
         let t = self.t;
         let (location, info) = self.find(translation)?;
         let game = self.config.find_game().ok_or(t.no_game_for_a_command())?;
@@ -112,10 +126,10 @@ impl Terminal {
             self.console.warn(&t.other_language_help(info.edition, found));
         }
         self.console.step(t.installing_in_the_game());
-        let config = &self.config;
+        let (config, way) = (&self.config, way.unwrap_or(self.config.way));
         let end = self.console.follow(|progress| {
             let _turn = config.turns().game(progress)?;
-            engine::install(&game, &location, &info, LAUNCHER, progress)
+            engine::install(&game, &location, &info, LAUNCHER, way, progress)
         });
         end.map_err(|error| self.error(&location, &error))?;
         let name = format!("{}{} {}, {}.", t.is_installed(), t.colon(), info.name, t.version(&info.version));
@@ -211,8 +225,12 @@ mod tests {
         }
 
         fn install(&mut self, translation: &str) -> Answer {
+            self.install_this_way(translation, None)
+        }
+
+        fn install_this_way(&mut self, translation: &str, way: Option<Way>) -> Answer {
             let translation = self.path(translation);
-            self.terminal.install(&translation)
+            self.terminal.install(&translation, way)
         }
 
         fn state(&self) -> State {
@@ -251,7 +269,31 @@ mod tests {
         let words = bench.install("videos").unwrap();
         assert!(words.ends_with("0% translated, 1 line in the videos."), "{words}");
         let State::Translated(installed) = bench.state() else { panic!("not installed") };
-        assert_eq!(installed.source, Some(bench.path("videos")));
+        assert_eq!((installed.source, installed.way), (Some(bench.path("videos")), Some(Way::Burned)));
+        // The last choice of the window, unless the command has its own.
+        bench.terminal.config.way = Way::Shown;
+        for (asked, way) in [(None, Way::Shown), (Some(Way::Burned), Way::Burned)] {
+            bench.install_this_way("videos", asked).unwrap();
+            let State::Translated(installed) = bench.state() else { panic!("not installed") };
+            assert_eq!(installed.way, Some(way));
+        }
+    }
+
+    #[test]
+    fn reads_the_way_of_the_videos_anywhere() {
+        let read = |words: &str| {
+            let words: Vec<_> = words.split(' ').map(PathBuf::from).collect();
+            paths_and_way(&words).map(|(paths, way)| (paths.len(), way))
+        };
+        assert_eq!(read("fr.sgpatch"), Some((1, None)));
+        assert_eq!(read("fr.sgpatch --videos shown"), Some((1, Some(Way::Shown))));
+        assert_eq!(read("--videos burned fr.sgpatch"), Some((1, Some(Way::Burned))));
+        assert_eq!(read("fr.sgpatch --videos"), None);
+        assert_eq!(read("fr.sgpatch --videos both"), None);
+        assert!(
+            run("pack", &["a", "--videos", "shown"].map(PathBuf::from)).is_none(),
+            "it packs the lines as they are"
+        );
     }
 
     /// The file gets its usual name in a folder, and only takes the place of the same translation.

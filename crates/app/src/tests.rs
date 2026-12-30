@@ -12,6 +12,7 @@ mod sizes;
 mod studio;
 mod update;
 mod videos;
+mod ways;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -28,7 +29,7 @@ use egui_kittest::wgpu::WgpuTestRenderer;
 use egui_kittest::{Harness, LazyRenderer};
 use sgp_engine::testing::{self, Folder};
 use sgp_engine::{
-    Coverage, Edition, Error, Game, Info, Installed, Location, Place, Problem, ProblemKind, Report, Section, State,
+    Coverage, Edition, Error, Game, Info, Installed, Location, Place, Problem, ProblemKind, Report, Section, State, Way,
 };
 
 use crate::app::{App, Notice};
@@ -1276,6 +1277,12 @@ fn pictures() -> Vec<Picture> {
             (found.state, found.translations[0].1) = (State::Original, Ok(info.clone()));
             app.dialog = Some(Dialog::OtherLanguage { translation: (shared(FRENCH), info), game: Edition::English });
         }),
+        still("ways-fr", French, USUAL, |app| {
+            app.dialog = Some(Dialog::Videos { translation: None, way: Way::Burned });
+        }),
+        still("small-ways-en", English, SMALLEST, |app| {
+            app.dialog = Some(Dialog::Videos { translation: None, way: Way::Shown });
+        }),
         still("new-usual-fr", French, USUAL, |app| app.dialog = Some(Dialog::New(Form::blank()))),
         still("no-game-fr", French, USUAL, |app| app.found.as_mut().unwrap().game = None),
         still("no-translation-fr", French, USUAL, |app| {
@@ -1290,7 +1297,8 @@ fn pictures() -> Vec<Picture> {
         }),
         still("installing-fr", French, USUAL, |app| {
             let game = app.game().unwrap().clone();
-            app.asked = Some(Job::Install(game, shared(FRENCH), sample("STEINS;GATE en français", "fr", "0.7")));
+            app.asked =
+                Some(Job::Install(game, shared(FRENCH), sample("STEINS;GATE en français", "fr", "0.7"), Way::Burned));
         }),
         played(
             "menu-fr",
@@ -1383,6 +1391,7 @@ fn open_as_at(bench: &Bench, picture: &Picture, pace: f32) -> Harness<'static, A
             source: None,
             content: None,
             launcher: None,
+            way: None,
         }),
         translations: vec![
             (shared(FRENCH), Ok(french)),

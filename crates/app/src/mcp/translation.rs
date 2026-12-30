@@ -3,7 +3,7 @@
 use std::fmt::Write;
 
 use sgp_engine::{
-    self as engine, Coverage, Info, Location, Place, Problem, ProblemKind, Project, Report, Section, State,
+    self as engine, Coverage, Info, Location, Place, Problem, ProblemKind, Project, Report, Section, State, Way,
 };
 
 use super::texts::{Count, readable};
@@ -23,6 +23,9 @@ pub const GUIDES: &[&str] = &["texts", "videos"];
 
 /// Problems listed by a check. The rest can wait for these ones.
 const MOST_PROBLEMS: usize = 100;
+
+/// How the lines get in the videos, as `Way::named` reads it.
+pub const WAYS: &[&str] = &["burned", "shown"];
 
 const SECTIONS: [Section; 6] =
     [Section::Story, Section::Interface, Section::Phone, Section::Tips, Section::Boards, Section::Launcher];
@@ -44,7 +47,12 @@ pub fn status(server: &mut Server, _: &Arguments) -> Answer {
         State::Original => writeln!(out, "Installed: nothing. The game is in its original version."),
         State::Translated(installed) => {
             let (Info { name, version, .. }, share) = (&installed.translation, ENGLISH.percent(installed.share));
-            writeln!(out, "Installed: {name}, version {version}, {share} translated.")
+            let videos = match installed.way {
+                Some(Way::Burned) => " Its lines are burned into the videos.",
+                Some(Way::Shown) => " The game shows its lines over the videos.",
+                None => "",
+            };
+            writeln!(out, "Installed: {name}, version {version}, {share} translated.{videos}")
         }
         State::Incomplete(_) => writeln!(
             out,
@@ -263,7 +271,7 @@ pub fn export_translation(server: &mut Server, arguments: &Arguments) -> Answer 
     said(format!("The players can install {}.", file.display()))
 }
 
-pub fn install(server: &mut Server, _: &Arguments) -> Answer {
+pub fn install(server: &mut Server, arguments: &Arguments) -> Answer {
     let game = server.game()?;
     let project = &server.open()?.project;
     let (location, info) = (Location::new(project.folder().to_owned()), project.info().clone());
@@ -272,9 +280,10 @@ pub fn install(server: &mut Server, _: &Arguments) -> Answer {
         let count = Count::of(project.documents().iter().flat_map(|document| &document.lines));
         return Err(ENGLISH.nothing_to_install(count.translated, count.to_review).into());
     }
+    let way = arguments.text("videos").and_then(Way::named).unwrap_or(server.config.way);
     let report = {
         let _turn = server.config.turns().game(&server.progress)?;
-        engine::install(&game, &location, &info, LAUNCHER, &server.progress)?
+        engine::install(&game, &location, &info, LAUNCHER, way, &server.progress)?
     };
     let summary = summary(&server.open()?.project, &report);
     said(format!("{} is installed. The user can start the game.\n{summary}", info.name))

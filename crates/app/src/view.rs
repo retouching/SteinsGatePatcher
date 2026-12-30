@@ -364,7 +364,7 @@ impl View<'_> {
         let (app, t) = (self.app, self.t);
         let step = |work: &str, share: f32| format!("{work} {}", t.percent(share.into()));
         match (app.work(), app.state()) {
-            (Some((Job::Install(_, _, info), share)), _) => [step(t.installing(), share), info.name.clone()],
+            (Some((Job::Install(_, _, info, _), share)), _) => [step(t.installing(), share), info.name.clone()],
             (Some((Job::Create(..) | Job::Unpack(..) | Job::Edit(..), share)), _) => {
                 [step(t.opening(), share), t.studio().to_owned()]
             }
@@ -387,7 +387,7 @@ impl View<'_> {
     /// The state in words, without the numbers that change all the time.
     fn announcement(&self, title: &str, detail: &str) -> String {
         match self.app.work() {
-            Some((Job::Install(_, _, info), _)) => format!("{}. {}", self.t.installing(), info.name),
+            Some((Job::Install(_, _, info, _), _)) => format!("{}. {}", self.t.installing(), info.name),
             Some((Job::Create(..) | Job::Unpack(..) | Job::Edit(..), _)) => self.t.opening().to_owned(),
             Some((Job::Update(..), _)) => format!("{}. {detail}", self.t.downloading()),
             _ => format!("{title}. {detail}"),
@@ -499,7 +499,7 @@ impl View<'_> {
             Err(_) => return line(t.unreadable(), theme::BAD, None),
         };
         match (app.work(), app.state()) {
-            (Some((Job::Install(_, _, new), _)), _) if is_same_version(info, new) => {
+            (Some((Job::Install(_, _, new, _), _)), _) if is_same_version(info, new) => {
                 line(t.is_installing(), theme::FAINT, Some(false))
             }
             // Nothing is whole in the game while it changes.

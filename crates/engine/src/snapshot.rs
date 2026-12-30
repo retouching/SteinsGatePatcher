@@ -59,6 +59,7 @@ impl Snapshot {
 mod tests {
     use super::*;
     use crate::testing::{self, Folder};
+    use crate::videos::Way;
     use crate::{Info, Progress};
 
     const SCENE: &str = "msgctxt \"0\"\nmsgid \"“Who is it?”\"\nmsgstr \"“Qui est là ?”\"\n";
@@ -74,7 +75,7 @@ mod tests {
         let mut has_changed = || std::mem::replace(&mut last, look()) != look();
 
         // What the patcher does in the folder of the game leaves the official files as they were.
-        crate::install(&game, &translation, &Info::default(), None, &Progress::default()).unwrap();
+        crate::install(&game, &translation, &Info::default(), None, Way::Burned, &Progress::default()).unwrap();
         assert!(!has_changed());
         crate::restore(&game).unwrap();
         assert!(!has_changed());

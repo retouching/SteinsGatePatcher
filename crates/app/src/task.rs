@@ -6,7 +6,9 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use eframe::egui::Context;
-use sgp_engine::{self as engine, Edition, Error, Game, Info, Location, Progress, Project, Report, Snapshot, State};
+use sgp_engine::{
+    self as engine, Edition, Error, Game, Info, Location, Progress, Project, Report, Snapshot, State, Way,
+};
 
 use crate::config::Config;
 use crate::launcher::{self, LAUNCHER};
@@ -17,7 +19,7 @@ pub enum Job {
     /// Looks at the game and at the translations.
     Look,
     Check(Game, Location),
-    Install(Game, Location, Info),
+    Install(Game, Location, Info, Way),
     Restore(Game),
     /// Creates a translation in a new folder, then opens it.
     Create(Game, PathBuf, Info),
@@ -144,7 +146,9 @@ fn run(job: &Job, config: &Config, progress: &Progress) -> Answer {
             let update = update::install(release, program, progress);
             return Answer { update: Some(update), ..alone(Ok(Report::default())) };
         }
-        Job::Install(game, translation, info) => engine::install(game, translation, info, LAUNCHER, progress),
+        Job::Install(game, translation, info, way) => {
+            engine::install(game, translation, info, LAUNCHER, *way, progress)
+        }
         Job::Restore(game) => engine::restore(game).map(|()| Report::default()),
     };
     let game = config.find_game();

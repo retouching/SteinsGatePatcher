@@ -4,10 +4,10 @@ use std::path::Path;
 
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{
-    Align, Color32, FontId, Frame, Label, Layout, Margin, Rect, Response, RichText, ScrollArea, Sense, Shape, TextEdit,
-    Ui, pos2, vec2,
+    Align, Color32, FontId, Frame, Label, Layout, Margin, Rect, Response, RichText, ScrollArea, Sense, Shape, Stroke,
+    StrokeKind, TextEdit, Ui, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
 };
-use sgp_engine::{Edition, Info, Location, Problem, web_address};
+use sgp_engine::{Edition, Info, Location, Problem, Way, web_address};
 
 use crate::app::Action;
 use crate::button::{self, Button};
@@ -16,7 +16,8 @@ use crate::language::{self, COMMON, Language};
 use crate::studio::{self, Message, Studio};
 use crate::theme;
 use crate::update::{self, Release, Update};
-use crate::widgets::{self, Answer, Icon, dialog, field};
+use crate::view::is_one_click;
+use crate::widgets::{self, Answer, Choices, Icon, dialog, field};
 
 /// Problems shown in each group. The copied list has them all.
 const MOST_PROBLEMS: usize = 200;
@@ -34,6 +35,8 @@ pub enum Dialog {
     OtherDraft { draft: (Location, Info), file: (Location, Info) },
     /// A translation to install, which was made from another language than the one of the game.
     OtherLanguage { translation: (Location, Info), game: Edition },
+    /// How the lines of a translation to install get in the videos. Without a translation, it is the one of the studio.
+    Videos { translation: Option<(Location, Info)>, way: Way },
     /// What `patch.toml` says about the translation of the studio.
     Details(Form),
     /// What the translators write for themselves. The studio has it.
@@ -194,6 +197,7 @@ pub fn show(
         }
         (Dialog::OtherDraft { draft, file }, _) => show_other_draft(ui, t, draft, file, actions),
         (Dialog::OtherLanguage { translation, game }, _) => show_other_language(ui, t, translation, *game, actions),
+        (Dialog::Videos { translation, way }, _) => show_videos(ui, t, translation, way, actions),
         (Dialog::Details(form), Some(studio)) => show_form(ui, t, form, Some(studio), actions),
         (Dialog::Notes, Some(studio)) => show_notes(ui, t, studio),
         (Dialog::Agent, Some(studio)) => show_agent(ui, t, studio.folder()),
@@ -461,6 +465,73 @@ fn show_other_language(
         actions.push(Action::InstallAnyway(location.clone(), info.clone()));
     }
     answer.is_none()
+}
+
+/// How the lines get in the videos.
+fn show_videos(
+    ui: &Ui,
+    t: Language,
+    translation: &Option<(Location, Info)>,
+    way: &mut Way,
+    actions: &mut Vec<Action>,
+) -> bool {
+    let mut chosen = None;
+    let content = |ui: &mut Ui| {
+        ui.set_width(ui.available_width());
+        ui.add_space(4.0);
+        chosen = choice_of_a_way(ui, t, *way);
+        // Enter installs: most players have nothing to change.
+        None
+    };
+    let answers = (Button::new(t.cancel()), Some(Button::main(t.install())));
+    let answer = dialog(ui, ("videos", t.text_of_the_videos()), NARROW, content, |_| {}, answers);
+    *way = chosen.unwrap_or(*way);
+    if answer == Some(Answer::Main) {
+        actions.push(Action::InstallThisWay(translation.clone(), *way));
+    }
+    answer.is_none()
+}
+
+/// The two ways, one above the other, each with what it changes for the player. Returns the new one, if there is one.
+fn choice_of_a_way(ui: &mut Ui, t: Language, current: Way) -> Option<Way> {
+    /// Where the words are, from the corner of their place: the light of the current one is before them.
+    const START: Vec2 = vec2(34.0, 11.0);
+    /// Height of the name, and room between the two places.
+    const NAME: f32 = 24.0;
+    const GAP: f32 = 8.0;
+    let ways = [
+        (Way::Burned, t.burned_in_the_videos(), t.burned_in_the_videos_help()),
+        (Way::Shown, t.shown_by_the_game(), t.shown_by_the_game_help()),
+    ];
+    let width = ui.available_width();
+    let helps = ways.map(|(.., help)| widgets::lines_of(ui, theme::body(help), width - START.x - 14.0, usize::MAX));
+    let heights = helps.each_ref().map(|help| 2.0 * START.y + NAME + help.size().y);
+    let (id, area) = ui.allocate_space(vec2(width, heights.iter().sum::<f32>() + GAP));
+    let mut top = area.top();
+    Choices::show(ui, (id, area), (Role::RadioGroup, t.text_of_the_videos()), |ui, group| {
+        let at = ways.iter().position(|&(way, ..)| way == current);
+        let mut chosen = group.moved(ui, at, ways.len(), widgets::Way::Down).map(|number| ways[number].0);
+        for ((way, name, words), (help, height)) in ways.into_iter().zip(helps.into_iter().zip(heights)) {
+            let place = Rect::from_min_size(pos2(area.left(), top), vec2(width, height));
+            top = place.bottom() + GAP;
+            let line = ui.interact(place, id.with(name), Sense::CLICK);
+            let is_current = way == current;
+            line.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, is_current, format!("{name}. {words}")));
+            let edge = Stroke::new(1.0, theme::CASE_EDGE);
+            ui.painter().rect_stroke(place, theme::INSIDE, edge, StrokeKind::Inside);
+            widgets::line_back(ui, &line, is_current);
+            let start = place.min + START;
+            widgets::lamp(ui.painter(), pos2(place.left() + 17.0, start.y + 9.0), is_current);
+            widgets::line_of(ui, theme::strong(name), pos2(start.x, start.y + 9.0), width);
+            ui.painter().galley(start + vec2(0.0, NAME), help, theme::SOFT);
+            if is_current {
+                group.mark(ui, &line, theme::INSIDE);
+            } else if is_one_click(&line) {
+                chosen = Some(way);
+            }
+        }
+        chosen
+    })
 }
 
 /// What to do when the window closes with texts that cannot be saved.

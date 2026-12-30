@@ -19,7 +19,7 @@ use std::thread;
 
 use zip::ZipArchive;
 
-use super::{FOLDER, Mistake, Time, Video};
+use super::{FOLDER, Mistake, Show, Time, Video, Way};
 use crate::drawing::Fonts;
 use crate::edition::Edition;
 use crate::error::{Error, Result};
@@ -54,15 +54,18 @@ pub struct GameLines {
     content: Vec<(String, String)>,
     /// The files of the plates that were drawn with another one, by their numbers.
     ready: Mutex<BTreeMap<usize, Vec<u8>>>,
+    /// The videos that get their lines in their pictures, instead of all that.
+    burned: Vec<(Movie, Show)>,
 }
 
 impl GameLines {
-    /// Reads the lines of a translation, and tells what is wrong in them.
+    /// Reads the lines of a translation, and tells what is wrong in them. Without a way to show them, it tells what
+    /// depends on it too.
     pub fn read(
         game: &Game,
         files: &Files,
         (edition, scripts): (Edition, &[Script]),
-        fonts: &Fonts,
+        (fonts, way): (&Fonts, Option<Way>),
         report: &mut Report,
     ) -> Result<Self> {
         let movies = Movie::all(game);
@@ -94,12 +97,18 @@ impl GameLines {
             }
             videos.insert(movie.number, (path, video));
         }
-        let mut leave_out = |films: &mut Vec<Film>, number: usize| {
-            films.retain(|film| film.number != number);
-            report.add(videos[&number].0, 0, ProblemKind::Video(Mistake::NotShown));
-        };
-        if films.is_empty() {
-            return Ok(Self::default());
+        let mut content = Vec::new();
+        for (path, video) in films.iter().map(|film| &videos[&film.number]) {
+            let lines: Vec<_> = video.accepted(edition).map(|(_, line)| line.written()).collect();
+            report.lines += lines.len();
+            content.push(((*path).to_owned(), format!("{:?}\n{}", video.place(), lines.concat())));
+        }
+        if films.is_empty() || way == Some(Way::Burned) {
+            let shows = films.into_iter().filter_map(|film| {
+                let movie = movies.iter().find(|movie| movie.number == film.number)?;
+                Some((movie.clone(), film.show))
+            });
+            return Ok(Self { burned: shows.collect(), content, ..Self::default() });
         }
         // The first plates take entries that the game without a translation has too: a save that has their numbers can
         // still be loaded there.
@@ -113,19 +122,24 @@ impl GameLines {
                         let (path, video) = &videos[&number];
                         report.add(path, video.row_of(line), ProblemKind::Video(Mistake::TooMuch));
                     }
-                    let mut content = Vec::new();
-                    for (path, video) in films.iter().map(|film| &videos[&film.number]) {
-                        let lines: Vec<_> = video.accepted(edition).map(|(_, line)| line.written()).collect();
-                        report.lines += lines.len();
-                        content.push(((*path).to_owned(), format!("{:?}\n{}", video.place(), lines.concat())));
+                    if way.is_some() {
+                        let shown = films.iter().map(|film| videos[&film.number].1.accepted(edition).count());
+                        report.lines = shown.sum::<usize>() - plan.left_out.len();
                     }
-                    report.lines -= plan.left_out.len();
-                    return Ok(Self { films, plan, scripts, backgrounds, content, ready: Mutex::default() });
+                    return Ok(Self { films, plan, scripts, backgrounds, content, ..Self::default() });
                 }
                 // A version of the game that nobody knew.
-                Err(number) => leave_out(&mut films, number),
+                Err(number) => {
+                    films.retain(|film| film.number != number);
+                    report.add(videos[&number].0, 0, ProblemKind::Video(Mistake::NotShown));
+                }
             }
         }
+    }
+
+    /// The videos that get their lines in their pictures.
+    pub fn burned(&self) -> &[(Movie, Show)] {
+        &self.burned
     }
 
     /// What tells these lines from others: their files, and what the game shows of them.

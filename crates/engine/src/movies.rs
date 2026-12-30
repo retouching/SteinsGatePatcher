@@ -7,6 +7,7 @@ use std::sync::Arc;
 use crate::bink::{Film, Sound};
 use crate::error::{Error, Result};
 use crate::game::Game;
+use crate::install::videos::{MOVIES, Originals};
 
 /// The list that is in `Game.exe`. The scripts call a video by its place in it.
 pub(crate) const NAMES: [&str; 38] = [
@@ -66,25 +67,38 @@ impl Quality {
     const FOLDERS: [&str; 2] = ["1280x720", "1920x1080"];
 }
 
-/// A video of the game. Its files are only opened when something is asked of them.
+/// A video of the game, as it is without a translation. Its files are only opened when something is asked of them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Movie {
     /// Its place in the list of the game, from 0.
     pub number: usize,
     /// In lower case, whatever the names of its files are: they change with the language of the game.
     pub name: &'static str,
-    files: [Option<PathBuf>; 2],
+    files: [Option<File>; 2],
+}
+
+/// A file of a video.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct File {
+    /// What it is called in an installation.
+    pub name: String,
+    /// The official file: the one of the game, or the one that was kept when a translation has written in it.
+    pub path: PathBuf,
 }
 
 impl Movie {
     /// All the videos that the game shows, in its order. Those whose files are missing are there too.
     pub fn all(game: &Game) -> Vec<Self> {
-        let folder = inside(&game.root.join("USRDIR"), "movie");
+        let folder = inside(&game.root.join("USRDIR"), MOVIES);
         let folders = Quality::FOLDERS.map(|name| folder.as_ref().and_then(|folder| inside(folder, name)));
         let files = folders.map(|folder| folder.map_or_else(Vec::new, |folder| names(&folder)));
+        let originals = Originals::of(game);
         let of = |(number, name): (usize, &'static str)| {
             let file = format!("{name}.bk2");
-            let files = files.each_ref().map(|files| find(files, &file));
+            let files = files.each_ref().map(|files| {
+                let (name, path) = originals.find(&find(files, &file)?)?;
+                Some(File { name, path })
+            });
             Self { number, name, files }
         };
         NAMES.into_iter().enumerate().filter(|(_, name)| !UNSEEN.contains(name)).map(of).collect()
@@ -92,9 +106,13 @@ impl Movie {
 
     /// The file of this quality, or else the other one.
     pub fn path(&self, quality: Quality) -> Result<&Path> {
-        let [standard, high] = self.files.each_ref().map(Option::as_deref);
+        let [standard, high] = self.files.each_ref().map(|file| file.as_ref().map(|file| &*file.path));
         let file = if quality == Quality::High { high.or(standard) } else { standard.or(high) };
         file.ok_or_else(|| Error::game_file(&format!("{}.bk2", self.name), "missing"))
+    }
+
+    pub(crate) fn files(&self) -> impl Iterator<Item = &File> {
+        self.files.iter().flatten()
     }
 
     /// Opens the video to draw its pictures.

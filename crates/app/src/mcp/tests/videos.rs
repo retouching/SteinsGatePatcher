@@ -541,4 +541,7 @@ fn installs_the_lines_alone() {
     agent.call("write_lines", json!({ "video": "imv005", "times": "seconds", "lines": [line(false)] }));
     let said = agent.call("install", json!({}));
     assert_has(&said, &["Esperanto is installed", "Lines that the videos show: 1.", "Nothing is wrong."]);
+    assert_has(&agent.call("status", json!({})), &["Its lines are burned into the videos."]);
+    agent.call("install", json!({ "videos": "shown" }));
+    assert_has(&agent.call("status", json!({})), &["The game shows its lines over the videos."]);
 }

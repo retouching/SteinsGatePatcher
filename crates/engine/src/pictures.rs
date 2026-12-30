@@ -195,7 +195,8 @@ mod tests {
         let translation = testing::translation(&folder, "fr", "");
         files.iter().for_each(|(path, data)| folder.write(&format!("fr/{path}"), data));
         let info = Info { name: "fr".into(), ..Info::default() };
-        let report = install(&game, &translation, &info, None, &Progress::default()).unwrap();
+        let report =
+            install(&game, &translation, &info, None, crate::videos::Way::Burned, &Progress::default()).unwrap();
         let mut archive = Archive::open(&folder.path.join(SYSTEM)).unwrap();
         (decode(&archive.read_named("SIGN.DDS").unwrap()).unwrap(), report)
     }

@@ -7,6 +7,8 @@
 //! - `installed.toml`: what is installed, and how to recognise the files written by the patcher;
 //! - what the launcher of the patcher reads and writes, when it takes the place of the one of the game.
 //!
+//! An archive is called by its name, and a video by its path: `movie/1280x720/op.bk2`.
+//!
 //! A file of the game is only ever replaced by renaming a complete file over it. `bg.mpk` is too large for that: what
 //! changes goes at its end, with what the official file needs to come back. Whatever the moment the operation stops,
 //! each file is either official or known as ours.
@@ -29,7 +31,12 @@ use crate::progress::Progress;
 use crate::report::Report;
 use crate::snapshot::{Stamp, modified, stamp};
 use crate::translation::{Info, Location};
+use crate::videos::Way;
 use serde::{Deserialize, Serialize};
+
+pub(crate) mod videos;
+
+use videos::{identity, is_a_video};
 
 pub(crate) const FOLDER: &str = "SteinsGatePatcher";
 const ORIGINAL: &str = "original";
@@ -64,6 +71,8 @@ pub struct Installed {
     pub content: Option<String>,
     /// SHA-256 of the launcher, ours or official. Nothing if the patcher leaves the one of the game alone.
     pub launcher: Option<String>,
+    /// How its lines got in the videos. Nothing if it has none.
+    pub way: Option<Way>,
 }
 
 /// Content of `installed.toml`. The first patchers did not write all of it.
@@ -77,8 +86,12 @@ struct Record {
     /// SHA-256 of the new table of `bg.mpk`. An older patcher does not know it, and leaves this archive as it is: the
     /// official scripts show nothing of what is at its end.
     backgrounds: Option<String>,
+    /// How the lines got in the videos, when there are some.
+    way: Option<Way>,
     /// Apart from the archives, for the patchers that only know them.
     launcher: Option<Written>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    videos: Vec<Written>,
 }
 
 /// A file written by the patcher.
@@ -88,20 +101,26 @@ struct Written {
     /// Size and date of the last version: enough to recognise it without reading it.
     size: u64,
     modified: u64,
-    /// SHA-256 of every version written since the official one.
+    /// SHA-256 of every version written since the official one. For a video, it is the one of its header.
     hashes: Vec<String>,
+    /// What tells the lines of each passage of a video from others.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    seals: Vec<String>,
+    /// It is in `new/`, and not in the game yet.
+    #[serde(skip)]
+    is_new: bool,
 }
 
 /// Checks a translation without changing anything.
 pub fn check(game: &Game, translation: &Location, progress: &Progress) -> Result<Report> {
     progress.stage(0.0, 1.0, Patch::STEPS);
-    Ok(Patch::prepare(game, translation, progress)?.report)
+    Ok(Patch::prepare(game, translation, None, progress)?.report)
 }
 
 /// The same, and reads the pictures to their end. It takes longer.
 pub fn check_whole(game: &Game, translation: &Location, progress: &Progress) -> Result<Report> {
     progress.stage(0.0, 1.0, Patch::STEPS);
-    let mut patch = Patch::prepare(game, translation, progress)?;
+    let mut patch = Patch::prepare(game, translation, None, progress)?;
     patch.look_for_damaged_pictures()?;
     Ok(patch.report)
 }
@@ -138,11 +157,13 @@ pub fn state(game: &Game) -> Result<State> {
             ours.insert(name.as_str());
         }
     }
-    // What an older patcher does not take away: the launcher without a translated archive, and the end of `bg.mpk`.
+    // What an older patcher does not take away: the launcher and the videos without a translated archive, and the end of
+    // `bg.mpk`.
     let record = workspace.record.as_ref();
     let has_archives = record.is_none_or(|record| !record.archives.is_empty() || record.backgrounds.is_some());
     let is_known = record.is_some_and(|record| record.backgrounds.is_some());
-    let is_left = |name: &str| (name == LAUNCHER && has_archives) || (name == IN_PLACE && !is_known);
+    let is_left =
+        |name: &str| ((name == LAUNCHER || is_a_video(name)) && has_archives) || (name == IN_PLACE && !is_known);
     if ours.iter().all(|&name| is_left(name)) {
         // Steam put its own files back, or nothing was installed. The state is right even if the
         // leftovers cannot be removed.
@@ -151,22 +172,24 @@ pub fn state(game: &Game) -> Result<State> {
     }
     let _ = workspace.clean();
     let Some(record) = &workspace.record else { return Ok(State::Incomplete(None)) };
-    let Record { share, source, content, translation, .. } = record.clone();
+    let Record { share, source, content, translation, way, .. } = record.clone();
     let launcher = match &record.launcher {
         Some(written) => written.hashes.last().cloned(),
         None => launcher::hash_of_the_official(game)?.filter(|hash| launcher::is_official(hash)),
     };
-    let installed = Installed { translation, share, source, content, launcher };
+    let installed = Installed { translation, share, source, content, launcher, way };
     let complete = ours.len() == names.len() && names.len() == record.names().count() && workspace.is_whole()?;
     Ok(if complete { State::Translated(installed) } else { State::Incomplete(Some(installed)) })
 }
 
-/// Installs a translation, in place of the one already there. The launcher takes the place of the one of the game.
+/// Installs a translation, in place of the one already there. The launcher takes the place of the one of the game, and
+/// `way` is how the lines get in the videos.
 pub fn install(
     game: &Game,
     translation: &Location,
     info: &Info,
     launcher: Option<&[u8]>,
+    way: Way,
     progress: &Progress,
 ) -> Result<Report> {
     if game.is_running() {
@@ -174,19 +197,20 @@ pub fn install(
     }
     let workspace = Workspace::open(game);
     progress.stage(0.0, PREPARED, Patch::STEPS);
-    let patch = Patch::prepare(game, translation, progress)?;
+    let patch = Patch::prepare(game, translation, Some(way), progress)?;
     let launcher = launcher.filter(|_| patch.has_a_known_launcher);
     let written = workspace.write(&patch, launcher, progress);
     if written.is_err() {
         // Half-written files are of no use. The error to report is the first one.
         let _ = workspace.clean();
     }
-    let New { archives, launcher, addition, report } = written?;
+    let New { archives, launcher, videos, addition, report } = written?;
     // A TOML file only has text, and the name of a folder can be something else.
     let source = translation.path.to_str().map(PathBuf::from);
     let (share, content) = (report.coverage().share(), Some(report.content.clone()));
     let backgrounds = addition.as_ref().map(Addition::table);
-    let record = Record { share, source, content, translation: info.clone(), archives, backgrounds, launcher };
+    let (translation, way) = (info.clone(), (report.lines > 0).then_some(way));
+    let record = Record { share, source, content, translation, archives, backgrounds, way, launcher, videos };
     workspace.replace(&record, addition, &patch)?;
     Ok(report)
 }
@@ -210,6 +234,7 @@ struct Workspace<'a> {
 struct New {
     archives: Vec<Written>,
     launcher: Option<Written>,
+    videos: Vec<Written>,
     addition: Option<Addition>,
     report: Report,
 }
@@ -217,7 +242,7 @@ struct New {
 impl Record {
     /// The files that the patcher wrote whole.
     fn files(&self) -> impl Iterator<Item = &Written> {
-        self.archives.iter().chain(&self.launcher)
+        self.archives.iter().chain(&self.launcher).chain(&self.videos)
     }
 
     fn names(&self) -> impl Iterator<Item = &str> {
@@ -225,9 +250,9 @@ impl Record {
     }
 }
 
-/// Name of the file of an archive, or of the launcher.
+/// The file of an archive, of the launcher or of a video, from `original/` or `new/`.
 fn file_of(name: &str) -> String {
-    if name == LAUNCHER { name.to_owned() } else { format!("{name}.mpk") }
+    if name == LAUNCHER || is_a_video(name) { name.to_owned() } else { format!("{name}.mpk") }
 }
 
 impl<'a> Workspace<'a> {
@@ -240,7 +265,11 @@ impl<'a> Workspace<'a> {
 
     /// Where a file is in the game.
     fn place(&self, name: &str) -> PathBuf {
-        if name == LAUNCHER { self.game.root().join(name) } else { self.game.archive(name) }
+        match name {
+            LAUNCHER => self.game.root().join(name),
+            _ if is_a_video(name) => self.place_of_a_video(name),
+            _ => self.game.archive(name),
+        }
     }
 
     fn backup(&self, name: &str) -> PathBuf {
@@ -251,7 +280,7 @@ impl<'a> Workspace<'a> {
     fn backups(&self) -> Vec<String> {
         let files = fs::read_dir(self.folder.join(ORIGINAL)).into_iter().flatten().flatten();
         let name = |file: &str| Some(if file == LAUNCHER { file } else { file.strip_suffix(".mpk")? }.to_owned());
-        files.filter_map(|file| name(file.file_name().to_str()?)).collect()
+        files.filter_map(|file| name(file.file_name().to_str()?)).chain(self.official_videos()).collect()
     }
 
     /// Names of the files that a translation replaced, or was about to.
@@ -280,6 +309,9 @@ impl<'a> Workspace<'a> {
             return Ok(true);
         }
         let Some(written) = self.written(name) else {
+            if is_a_video(name) {
+                return self.is_another_video(name);
+            }
             // An older patcher forgets the launcher, and Steam can have put its own back since.
             let is_official = || Ok::<_, Error>(name == LAUNCHER && launcher::is_official(&hash(&path)?));
             return Ok(self.backup(name).is_file() && path.is_file() && !is_official()?);
@@ -291,7 +323,8 @@ impl<'a> Workspace<'a> {
         if (metadata.len(), modified(&metadata)) == (written.size, written.modified) {
             return Ok(true);
         }
-        Ok(written.hashes.contains(&hash(&path)?))
+        let hash = if is_a_video(name) { identity(&path)? } else { Some(hash(&path)?) };
+        Ok(hash.is_some_and(|hash| written.hashes.contains(&hash)))
     }
 
     /// The official version of a file: in the game, or in the backup when a translation took its place. An antivirus
@@ -337,9 +370,10 @@ impl<'a> Workspace<'a> {
             changes.keys().filter_map(|&entry| archive.entries().get(entry)).map(|entry| entry.size)
         });
         let total = sizes.chain(changed).sum::<u64>() + patch.added_size();
-        self.check_space(total + launcher.map_or(0, |launcher| launcher.len() as u64))?;
+        let films = self.plan_the_videos(patch, &problems)?;
+        self.check_space(total + films.room() + launcher.map_or(0, |launcher| launcher.len() as u64))?;
 
-        progress.stage(PREPARED, 1.0, total);
+        progress.stage(PREPARED, 1.0, total + films.steps());
         let mut written = Vec::new();
         for (name, archive) in &mut archives {
             let changes = patch.changes(archive, name, &problems);
@@ -351,6 +385,7 @@ impl<'a> Workspace<'a> {
             self.describe(LAUNCHER)
         });
         let launcher = launcher.transpose()?;
+        let videos = self.write_the_videos(films, progress)?;
         let addition = large.map(|(mut archive, changes)| {
             let before = toml::to_string(&Before::of(archive.path())?).expect("plain values");
             write_whole(before.as_bytes(), &folder.join(BEFORE))?;
@@ -358,9 +393,9 @@ impl<'a> Workspace<'a> {
         });
         let addition = addition.transpose()?;
         let mut report = patch.report.clone();
-        report.pictures -= problems.borrow().len();
+        report.pictures -= problems.borrow().iter().filter(|problem| problem.kind.is_a_bad_picture()).count();
         report.problems.append(&mut problems.take());
-        Ok(New { archives: written, launcher, addition, report })
+        Ok(New { archives: written, launcher, videos, addition, report })
     }
 
     /// The official `bg.mpk`, ready to have something at its end.
@@ -400,9 +435,10 @@ impl<'a> Workspace<'a> {
         fs::set_permissions(&path, permissions).at(&path)?;
         let metadata = fs::metadata(&path).at(&path)?;
         let mut hashes = self.written(name).map_or_default(|written| written.hashes.clone());
-        hashes.push(hash(&path)?);
+        hashes.extend(if is_a_video(name) { identity(&path)? } else { Some(hash(&path)?) });
         hashes.dedup();
-        Ok(Written { name: name.to_owned(), size: metadata.len(), modified: modified(&metadata), hashes })
+        let (name, size, modified) = (name.to_owned(), metadata.len(), modified(&metadata));
+        Ok(Written { name, size, modified, hashes, seals: Vec::new(), is_new: true })
     }
 
     /// Puts the new files in the game.
@@ -411,7 +447,7 @@ impl<'a> Workspace<'a> {
         fs::create_dir_all(&folder).at(&folder)?;
         for file in record.files() {
             if self.official(&file.name)? == self.place(&file.name) {
-                self.back_up(&file.name)?;
+                if is_a_video(&file.name) { self.back_up_a_video(&file.name)? } else { self.back_up(&file.name)? }
             }
         }
         // Numbers, text and lists always have a TOML form.
@@ -422,7 +458,7 @@ impl<'a> Workspace<'a> {
         } else {
             launcher::clean(self.game.root())?;
         }
-        for file in record.files() {
+        for file in record.files().filter(|file| file.is_new) {
             rename(&self.folder.join(NEW).join(file_of(&file.name)), &self.place(&file.name), PATIENCE)?;
         }
         if let Some(addition) = addition {
@@ -472,7 +508,7 @@ impl<'a> Workspace<'a> {
     /// Puts back the official version of a file, unless Steam already did.
     fn put_back(&self, name: &str) -> Result<()> {
         let (current, official) = (self.place(name), self.official(name)?);
-        if official != current {
+        if official != current && !(is_a_video(name) && self.has_another_name(name)) {
             rename(&official, &current, PATIENCE)?;
         }
         remove(&self.backup(name))?;
@@ -505,6 +541,7 @@ impl<'a> Workspace<'a> {
                 }
             }
         }
+        self.leave_the_videos();
         // Not empty: there is something left to keep.
         let _ = fs::remove_dir(original);
         let _ = fs::remove_dir(&self.folder);
@@ -616,7 +653,7 @@ mod tests {
 
         fn install_with(&self, translation: &Location, launcher: Option<&[u8]>) -> Result<Report> {
             let info = Info { name: translation.name(), authors: vec!["Okabe".into()], ..Info::default() };
-            install(&self.game, translation, &info, launcher, &Progress::default())
+            install(&self.game, translation, &info, launcher, Way::Burned, &Progress::default())
         }
 
         fn launcher(&self) -> Vec<u8> {
@@ -815,7 +852,7 @@ mod tests {
         let bench = Bench::new();
         let progress = Progress::default();
         progress.cancel();
-        let result = install(&bench.game, &bench.translation, &Info::default(), None, &progress);
+        let result = install(&bench.game, &bench.translation, &Info::default(), None, Way::Burned, &progress);
         assert!(matches!(result, Err(Error::Cancelled)));
         assert!(bench.is_clean());
     }

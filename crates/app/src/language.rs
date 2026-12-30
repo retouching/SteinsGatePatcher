@@ -149,6 +149,13 @@ texts! {
     edit: "Edit the texts", "Modifier les textes";
     other_language: "Your game is in another language", "Votre jeu est dans une autre langue";
     go_on: "Continue", "Continuer";
+    text_of_the_videos: "The text in the videos", "Le texte dans les vidéos";
+    burned_in_the_videos: "Burned into the videos", "Incrusté dans les vidéos";
+    burned_in_the_videos_help: "Sharp, and on time to the frame. The installation takes longer. It keeps a copy of the original videos: up to 2.9 GB more on the disk.",
+        "Net, et calé à l’image près. L’installation est plus longue. Elle garde une copie des vidéos d’origine : jusqu’à 2,9 Go de plus sur le disque.";
+    shown_by_the_game: "Shown by the game", "Affiché par le jeu";
+    shown_by_the_game_help: "Quick to install, and the videos do not change. The text is less sharp, and moves less smoothly.",
+        "Installation rapide, et les vidéos ne changent pas. Le texte est moins net, et bouge de façon moins fluide.";
     other_draft: "You already have a draft", "Vous avez déjà un brouillon";
     open_draft: "Open my draft", "Ouvrir mon brouillon";
     start_from_file: "Start from the file", "Partir du fichier";
@@ -2125,10 +2132,11 @@ impl Language {
             (Mistake::OffScreen, English) => "A part of the text is out of the screen.".into(),
             (Mistake::OffScreen, French) => "Une partie du texte sort de l’écran.".into(),
             (Mistake::NotShown, English) => {
-                "The game plays this video in a way that shows no text: its lines stay in the translation only.".into()
+                "The game cannot show text above this video. Its lines only appear when they are burned into the videos."
+                    .into()
             }
             (Mistake::NotShown, French) => {
-                "Le jeu joue cette vidéo d’une façon qui ne montre aucun texte : ses lignes restent dans la traduction."
+                "Le jeu ne peut pas afficher de texte sur cette vidéo. Ses lignes n’apparaissent que si elles sont incrustées dans les vidéos."
                     .into()
             }
             (Mistake::NoVideo, English) => {
@@ -2140,10 +2148,11 @@ impl Language {
                     .into()
             }
             (Mistake::TooMuch, English) => {
-                "The game does not have the time to load this line: too much changes on the screen around it.".into()
+                "The game does not have the time to load this line: too much changes on the screen around it. It only appears when the lines are burned into the videos."
+                    .into()
             }
             (Mistake::TooMuch, French) => {
-                "Le jeu n’a pas le temps de charger cette ligne : trop de choses changent à l’écran autour d’elle."
+                "Le jeu n’a pas le temps de charger cette ligne : trop de choses changent à l’écran autour d’elle. Elle n’apparaît que si les lignes sont incrustées dans les vidéos."
                     .into()
             }
         }

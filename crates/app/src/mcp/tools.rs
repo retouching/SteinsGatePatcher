@@ -408,7 +408,11 @@ pub const TOOLS: &[Tool] = &[
         title: "Install the translation in the game",
         description: "Installs the translation in the game of this computer. Only when the user asks for it. The game must be closed. It takes the place of the translation that was installed.",
         effect: Effect::Replaces,
-        fields: &[],
+        fields: &[optional(
+            "videos",
+            Kind::Choice(translation::WAYS),
+            "How the lines get in the videos. `burned` writes them in the pictures of the videos: they are sharp and on time to the image, but the installation takes minutes when many videos have lines, and a copy of the original videos stays on the disk. `shown` is quick: the game draws them over the videos, less sharp. The default is the last choice of the user.",
+        )],
         run: translation::install,
     },
     Tool {

@@ -15,13 +15,14 @@ use crate::format::{self, encode_with};
 use crate::game::Game;
 use crate::install::open_official;
 use crate::launcher::{self, LAUNCHER, LauncherWords};
+use crate::movies::Movie;
 use crate::mpk::{Archive, Change, Changes};
 use crate::pictures::{self, Picture};
 use crate::progress::Progress;
 use crate::report::{Problem, ProblemKind, Report};
 use crate::texts::Texts;
 use crate::translation::{Files, Info, Location};
-use crate::videos::{GameLines, SILENCE, silence};
+use crate::videos::{GameLines, SILENCE, Show, Way, silence};
 
 pub const SCRIPTS: &str = "script";
 pub const SYSTEM: &str = "system";
@@ -46,7 +47,8 @@ pub struct Patch {
 
 impl Patch {
     /// Reads a translation and checks it against the official files. Nothing is written.
-    pub fn prepare(game: &Game, translation: &Location, progress: &Progress) -> Result<Self> {
+    /// `way` is how the lines get in the videos: without it, the report has what is wrong with each one.
+    pub fn prepare(game: &Game, translation: &Location, way: Option<Way>, progress: &Progress) -> Result<Self> {
         let files = Files::open(translation)?;
         let mut report = Report::default();
         progress.advance(1)?;
@@ -88,7 +90,7 @@ impl Patch {
         }
         let mut texts = Texts::build(&catalog, &files, &sheet, &fonts, &replaced, &mut report)?;
         let scripts = (catalog.edition, &catalog.scripts[..]);
-        let lines = GameLines::read(game, &files, scripts, &fonts, &mut report)?;
+        let lines = GameLines::read(game, &files, scripts, (&fonts, way), &mut report)?;
         report.problems.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
         // The pictures and the fonts are long to read: their sizes are enough.
         let mut seal = std::mem::take(&mut texts.seal);
@@ -139,6 +141,11 @@ impl Patch {
     /// What the archives take on the disk in more than those of the game, or a bit less than this.
     pub fn added_size(&self) -> u64 {
         self.lines.size()
+    }
+
+    /// The videos that get lines in their pictures.
+    pub fn videos(&self) -> &[(Movie, Show)] {
+        self.lines.burned()
     }
 
     /// Changes to make to an archive. A picture that turns out to be damaged is added to `problems`.

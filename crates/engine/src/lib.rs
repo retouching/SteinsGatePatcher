@@ -59,6 +59,7 @@ pub use snapshot::Snapshot;
 pub use template::{create, unpack};
 pub use texts::unreadable_texts;
 pub use translation::{EXTENSION, Info, Location, find as find_translations, pack, web_address};
+pub use videos::Way;
 
 #[cfg(test)]
 mod game_tests;

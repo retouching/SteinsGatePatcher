@@ -747,6 +747,11 @@ impl Fonts {
         self.0.iter().find(has_them).or(self.0.first()).map(|font| &*font.path)
     }
 
+    /// What tells them from others, without reading them: their paths and their sizes.
+    pub fn sizes(&self) -> impl Iterator<Item = (&str, usize)> {
+        self.0.iter().map(|font| (&*font.path, font.size))
+    }
+
     /// Another one each time that the fonts are read.
     pub fn number(&self) -> Option<usize> {
         self.0.first().map(|font| font.number)
@@ -757,6 +762,8 @@ impl Fonts {
 struct FontFile {
     /// In the folder of the translation.
     path: Arc<str>,
+    /// Size of the file.
+    size: usize,
     font: FontArc,
     /// Scale that gives its capitals the height of the game's.
     letters: PxScale,
@@ -766,10 +773,11 @@ struct FontFile {
 
 impl FontFile {
     fn new(path: &str, data: Vec<u8>) -> Option<Self> {
+        let size = data.len();
         let font = FontArc::try_from_vec(data).ok()?;
         let height = capital_height(&font)?;
         let letters = PxScale::from(CAPITALS / height * font.height_unscaled());
-        Some(Self { path: path.into(), font, letters, number: next_number() })
+        Some(Self { path: path.into(), size, font, letters, number: next_number() })
     }
 
     fn draw(&self, c: char) -> Option<Drawn> {

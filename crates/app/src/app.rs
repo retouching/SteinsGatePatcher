@@ -10,7 +10,7 @@ use eframe::egui::text_edit::TextEditState;
 use eframe::egui::util::IdTypeMap;
 use eframe::egui::{Context, Event, Id, Key, Memory, OpenUrl, ViewportCommand};
 use sgp_engine::{
-    Edition, Error, Game, Info, Installed, Location, Project, Report, Snapshot, State, find_translations,
+    Edition, Error, Game, Info, Installed, Location, Project, Report, Snapshot, State, Way, find_translations,
 };
 
 use crate::card::{Cards, Computer};
@@ -32,6 +32,8 @@ pub enum Action {
     Install,
     /// Installs a translation that was made from another language than the one of the game.
     InstallAnyway(Location, Info),
+    /// The player chose how the lines get in the videos. Without a translation, it is the one of the studio.
+    InstallThisWay(Option<(Location, Info)>, Way),
     Restore,
     /// Stops the work in progress.
     Cancel,
@@ -457,7 +459,7 @@ impl App {
         // The files may have changed since the work began. The next look tells.
         let checked = match (&job, &result) {
             (Job::Check(..), Some(Err(Error::Cancelled))) => None,
-            (Job::Check(_, translation), _) | (Job::Install(_, translation, _), Some(Ok(_))) => {
+            (Job::Check(_, translation), _) | (Job::Install(_, translation, ..), Some(Ok(_))) => {
                 Some((translation.clone(), self.seen(translation)))
             }
             _ => None,
@@ -495,7 +497,7 @@ impl App {
             }
             (Job::Look, Some(Err(error))) => self.notice = Some(Notice::Unread(error)),
             (_, Some(Err(error))) => self.notice = Some(Notice::Failed(error)),
-            (Job::Install(_, translation, _), Some(Ok(report))) => {
+            (Job::Install(_, translation, ..), Some(Ok(report))) => {
                 self.reports.insert(translation, Ok(report));
                 // A file can have been refused meanwhile.
                 self.notice.get_or_insert(Notice::Installed);
@@ -658,9 +660,29 @@ impl App {
         !is_waiting && !self.stale && self.to_check().is_none()
     }
 
-    fn install(&mut self, translation: Location, info: Info) {
+    /// Installs a translation, once the player knows what it does to the videos.
+    fn install(&mut self, ctx: &Context, translation: Location, info: Info) {
+        if self.report(&translation).is_some_and(|report| report.as_ref().is_ok_and(Report::has_lines)) {
+            self.open_dialog(ctx, Dialog::Videos { translation: Some((translation, info)), way: self.config.way });
+        } else {
+            self.install_this_way(translation, info);
+        }
+    }
+
+    fn install_this_way(&mut self, translation: Location, info: Info) {
         if let Some(game) = self.game().cloned() {
-            self.ask(Job::Install(game, translation, info));
+            self.ask(Job::Install(game, translation, info, self.config.way));
+        }
+    }
+
+    /// Leaves the studio, and installs what was written there.
+    fn install_the_project(&mut self) {
+        self.leave();
+        let is_whole = |studio: &&Studio| studio.is_saved() && !studio.holds_a_picture();
+        if let Some(project) = self.studio.as_ref().filter(is_whole).map(|studio| &studio.project) {
+            let (location, info) = (Location::new(project.folder().to_owned()), project.info().clone());
+            self.selected = Some(location.clone());
+            self.install_this_way(location, info);
         }
     }
 
@@ -681,10 +703,19 @@ impl App {
                     Some(game) => {
                         self.open_dialog(ctx, Dialog::OtherLanguage { translation: (translation, info), game });
                     }
-                    None => self.install(translation, info),
+                    None => self.install(ctx, translation, info),
                 }
             }
-            Action::InstallAnyway(translation, info) => self.install(translation, info),
+            Action::InstallAnyway(translation, info) => self.install(ctx, translation, info),
+            Action::InstallThisWay(translation, way) => {
+                if way != self.config.way {
+                    self.config.change(|config| config.way = way);
+                }
+                match translation {
+                    Some((translation, info)) => self.install_this_way(translation, info),
+                    None => self.install_the_project(),
+                }
+            }
             Action::Restore => {
                 if let Some(game) = self.game().cloned() {
                     self.ask(Job::Restore(game));
@@ -787,14 +818,10 @@ impl App {
             }
             Action::Leave => self.leave(),
             Action::InstallProject => {
-                self.leave();
-                let is_whole = |studio: &&Studio| studio.is_saved() && !studio.holds_a_picture();
-                let project = self.studio.as_ref().filter(is_whole).map(|studio| &studio.project);
-                if let (Some(project), Some(game)) = (project, self.game()) {
-                    let (location, info) = (Location::new(project.folder().to_owned()), project.info().clone());
-                    let job = Job::Install(game.clone(), location.clone(), info);
-                    self.selected = Some(location);
-                    self.ask(job);
+                if self.studio.as_ref().is_some_and(|studio| studio.videos.has_accepted_lines()) {
+                    self.open_dialog(ctx, Dialog::Videos { translation: None, way: self.config.way });
+                } else {
+                    self.install_the_project();
                 }
             }
             Action::Details | Action::Notes | Action::Agent | Action::Discord => self.act_in_studio(ctx, &action),

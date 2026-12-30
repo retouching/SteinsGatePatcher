@@ -45,6 +45,7 @@ Installs translations into STEINS;GATE, and has a studio to write them.
 SteinsGatePatcher [translation]...      opens the window, with .sgpatch files or folders
 SteinsGatePatcher pack <folder> [file]  puts the translation of a folder in a .sgpatch file, even without the game
 SteinsGatePatcher install <path>        puts the translation of a folder or of a .sgpatch file in the game
+    --videos burned|shown               how its lines get in the videos: in their pictures, or shown by the game
 SteinsGatePatcher mcp [draft]           lets an agent translate, over the Model Context Protocol
 SteinsGatePatcher --version             says its version
 SteinsGatePatcher --help                says this";
