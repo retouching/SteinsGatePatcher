@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.3.0 (2026-12-30)
+
+<p align="center"><img src="docs/images/1.3.0/version.webp" width="830" alt="Five Nixie tubes that show 1.3.0."></p>
+
+The text of the videos can now be burned into them: it is sharp, and comes on the right image. You choose when you install a translation.
+
+### For players
+
+- When a translation has text for the videos, **Install** asks how they get it. **Burned into the videos** is new. **Shown by the game** is what version 1.2.0 did.
+- Burning takes a few seconds for a short video, and several minutes when they all have text. The program keeps the original videos, which takes up to 3.5 GB more on the disk of the game.
+- When you update a translation, only the parts of the videos whose text changed are written again.
+- Your translation is already installed? Click **Reinstall**, in the **More** menu, to burn its text into the videos.
+- **Restore the original** also puts the original videos back.
+
+### For translators
+
+- Your lines and your `.sgpatch` file stay the same: the computer of each player writes the videos.
+- **Install** in the studio asks the same question. In a terminal, add `--videos burned` or `--videos shown` to `install`.
+- An AI agent can choose too.
+
+The [guide for players](docs/playing.md#the-text-of-the-videos) compares the two ways, and the [guide for translators](docs/translating.md#from-a-terminal) has the command.
+
 ## 1.2.0 (2026-12-29)
 
 <p align="center"><img src="docs/images/1.2.0/version.webp" width="830" alt="Five Nixie tubes that show 1.2.0."></p>
