@@ -100,7 +100,7 @@ When you replace a picture in the studio, it remembers which version of the orig
 
 ## Videos
 
-The videos of the game never change. A translation adds lines over them, in `videos/<name>.toml`. The same file works with the game in any of its languages. A video without a line has no file.
+A translation adds lines to the videos, in `videos/<name>.toml`. It never has the videos themselves. The same file works with the game in any of its languages. A video without a line has no file.
 
 ```toml
 [[line]]

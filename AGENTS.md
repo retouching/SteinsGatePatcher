@@ -35,7 +35,7 @@ Builds and tests must not slow the computer down: one at a time, with `-j` below
 
 ## Rules
 
-- `Game.exe` is protected by SteamStub. Never unpack it, never modify it, never launch the game. Only `.mpk` archives are rewritten, and `Launcher.exe` gives its place to ours.
+- `Game.exe` is protected by SteamStub. Never unpack it, never modify it, never launch the game. Only the `.mpk` archives and the videos are rewritten, and `Launcher.exe` gives its place to ours.
 - Tests never write in the installed game. Nothing reads or writes the saves.
 - No file of the game and no translation in the repository, except `docs/example/`.
 - Do not look at other patchers or translations of the game unless asked.

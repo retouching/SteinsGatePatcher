@@ -107,7 +107,7 @@ Without a mouse, **Frame in the middle** puts a frame on the screen, and **Corne
 
 The ◇ next to a setting is for what changes during the line. It keeps the value of this image, and the setting goes little by little from one ◆ to the next. Drag them along the sound to move them.
 
-In the game, a line can come one image too early or too late. **As in the game**, in the **⋯** next to the volume, shows both. Look at them where your line covers words that move fast.
+The players choose how the videos get your lines: [burned into them, or shown by the game](playing.md#the-text-of-the-videos). When the game shows them, a line can come one image too early or too late. **As in the game**, in the **⋯** next to the volume, shows both. Look at them where your line covers words that move fast.
 
 ### Before you share them
 
@@ -117,7 +117,7 @@ The lines also show when someone watches the video again in the gallery of the g
 
 `imv001`, `imv004`, `imv038` and `title` are partly transparent. The studio puts black behind them, and the game puts the scene or the title there.
 
-With lines in all the videos, the installation needs up to 400 MB more on the disk of the game. Once it is done, they take a few dozen MB. The videos themselves do not change.
+The `.sgpatch` file only has your lines, and stays small. The videos are written on the computer of each player.
 
 ## Work with others
 

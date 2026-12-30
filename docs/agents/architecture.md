@@ -31,7 +31,7 @@
 | `scene`, `letters`, `screen`, `canvas` | Draws what the game shows for a text or a picture |
 | `menus` | The screens outside of the scenes: which pictures and which texts they show, and where. One submodule for each part of the game |
 | `videos` | The lines that a translation adds to the videos: their files, what is wrong in them, and what shows at each moment |
-| `bink` | Reads a video: its pictures (`Film`), its sound (`Sound`). See [Videos](#videos) |
+| `bink` | Reads a video: its pictures (`Film`), its sound (`Sound`). Writes its pictures again with something above them (`Rewriter`). See [Videos](#videos) |
 | `movies` | The videos of the game and their files |
 | `report`, `progress` | What the window shows after and during the work |
 
@@ -123,7 +123,24 @@ A fade is only for the words, unless the line has `fade_box`: a box that covers 
 
 The four pixels around a drawing have its color without any opacity. The game mixes the pixels when it enlarges an image, and the edges would get gray.
 
-### Lines in the game
+### Two ways to the game
+
+`Way` says how the lines get in the videos: `Burned` in their pictures, or `Shown` by the game. The window asks when the translation has lines (`Dialog::Videos`), `config.toml` keeps the answer, and `installed.toml` the way of what is installed. Installing again with the other way changes it. `GameLines::read` gets the way of an installation. A check has none, and tells what is wrong for both: `Mistake::NotShown` and `Mistake::TooMuch` only matter for `Shown`.
+
+### Lines in the pictures
+
+`videos/burn.rs` writes the videos that have a line, in both qualities. A passage goes from a key picture to the next one, and needs nothing from the others.
+
+- `write` gives the passages to as many threads as the computer has. `Desk` puts the pictures in the file in their order, as they come. A passage without a line is copied
+- `Show::scene` tells what shows at a picture: when two of them have the same one, nothing is drawn again
+- `Film::seals` has a sum of the lines of each passage, in `installed.toml`. An update copies from the video that is there the passages whose sum is the same, and leaves alone the videos where all of them are. `WAY` in `burn.rs` is part of the sums: change it when the same lines give other pictures
+- `bink/decoder/writer.rs` chooses for each macroblock between the bits of the official video, the same thing said again, and a new description, from what each one costs and how far it is from what is wanted. What is far from a line keeps its bits as long as its neighbours say the same thing: this is why it is fast, and why the rest of the picture does not change
+- What it draws is what the decoder reads, not what was wanted: an error never goes from one picture to the next. A description that could not be read back is refused
+- `Ink` multiplies the drawing by its opacity. In the four videos that have an opacity, the light of a transparent pixel is black
+
+`install/videos.rs` puts them in the game. `identity` tells a video from another by the SHA-256 of its header, which has the size of each picture: reading gigabytes at each start would take too long. A missing or damaged video is `Mistake::NoVideo`, and leaves the others their lines.
+
+### Lines shown by the game
 
 The game has no text above its videos, but it has backgrounds. `GameLines::read` gives everything that the lines change in the archives: scripts, plates that are drawn when `bg.mpk` changes, and a silent sound. Without any line to show, the three archives are not touched. With one, the plates go at the end of `bg.mpk`: see [Files in the game folder](#files-in-the-game-folder).
 
@@ -154,6 +171,9 @@ The game has no text above its videos, but it has backgrounds. `GameLines::read`
 | `decoder` | The planes of a picture, from its packet and the picture before |
 | `plain` | The same rules without any speed. The tests compare `decoder` with it |
 | `pixels` | From the planes to RGBA |
+| `decoder/notes`, `describe`, `out`, `ink`, `writer` | Write a picture again: where each macroblock is in the bits, what it can say instead, its bits, what goes above it, and the choice |
+| `rewriter` | One picture after the other of a video, with something above some of them |
+| `file/copy` | A video that has the sound of another one, and other pictures |
 | `film` | One picture after the other, or one alone, or a thumbnail. Also the `Images` of a search, which goes backward: it keeps a `Still` every 64 pictures |
 | `sound`, `samples` | The packets of the sound, and all of them in memory |
 | `trace` | What a sound looks like: its wave, its spectrum as an `Image`, and where something starts to be heard |
@@ -161,7 +181,7 @@ The game has no text above its videos, but it has backgrounds. `GameLines::read`
 
 `movies` has the list of `Game.exe`, since the scripts call a video by its place in it, from 0. `Movie::all` leaves out the five that nobody sees: `imv049` has no file, and no scene plays the others. Each video has two files, for a screen of 720 or 1080 lines (`Quality`). They can differ by a picture, so what goes with a video is placed by its time, not by the number of a picture. The case of their names changes with the language of the game. When one of the two is missing, the other one is read.
 
-`decoder`, `picture`, `plain`, `file`, `sound` and `tables` come from binkr, by another author: they keep their notice and the GPL 3, which goes with the AGPL of the program.
+`decoder.rs`, `picture`, `plain`, `file.rs`, `sound` and `tables` come from binkr, by another author: they keep their notice and the GPL 3, which goes with the AGPL of the program.
 
 - A picture is made from the one before, except the key pictures. In the longest videos, these are minutes apart: going to a picture can mean drawing thousands of others. `Film::approach` takes the shortest way, also from a `Still` that someone kept
 - A picture that cannot be read leaves the one before, and `Still::is_damaged` stays true until the next key picture. A sound that cannot be read is silent where it is. Neither is an error: only a file that cannot be opened or read is
@@ -194,8 +214,9 @@ A draft is a folder, and the only place where texts are written. The program kee
 Everything is in `<game>/SteinsGatePatcher/`:
 
 - `original/<archive>.mpk`, `original/Launcher.exe`: the official file, as a hard link when the file system has them. `bg.mpk` has none
+- `original/movie/<quality>/<video>.bk2`: the official videos that have lines in their pictures
 - `new/`: the files being written, and `bg.toml`, which says what `bg.mpk` was before something is added to it
-- `installed.toml`: the translation, its share, its content, where it was, the size, date and SHA-256 of the files that the patcher wrote, and the SHA-256 of the new table of `bg.mpk`
+- `installed.toml`: the translation, its share, its content, where it was, how the lines get in the videos, the size, date and SHA-256 of the files that the patcher wrote (of its header for a video, with the sums of its passages), and the SHA-256 of the new table of `bg.mpk`
 - `launcher.toml`: the name of the translation, its authors and its texts for the launcher
 - `launcher-font`: a font of the translation, when the texts of the launcher have letters that its own fonts lack
 - `launcher.log`: what the launcher did the last time
@@ -215,7 +236,7 @@ A copy of `bg.mpk` would take 1.2 to 1.6 GB. `mpk/in_place.rs` changes it where 
 - When Steam puts the official table back and leaves the end, `state` cuts it.
 - An older patcher does not know the end of the file. It leaves it there when it restores the game, whose scripts show nothing of it, and the next `state` of this one takes it away. The copy that it made of `bg.mpk` is replaced by the official file at the next installation.
 
-`Launcher.exe` is only replaced when its SHA-256 is one of the four official ones. An older patcher only knows the archives: it leaves our launcher and its backup when it restores the game, and the next `state` of this one puts the official launcher back.
+`Launcher.exe` is only replaced when its SHA-256 is one of the four official ones. An older patcher only knows the archives: it leaves our launcher, our videos and their backups when it restores the game, and the next `state` of this one puts the official files back.
 
 `state` cleans up what an interrupted operation left. It must not run during an installation.
 

@@ -59,6 +59,15 @@ The tubes and the bars show how much is translated. `0.571046` means 57%, and th
 
 A button like **3 problems** lists mistakes for the translator. You can play anyway.
 
+## The text of the videos
+
+When a translation has text for the videos, **Install** asks how they get it:
+
+- **Burned into the videos**: the text is sharp and comes on the right image. The program writes the videos again, which takes a few seconds for a short video, and a few minutes when they all have text. It keeps the original ones, which takes up to 2.9 GB more on the disk of the game.
+- **Shown by the game**: quick to install, and the videos do not change. The text is less sharp and moves less smoothly, and it can come one image too early or too late.
+
+To change your mind, click **Reinstall**, in the **More** menu, and choose the other one. An update only writes the parts of the videos whose text changed. **Restore the original** puts the original videos back.
+
 ## The launcher
 
 Start the game from Steam as usual. With a translation, the window that opens before the game is the one of SteinsGatePatcher, in the language of the translation. It starts the game, and changes the screen, the quality of the videos and the buttons of the controller. It keeps the settings that you already had. What the translation does not have stays in the language of your game.
@@ -101,6 +110,6 @@ Press Ctrl and + to make everything in the window larger, or Ctrl and − to mak
 | This translation needs a newer version of SteinsGatePatcher | Click **Update SteinsGatePatcher…**. |
 | SteinsGatePatcher was not updated | The window says why. You can always [download the new version](https://github.com/retouching/SteinsGatePatcher/releases/latest) and use it instead of the old file. |
 | The window cannot open | The program needs OpenGL 2. Install the latest driver of your graphics card. A virtual machine or a remote desktop may not have it. |
-| Not enough disk space | Free some space on the disk of the game. It takes 200 MB for most translations, 600 MB for one that adds lines to all the videos, and 1.7 GB for one that changes every picture. |
+| Not enough disk space | Free some space on the disk of the game. It takes 200 MB for most translations, and 1.7 GB for one that changes every picture. Text in all the videos needs 3.5 GB more to be burned into them, and 400 MB more when the game shows it. |
 
 If the power goes out during an installation, nothing is lost. Start SteinsGatePatcher again, then install or restore.

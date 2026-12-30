@@ -13,6 +13,8 @@ The tests that need the game find it like the program does, or in `$STEINSGATE_D
 
 `the_videos_look_as_in_the_game` compares the pictures of the 66 files of the videos with those of the library of the game, whose sums are in `crates/engine/src/bink/sums.txt`: the first 60 of each, or all of them with `--release`, which takes a minute. The other versions of the game have twenty other files, which only have to be read without damage.
 
+What is written in the videos is read again by `bink/plain.rs`, the rules without any speed. `draws_what_it_writes` does it with pictures that look like nothing, and `something_can_be_written_on_each_video` with a square on the first pictures of each video of the game. `videos/burn.rs` and `install/videos.rs` test the rest on the small game: passages, updates, what Steam or an older patcher does, and an installation cut short.
+
 The lines of the videos are tested without the game: `videos/game/machine.rs` runs the instructions that are around a video, on small scripts that have the ones of the game. The tests compare what the backgrounds show at each picture with the table, whatever the sound, the rate of the pictures and the player do, then the plates with what `Show` draws. `the_scripts_of_the_game_play_the_videos_where_they_should` puts a line in each video of the installed game: run it on the four versions after a change in `sites.rs`. What the real game does with it can only be seen by playing.
 
 `testing.rs` makes a very small game (one scene, one font, a few pictures) for the tests of both crates. `game_with_a_phone` adds mails, words of the glossary, a page of the forums, the messages of the system and an official launcher. `game_with_videos` adds two videos, one of them with a sound: each picture is brighter than the one before, so `brightness_of_a_picture` tells which one is shown. The scene plays both. `put_squares_in_a_video` replaces one by squares that move to the left, for what follows something, and `put_squares_until` takes them away from a picture on. It is behind the feature `testing`, which also adds the picture `system/SIGN` to the table of the captions.
@@ -24,6 +26,7 @@ The window is tested with egui_kittest: `Bench` opens it on the small game, find
 | `page` | The page of the translations with quick hands, unexpected files and bad luck |
 | `files` | A file, its draft and the game when their texts are not the same |
 | `studio` | The studio when a folder moves, a disk refuses, or someone else writes |
+| `ways` | How the lines get in the videos: what the window and the studio ask |
 | `drawings` | The drawings that replace a picture of the game, none of which is ever lost |
 | `videos` | The page of the videos: playback, lines, style, place, what is dragged on the picture, and files that change outside. `videos/sound` drags the lines along the sound, `videos/draw`, `videos/follow`, `videos/keys` and `videos/zoom` use the tools. In `videos/gestures`, someone does one thing in the middle of another; in `videos/agents`, the files change meanwhile; in `videos/limits`, lines and numbers go as far as they can. `videos/settings` fails when a setting of the engine has no control in the page |
 | `buttons` | One look for all the buttons, on each page, in each dialog, in both languages and in narrow windows |
